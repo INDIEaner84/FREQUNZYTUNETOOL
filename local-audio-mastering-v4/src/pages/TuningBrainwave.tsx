@@ -20,6 +20,7 @@ import {
 } from "@/lib/store";
 import { Btn, Fader, Hint, Icon, Led, Metric, Panel, ProgressBar, Segmented } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
+import { resolveCanvasColor } from "@/ui/canvasColor";
 import { Term, Tip } from "@/ui/tooltip";
 
 function CentHistogramCanvas({ hist, detectedOffset }: { hist: Float32Array; detectedOffset: number }) {
@@ -44,7 +45,7 @@ function CentHistogramCanvas({ hist, detectedOffset }: { hist: Float32Array; det
       const x = xOf(ct);
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h - 14); ctx.stroke();
       const lbl = ct === -31.77 ? "432" : ct === 0 ? "440" : `${ct > 0 ? "+" : ""}${ct}`;
-      ctx.fillStyle = ct === -31.77 ? "var(--color-teal)" : ct === 0 ? "var(--color-amber)" : "#5c6778";
+      ctx.fillStyle = ct === -31.77 ? resolveCanvasColor("var(--color-teal)") : ct === 0 ? resolveCanvasColor("var(--color-amber)") : "#5c6778";
       ctx.fillText(lbl, x - 9, h - 3);
     }
 
@@ -60,7 +61,7 @@ function CentHistogramCanvas({ hist, detectedOffset }: { hist: Float32Array; det
     }
     // Gemessene Spitze
     const px = xOf(detectedOffset);
-    ctx.strokeStyle = "var(--color-amber)"; ctx.lineWidth = 1.8;
+    ctx.strokeStyle = resolveCanvasColor("var(--color-amber)"); ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.moveTo(px, 2); ctx.lineTo(px, h - 14); ctx.stroke();
   }, [hist, detectedOffset]);
   return <div className="w-full" style={{ height: 110 }}><canvas ref={ref} className="w-full h-full" aria-label="Cent-Verteilung relativ zu 440 Hz" /></div>;
@@ -242,7 +243,7 @@ export default function TuningBrainwave() {
               <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">Kammerton-Presets (A4)</div>
               <div className="flex flex-wrap gap-1.5">
                 {TUNING_PRESETS.map((p) => (
-                  <button key={p.id} type="button" onClick={() => setTargetA4Hz(p.a4Hz)}
+                  <button key={p.id} type="button" onClick={() => setTargetA4Hz(p.a4Hz)} title={`${p.label} – ${p.desc} (${p.note})`}
                     className={`px-2.5 py-1 rounded border text-[11px] transition-colors ${
                       !solfeggioMode && Math.abs(targetA4Hz - p.a4Hz) < 0.05
                         ? "bg-panel3 border-amber text-amber"

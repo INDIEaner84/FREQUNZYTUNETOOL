@@ -51,15 +51,26 @@ export interface TuningPreset {
   label: string;
   a4Hz: number;
   note: string;
+  /** Kurzbeschreibung/Herkunft des Kammertons (Anzeige im Tooltip) */
+  desc: string;
 }
 
+/**
+ * Benannte Kammerton-Presets (A4). Abstand ≥ 0,3 Hz zwischen allen Einträgen, damit
+ * `nearestGridPreset()` jeden Wert eindeutig zuordnen kann.
+ * Hinweis: Ein separates 444-Hz-Preset fehlt bewusst – es läge nur 0,006 Hz neben dem
+ * C5=528-Hz-Preset (A4 = 443,994 Hz = +15,65 ct; 444 Hz = +15,67 ct, praktisch identisch).
+ */
 export const TUNING_PRESETS: TuningPreset[] = [
-  { id: "432", label: "432 Hz (Natur / Verdi)", a4Hz: 432.0, note: "−31,77 ct vs. 440 Hz" },
-  { id: "440", label: "440 Hz (ISO 16 Standard)", a4Hz: 440.0, note: "0,00 ct Referenz" },
-  { id: "528", label: "443,99 Hz (C5 = 528 Hz)", a4Hz: 443.994, note: "+15,65 ct (528-Hz-C)" },
-  { id: "442", label: "442 Hz (Orchester)", a4Hz: 442.0, note: "+7,85 ct" },
-  { id: "415", label: "415,30 Hz (Barock)", a4Hz: 415.305, note: "−100,00 ct (−1 Halbton)" },
-  { id: "429", label: "429,62 Hz (Schumann-Bezug)", a4Hz: 429.62, note: "−41,33 ct" },
+  { id: "432", label: "432 Hz (Natur / Verdi)", a4Hz: 432.0, note: "−31,77 ct vs. 440 Hz", desc: "Naturton / Verdi-Stimmung, heute weit verbreitet" },
+  { id: "440", label: "440 Hz (ISO 16 Standard)", a4Hz: 440.0, note: "0,00 ct Referenz", desc: "Internationaler Standard (ISO 16) seit 1955" },
+  { id: "528", label: "443,99 Hz (C5 = 528 Hz)", a4Hz: 443.994, note: "+15,65 ct (528-Hz-C)", desc: "Solfeggio: C5 = 528 Hz (A4 ≈ 443,994 Hz)" },
+  { id: "442", label: "442 Hz (Orchester)", a4Hz: 442.0, note: "+7,85 ct", desc: "Moderner Orchester-Kammerton (Berlin, Wien)" },
+  { id: "415", label: "415,30 Hz (Barock)", a4Hz: 415.305, note: "−100,00 ct (−1 Halbton)", desc: "Historischer Barock-Kammerton, ca. einen Halbton tiefer" },
+  { id: "429", label: "429,62 Hz (Schumann-Bezug)", a4Hz: 429.62, note: "−41,33 ct", desc: "Schumann-Resonanz-bezogener Kammerton" },
+  { id: "421.6", label: "421,60 Hz (Klassik / Mozart)", a4Hz: 421.6, note: "−73,76 ct", desc: "Annäherung an die Mozart-/Klassik-Stimmung" },
+  { id: "430.54", label: "430,54 Hz (Scientific)", a4Hz: 430.54, note: "−37,66 ct", desc: "C4 = 256 Hz · physikalischer Ton (Scientific Pitch)" },
+  { id: "435", label: "435 Hz (Diapason normal)", a4Hz: 435.0, note: "−19,78 ct", desc: "Pariser Norm von 1859 (Diapason normal)" },
 ];
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];

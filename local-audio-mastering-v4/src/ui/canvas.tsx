@@ -1,6 +1,7 @@
 /** Canvas-Visualisierungen – alle auf Basis realer Analysedaten. */
 import { useEffect, useRef, useState } from "react";
 import type { Section } from "@/lib/audio/music";
+import { resolveCanvasColor, withAlpha } from "./canvasColor";
 
 /**
  * Theme-abhängige Canvas-Farben: werden bei jedem Draw LIVE aus den CSS-Variablen gelesen,
@@ -8,7 +9,9 @@ import type { Section } from "@/lib/audio/music";
  */
 function cssVar(name: string, fallback: string): string {
   if (typeof document === "undefined") return fallback;
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const root = document.getElementById("root");
+  const v = (root ? getComputedStyle(root).getPropertyValue(name).trim() : "")
+    || getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
 }
 function themeColors() {
@@ -16,12 +19,13 @@ function themeColors() {
   const blu = cssVar("--color-blu", "#5aa7ff");
   const teal = cssVar("--color-teal", "#3bd6c6");
   const rd = cssVar("--color-rd", "#ff6161");
+  // Wichtig: Canvas kann weder var(...) noch color-mix(...) parsen → hier zu rgba(...) auflösen.
   return {
-    amber, amberDim: `color-mix(in oklab, ${amber} 35%, transparent)`, amberFill: `color-mix(in oklab, ${amber} 14%, transparent)`,
-    blue: blu, blueDim: `color-mix(in oklab, ${blu} 30%, transparent)`,
+    amber, amberDim: withAlpha(amber, 0.35), amberFill: withAlpha(amber, 0.14),
+    blue: blu, blueDim: withAlpha(blu, 0.3),
     teal, grn: cssVar("--color-grn", "#46d68c"), rd,
-    rdFill: `color-mix(in oklab, ${rd} 28%, transparent)`,
-    amberFill2: `color-mix(in oklab, ${amber} 30%, transparent)`,
+    rdFill: withAlpha(rd, 0.28),
+    amberFill2: withAlpha(amber, 0.3),
     mut: cssVar("--color-mut", "#8d99ab"), line: cssVar("--color-line", "#2a3342"),
     grid: cssVar("--color-line", "#2a3342"),
     bg: cssVar("--color-panel", "#151a22"), ink: cssVar("--color-ink", "#e8edf4"),
@@ -38,6 +42,8 @@ const C_KEYS = ["amber","amberDim","amberFill","blue","blueDim","teal","grn","rd
     window.addEventListener("muscal:theme", refresh as EventListener);
   }
 }
+/** Liefert die aktuelle Token-Farbe als konkreten Canvas-Wert (nie "var(...)"). */
+const cx = (key: string): string => resolveCanvasColor(`var(--color-${key})`);
 function rgbaOf(hex: string, alpha: number): string {
   // "#rrggbb" → rgba(); andere Formate (z. B. color-mix) werden unverändert zurückgegeben
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
@@ -112,6 +118,7 @@ export function WaveformCanvas({ peaks, playhead, height = 120, color = C.amber,
   onSeek?: (frac: number) => void;
 }) {
   const ref = useCanvas((ctx, w, h) => {
+    const fillColor = resolveCanvasColor(color, cx("amber"));
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, w, h);
     const mid = h / 2;
@@ -137,9 +144,9 @@ export function WaveformCanvas({ peaks, playhead, height = 120, color = C.amber,
     // Peaks
     const n = peaks.min.length;
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, color);
-    grad.addColorStop(0.5, "rgba(255,180,84,0.85)");
-    grad.addColorStop(1, color);
+    grad.addColorStop(0, fillColor);
+    grad.addColorStop(0.5, withAlpha(fillColor, 0.85));
+    grad.addColorStop(1, fillColor);
     ctx.fillStyle = grad;
     const colW = w / n;
     for (let i = 0; i < n; i++) {
@@ -274,12 +281,13 @@ export function SeriesCanvas({ series, yMin, yMax, duration, lines, height = 150
       }
     }
     for (const l of lines ?? []) {
-      ctx.strokeStyle = l.color ?? rgbaOf(C.amber, 0.5);
+      const lc = l.color ? resolveCanvasColor(l.color) : withAlpha(cx("amber"), 0.5);
+      ctx.strokeStyle = lc;
       ctx.setLineDash([4, 4]);
       const y = yOf(l.y);
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = l.color ?? C.amber;
+      ctx.fillStyle = lc;
       ctx.fillText(l.label, w - ctx.measureText(l.label).width - 4, y - 3);
     }
     for (const s of series) {
@@ -294,7 +302,7 @@ export function SeriesCanvas({ series, yMin, yMax, duration, lines, height = 150
         ctx.save();
         const lastX = duration > 0 ? (((s.data.length - 1) * s.step) / duration) * w : w;
         ctx.lineTo(lastX, h); ctx.lineTo(0, h); ctx.closePath();
-        ctx.fillStyle = s.color.startsWith("#") ? `${s.color}1f` : s.color.replace(")", ",0.12)").replace("rgb", "rgba");
+        ctx.fillStyle = withAlpha(resolveCanvasColor(s.color), 0.12);
         ctx.fill();
         ctx.restore();
         ctx.beginPath();
@@ -304,7 +312,7 @@ export function SeriesCanvas({ series, yMin, yMax, duration, lines, height = 150
           if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
       }
-      ctx.strokeStyle = s.color; ctx.lineWidth = 1.3; ctx.stroke();
+      ctx.strokeStyle = resolveCanvasColor(s.color); ctx.lineWidth = 1.3; ctx.stroke();
     }
     if (playhead !== undefined && duration > 0) {
       const px = (playhead / duration) * w;

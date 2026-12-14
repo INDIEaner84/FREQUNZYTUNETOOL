@@ -351,6 +351,11 @@ export interface LimiterState {
   safetyGain: number;
 }
 
+/** Lookahead-Verzögerung des Limiters in Samples (identisch zur Delayline-Länge in processLimiter). */
+export function limiterLatencySamples(p: Pick<LimiterParams, "lookaheadMs">, sr: number): number {
+  return Math.max(2, Math.ceil((Math.max(p.lookaheadMs, 0.1) / 1000) * sr));
+}
+
 export function makeLimiterState(channels: number, lookaheadSamples: number): LimiterState {
   return {
     delay: Array.from({ length: channels }, () => new Float32Array(Math.max(lookaheadSamples, 1))),
@@ -448,7 +453,7 @@ export function processLimiter(
   chans: Float32Array[], p: LimiterParams, sr: number, st: LimiterState,
   grOut: number[] | null, grHop: number
 ): void {
-  const N = Math.max(2, Math.ceil((Math.max(p.lookaheadMs, 0.1) / 1000) * sr));
+  const N = limiterLatencySamples(p, sr);
   const ceil = Math.pow(10, p.ceilingDb / 20);
   const inGain = Math.pow(10, p.inputGainDb / 20);
   const relC = Math.exp(-1 / (sr * Math.max(p.releaseMs, 10) / 1000));

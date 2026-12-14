@@ -46,6 +46,8 @@ import {
 
 export interface TrackState {
   name: string; fileSize: number; container: string; bitDepth: number | null;
+  /** Aus ID3 gelesene Tags (inkl. Cover, falls die Datei welche enthält) */
+  meta?: ParsedMeta | null;
   channels: Float32Array[]; sampleRate: number; duration: number;
   rawOriginalChannels: Float32Array[]; // absolut unveränderte Import-Kopie
   processingTags: string[];            // z. B. ["432,00 Hz (Vari-Speed)", "Isochron Alpha −18 dB"]
@@ -327,7 +329,12 @@ export async function importFile(file: File): Promise<void> {
     set({ busy: { active: true, label: "Dekodierung …", fraction: 0.05 } });
     const src = await decodeAudioFile(file);
     if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
-    adoptSource(file.name, file.size, src.container, src.bitDepth, src.channels, src.sampleRate);
+    // ID3-Tags + eingebettetes Cover (MP3) aus dem Dateikopf lesen – rein lokal
+    let meta: ParsedMeta | null = null;
+    if (/\.mp3$/i.test(file.name)) {
+      try { meta = parseBasicMetadata(await file.slice(0, 1048576).arrayBuffer(), file.name); } catch { meta = null; }
+    }
+    adoptSource(file.name, file.size, src.container, src.bitDepth, src.channels, src.sampleRate, undefined, meta);
     toast(`„${file.name}“ importiert – Original bleibt unverändert.`);
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
@@ -341,12 +348,12 @@ export function loadDemoTrack(): void {
   toast("Demo-Track erzeugt (100 BPM, A-Moll, deterministisch synthetisiert).");
 }
 
-function adoptSource(name: string, fileSize: number, container: string, bitDepth: number | null, channels: Float32Array[], sampleRate: number, note?: string): void {
+function adoptSource(name: string, fileSize: number, container: string, bitDepth: number | null, channels: Float32Array[], sampleRate: number, note?: string, meta?: ParsedMeta | null): void {
   player.stop();
   player.setVariantData("original", null, sampleRate, -240);
   player.setVariantData("master", null, sampleRate, -240);
   const track: TrackState = {
-    name, fileSize, container, bitDepth, channels, sampleRate,
+    name, fileSize, container, bitDepth, meta: meta ?? null, channels, sampleRate,
     rawOriginalChannels: channels.map((c) => new Float32Array(c)),
     processingTags: [],
     duration: channels[0].length / sampleRate,
@@ -721,10 +728,12 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
       (p) => progress(p.phase, p.fraction)
     );
     const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
-    const fname = `${base}_master_${state.profile}_${opts.bitDepth === 32 ? "f32" : opts.bitDepth}bit_${opts.sampleRate / 1000}k.wav`;
+    const bits = res.format === "wav" ? `${opts.bitDepth === 32 ? "f32" : opts.bitDepth}bit` : (res.format === "flac" ? `${opts.compressed?.bitDepth === 16 ? 16 : 24}bit` : res.format === "mp3" ? `${opts.compressed?.mp3Bitrate ?? 320}kbps` : `q${opts.compressed?.oggQuality ?? 6}`);
+    const fname = `${base}_master_${state.profile}_${bits}_${res.sampleRate / 1000}k.${res.ext}`;
     downloadBlob(fname, res.blob);
     set({ busy: { active: false, label: "", fraction: 1 } });
-    toast(`Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}.`);
+    const noteSuffix = res.note ? ` Hinweis: ${res.note}` : "";
+    toast(`Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}.${noteSuffix}`);
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
     toast(`Export fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
@@ -1244,6 +1253,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     album: parsed.album,
     genre: parsed.genre,
     year: parsed.year,
+    coverDataUrl: parsed.coverDataUrl,
     energy: prof.energy,
     brightness: prof.brightness,
     vocalScore: prof.vocalScore,
@@ -1285,7 +1295,7 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
     try {
       let headerBuf: ArrayBuffer | null = null;
       if (arr[i].name.toLowerCase().endsWith(".mp3")) {
-        try { headerBuf = await arr[i].slice(0, 131072).arrayBuffer(); } catch { headerBuf = null; }
+        try { headerBuf = await arr[i].slice(0, 1048576).arrayBuffer(); } catch { headerBuf = null; }
       }
       const meta = parseBasicMetadata(headerBuf, arr[i].name);
       const src = await decodeAudioFile(arr[i]);
@@ -1330,6 +1340,11 @@ export function addCurrentTrackToPlaylist(): void {
     audibleStartSec: bounds.startSec,
     audibleEndSec: bounds.endSec,
     cuePoints,
+    artist: t.meta?.artist || "Lokal",
+    album: t.meta?.album || undefined,
+    genre: t.meta?.genre || undefined,
+    year: t.meta?.year || undefined,
+    coverDataUrl: t.meta?.coverDataUrl,
   };
   setPlaylistSynced([...state.playlist, item]);
   toast(`„${t.name}“ zur Musikbibliothek hinzugefügt.`);

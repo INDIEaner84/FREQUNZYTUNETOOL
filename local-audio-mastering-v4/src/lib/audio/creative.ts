@@ -93,18 +93,60 @@ class CreativeSynthEngine {
   private a4Hz = 440.0;
   private gain = 0.28;
 
+  private bendSemitones = 0;   // Pitch-Bend in Halbtönen (±2 ST = ±200 Cent)
+  private modWheel = 0;        // Modulationsrad 0..1 (skaliert die Lautstärke)
+  private sustain = false;     // Haltepedal CC 64
+  private sustained = new Set<number>();
+
   setVoice(v: SynthVoiceId): void { this.voiceId = v; }
   getVoice(): SynthVoiceId { return this.voiceId; }
   setA4(hz: number): void { this.a4Hz = Math.min(480, Math.max(380, hz)); }
   getA4(): number { return this.a4Hz; }
   setGain(g: number): void { this.gain = Math.min(0.6, Math.max(0.05, g)); }
+  getModWheel(): number { return this.modWheel; }
+  getBendSemitones(): number { return this.bendSemitones; }
+  getSustain(): boolean { return this.sustain; }
+
+  /** Reine MIDI-CC-Abbildung (0..127): CC 1 = Modulationsrad (Lautstärke), CC 7 = Channel Volume, CC 64 = Sustain. */
+  applyMidiCC(cc: number, value: number): void {
+    const v = Math.max(0, Math.min(127, value)) / 127;
+    if (cc === 1) {
+      this.modWheel = v;
+      this.setGain(0.05 + 0.55 * v);
+    } else if (cc === 7) {
+      this.setGain(0.05 + 0.55 * v);
+    } else if (cc === 64) {
+      const on = v >= 0.5;
+      if (this.sustain && !on) {
+        for (const m of this.sustained) this.noteOff(m);
+        this.sustained.clear();
+      }
+      this.sustain = on;
+    } else if (cc === 123 || cc === 120) {
+      // All Notes Off / All Sound Off
+      this.sustained.clear();
+      this.sustain = false;
+      this.stopAll();
+    }
+  }
+
+  /** Pitch-Bend (14 Bit: 0..16383, Mitte 8192) → ±2 Halbtöne; wirkt auf neue Töne (globaler Bend). */
+  applyMidiPitchBend(value14: number): void {
+    const norm = (Math.max(0, Math.min(16383, value14)) - 8192) / 8192;
+    this.bendSemitones = norm * 2;
+  }
+
+  /** Effektive Tonhöhe inkl. Pitch-Bend (MIDI-Note + Bend in Halbtönen). */
+  noteFreqWithBend(midi: number): number {
+    return midiToHz(midi + this.bendSemitones, this.a4Hz);
+  }
 
   noteOn(midi: number, velocity = 0.85, autoReleaseSec?: number): void {
     this.noteOff(midi);
     const ctx = getAudioContext();
     if (ctx.state === "suspended") void ctx.resume();
     const bus = masterBus.ensure(ctx);
-    const freq = midiToHz(midi, this.a4Hz);
+    const freq = this.noteFreqWithBend(midi);
     const now = ctx.currentTime;
     const peak = this.gain * Math.max(0.15, Math.min(1, velocity));
 
@@ -179,6 +221,7 @@ class CreativeSynthEngine {
   }
 
   noteOff(midi: number): void {
+    if (this.sustain) { this.sustained.add(midi); return; }
     const v = this.voices.get(midi);
     if (v) { v.stop(); this.voices.delete(midi); }
   }
@@ -190,6 +233,7 @@ class CreativeSynthEngine {
   stopAll(): void {
     for (const v of this.voices.values()) v.stop();
     this.voices.clear();
+    this.sustained.clear();
   }
 }
 

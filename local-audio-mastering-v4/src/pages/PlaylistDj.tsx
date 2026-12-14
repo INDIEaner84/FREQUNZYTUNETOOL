@@ -572,7 +572,12 @@ export default function PlaylistDj() {
                           </div>
                         </td>
                         <td className="px-2 py-2">
-                          <div className="text-ink font-medium">{tr.name}</div>
+                          <div className="flex items-center gap-2">
+                            {tr.coverDataUrl && (
+                              <img src={tr.coverDataUrl} alt="Cover" className="w-8 h-8 rounded object-cover border border-line2 shrink-0" />
+                            )}
+                            <div className="text-ink font-medium">{tr.name}</div>
+                          </div>
                           <div className="num text-[10px] text-dim">
                             {tr.artist || "Lokal"}{tr.genre ? ` · ${tr.genre}` : ""}{tr.year ? ` (${tr.year})` : ""} · {fmtTimeShort(tr.duration)} · {tr.playCount ?? 0}× gespielt
                           </div>
@@ -647,7 +652,7 @@ export default function PlaylistDj() {
                 className="num bg-bg border border-teal/60 rounded px-2 h-8 w-24 text-[13px] text-teal font-semibold" />
               <div className="flex flex-wrap gap-1 ml-auto">
                 {TUNING_PRESETS.slice(0, 4).map((p) => (
-                  <button key={p.id} type="button" disabled={!cfg.autoTuneEnabled}
+                  <button key={p.id} type="button" disabled={!cfg.autoTuneEnabled} title={`${p.label} – ${p.desc} (${p.note})`}
                     onClick={() => setMixConfig({ targetA4Hz: p.a4Hz })}
                     className={`num text-[10px] px-2 py-1 rounded border ${Math.abs(cfg.targetA4Hz - p.a4Hz) < 0.05 ? "border-teal text-teal bg-panel3" : "border-line text-mut"}`}>
                     {p.a4Hz.toFixed(p.id === "528" ? 2 : 0)} Hz

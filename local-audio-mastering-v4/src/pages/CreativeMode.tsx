@@ -196,11 +196,21 @@ export default function CreativeMode() {
       access.inputs.forEach((input) => {
         count++;
         input.onmidimessage = (ev) => {
-          if (!ev.data || ev.data.length < 3) return;
-          const status = ev.data[0], note = ev.data[1], vel = ev.data[2];
+          if (!ev.data || ev.data.length < 2) return;
+          const status = ev.data[0];
           const cmd = status & 0xf0;
-          if (cmd === 0x90 && vel > 0) triggerNoteDown(note, vel / 127);
-          else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) triggerNoteUp(note);
+          if (cmd === 0x90 || cmd === 0x80) {
+            if (ev.data.length < 3) return;
+            const note = ev.data[1], vel = ev.data[2];
+            if (cmd === 0x90 && vel > 0) triggerNoteDown(note, vel / 127);
+            else triggerNoteUp(note);
+          } else if (cmd === 0xb0 && ev.data.length >= 3) {
+            // Control Change: CC 1 Mod-Wheel (Lautstärke), CC 64 Sustain, CC 7 Volume, CC 120/123 Stop
+            creativeSynth.applyMidiCC(ev.data[1], ev.data[2]);
+          } else if (cmd === 0xe0 && ev.data.length >= 3) {
+            // Pitch Bend (14 Bit little-endian) → ±2 Halbtöne
+            creativeSynth.applyMidiPitchBend(ev.data[1] | (ev.data[2] << 7));
+          }
         };
       });
       setMidiStatus(count > 0 ? `${count} Gerät(e) aktiv` : "kein MIDI-Gerät erkannt");
@@ -328,7 +338,7 @@ export default function CreativeMode() {
               className={`num text-[10px] px-2 h-6 rounded border transition ${kbTyping ? "border-amber bg-amber/10 text-amber font-semibold" : "border-line bg-bg text-mut hover:text-ink"}`}>
               PC-Tasten (A–K) {kbTyping ? "AN" : "AUS"}
             </button>
-            <Btn kind="ghost" onClick={() => void connectMidi()}>MIDI: {midiStatus}</Btn>
+            <Btn kind="ghost" onClick={() => void connectMidi()} title="Web MIDI: Noten, Pitch-Bend (±2 Halbtöne), CC 1/7 (Lautstärke), CC 64 (Sustain), CC 120/123 (Stop)">MIDI: {midiStatus}</Btn>
           </div>
         }>
         <div className="p-3.5 grid gap-3">

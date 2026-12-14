@@ -8,7 +8,7 @@
  *  - SoundTouch / Rubber Band: Pitch-/Tempo-Anpassung (hier eigenständig als
  *    64-Tap-Sinc Vari-Speed & WSOLA in tuning.ts umgesetzt).
  */
-import { calcBiquad, dbToLin, makeBiquadStates, makeLcg, makeLimiterState, processBiquad, processLimiter, sanitize } from "./dsp";
+import { calcBiquad, dbToLin, limiterLatencySamples, makeBiquadStates, makeLcg, makeLimiterState, processBiquad, processLimiter, sanitize } from "./dsp";
 import { detectSilenceBounds, trimSilenceChannels } from "./platforms";
 import { applyPrecisionTuning, type PitchMode } from "./tuning";
 import { resampleAudio } from "./render";
@@ -91,6 +91,8 @@ export interface PlaylistTrack {
   album?: string;
   genre?: string;
   year?: string;
+  /** Eingebettetes Cover (ID3 APIC als data:-URL, falls vorhanden) */
+  coverDataUrl?: string;
   energy?: number;             // 0..1 messbare Energie (LUFS, Onsets, Crest)
   brightness?: number;         // 0..1 spektrale Helligkeit (Centroid)
   vocalScore?: number;         // 0..1 Mitten-/Präsenz-Indikator (keine KI)
@@ -571,14 +573,23 @@ export async function renderPlaylistMix(
   }
 
   onProgress?.("Brickwall-Schutzlimiter …", 0.92);
-  const limState = makeLimiterState(2, Math.ceil(0.005 * targetSr));
-  processLimiter([mixL, mixR], { ceilingDb: config.ceilingDb, lookaheadMs: 5, releaseMs: 120, inputGainDb: 0 }, targetSr, limState, null, 512);
-  sanitize(mixL); sanitize(mixR);
+  // Latenz-Kompensation wie in runMastering: N Nullsamples anhängen, danach vorne N Samples
+  // abschneiden → Mix-Timeline bleibt exakt auf den Quell-Tracks (samplegenau für Cues).
+  const limParams = { ceilingDb: config.ceilingDb, lookaheadMs: 5, releaseMs: 120, inputGainDb: 0 };
+  const limLatency = limiterLatencySamples(limParams, targetSr);
+  const workL = new Float32Array(totalSamples + limLatency);
+  const workR = new Float32Array(totalSamples + limLatency);
+  workL.set(mixL); workR.set(mixR);
+  const limState = makeLimiterState(2, limLatency);
+  processLimiter([workL, workR], limParams, targetSr, limState, null, 512);
+  const outL = workL.slice(limLatency, limLatency + totalSamples);
+  const outR = workR.slice(limLatency, limLatency + totalSamples);
+  sanitize(outL); sanitize(outR);
 
   return {
-    channels: [mixL, mixR],
+    channels: [outL, outR],
     sampleRate: targetSr,
-    duration: mixL.length / targetSr,
+    duration: outL.length / targetSr,
     cues,
   };
 }

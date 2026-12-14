@@ -61,6 +61,18 @@ export default function MusicPage() {
 
   return (
     <div className="grid gap-4">
+      {(t.meta?.coverDataUrl || t.meta?.artist || t.meta?.album) && (
+        <div className="flex items-center gap-3">
+          {t.meta?.coverDataUrl && (
+            <img src={t.meta.coverDataUrl} alt="Cover aus ID3-Tag" className="w-14 h-14 rounded object-cover border border-line2 shrink-0" />
+          )}
+          <div className="min-w-0 text-[12px] leading-snug">
+            <div className="text-ink font-medium truncate">{t.meta?.artist || t.name}</div>
+            <div className="text-mut truncate">{t.meta?.album}{t.meta?.year ? ` (${t.meta.year})` : ""}{t.meta?.genre ? ` · ${t.meta.genre}` : ""}</div>
+            <div className="text-[10px] text-dim">ID3-Tags aus der Datei (lokal gelesen)</div>
+          </div>
+        </div>
+      )}
       {/* Kopfzeile */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         <Metric label="Tempo" term="bpm" value={`${m.bpm}`} unit="BPM" tone="text-teal"

@@ -59,11 +59,11 @@ Stand: 2026-12-14 · Basis: Audit-Review (6,5/10) · Alle Punkte umgesetzt und m
 | bestehende Suites (6 Dateien) | BS.1770, WAV, MICA, Tuning/Brainwave/DJ, Plattformen, Demo | ✅ |
 | **Gesamt** | **10 Dateien / 102 Tests** | ✅ · `tsc` 0 Fehler · Build OK |
 
-### Ehrlich offen (bewusst nicht umgesetzt)
-- Limiter-Lookahead-Latenz (5,0 ms) wird im Render-Output nicht kompensiert – beim Mastering bedeutungslos, bei samplegenauem Alignment relevant.
-- Extremes Ziel −8,5 LUFS aus sehr dynamischem Material (Crest > 18 dB) ist mit 12 dB Limiter-Drive nicht erreichbar; QA meldet FAIL statt still zu verfehlen.
-- FLAC/MP3-Export, 4-Stem-Separation (KI-frei nicht möglich), Multi-Channel-Cueing – bleiben wie in `MUSCAL_ARCHITECTURE_AUDIT.md` dokumentierte P2-Grenzen.
-- `scripts/icon-source-1254.png` (1 MB) ist nur Build-Quelle, nicht Teil des ausgelieferten `dist/`.
+### Ehrlich offen (bewusst nicht umgesetzt) – *Stand Nachtrag 1; Abgleich mit Nachtrag 3 unten*
+- ~~Limiter-Lookahead-Latenz (5,0 ms) wird im Render-Output nicht kompensiert~~ → **erledigt in Nachtrag 3**.
+- Extremes Ziel −8,5 LUFS aus sehr dynamischem Material (Crest > 18 dB) ist mit 12 dB Limiter-Drive nicht erreichbar; die QA meldet weiterhin ehrlich FAIL statt still zu verfehlen (unverändert).
+- ~~FLAC/MP3-Export~~ → **umgesetzt in Nachtrag 3** (FLAC/OGG/MP3); 4-Stem-Separation (KI-frei nicht möglich) und Multi-Channel-Cueing bleiben die dokumentierten P2-Grenzen.
+- `scripts/icon-source-1254.png` (1 MB) ist nur Build-Quelle, nicht Teil des ausgelieferten `dist/` (unverändert).
 
 ---
 
@@ -119,3 +119,51 @@ Stimmungsfunktionen:
 - `detectPitch.ts` / `fft.ts` → v4 `tuning.ts`/`analysis.ts` (16k-FFT, Parabel-Interpolation, Krumhansl + Ambiguitätsbehandlung).
 - `exportWav.ts`, `PLATFORM_PROFILES` (7), `Gauge`/`Waveform`/`usePlayer` → in v4 gleichwertig oder umfangreicher vorhanden.
 - Roots `1/2/3`-Tasten für Original/Vorschau/Ergebnis entfallen (in v4 belegen 1/2/3 die Profile).
+
+---
+
+## Nachtrag 3: Offene Punkte abgeschlossen (Export-Formate, ID3-Cover, MIDI, Kammerton-Presets)
+
+### 1. Komprimierter Export: FLAC / OGG Vorbis / MP3
+- Neu: `src/lib/audio/encodeExport.ts` – `encodeCompressed(channels, sampleRate, format, opts)` + `COMPRESSED_FORMATS`.
+- **FLAC** (`@audio/encode-flac` 1.4.4, libFLAC): 16/24 Bit, Kompressionsstufe 5, blockweise (Chunk-Größe 32768), Header (`fLaC` + STREAMINFO, 42 B) wird **über** Offset 0 geschrieben – *Bugfix*: zuvor wurde `head()` per `unshift` vorangestellt (doppeltes `fLaC`, kaputter Stream); `head()` wird jetzt vor `free()` gelesen und in `bytes.set(head.subarray(0, len), 0)` geschrieben.
+- **OGG Vorbis** (`@audio/encode-ogg` 1.3.2): VBR-Qualität −1…10 (Default 6).
+- **MP3** (`@audio/encode-mp3` 2.0.2, LAME): Bitraten 64…320 kbps (Default 320), Info/Xing-Header über Offset 0; Quellen > 48 kHz werden zuvor explizit mit dem eigenen Sinc-Resampler auf 48 kHz gebracht (Hinweis im Export-Protokoll); optionaler ID3v2-Tag mit `APIC` (`meta.pictures`).
+- **Lizenz:** `@audio/encode-mp3` enthält LAME (LGPL-2.0-or-later); unverändert, nur dynamisch per `import()` geladen, austauschbar. FLAC/OGG: MIT/BSD/Apache-2.0. Vollständig dokumentiert in `THIRD_PARTY_LICENSES.md` und `DEPENDENCY_AUDIT.md`.
+- **Export-Idempotenz-Bugfix:** `renderExport()` begann mit `channels` direkt und mutierte die Aufrufer-Kanäle in-place (DC-Blocker + True-Peak-Safety). Ein zweiter Export desselben Masters veränderte das Audio (WAV vs. FLAC Δ ≈ 0,022 Peak). Jetzt: `let work: Float32Array[] = channels.map(c => new Float32Array(c))`. Ergebnis: WAV↔FLAC max. Δ = **1 LSB24** (reine TPDF-Dither-Differenz), drei Exporte hintereinander bitgleich. Abgesichert durch `Export-Idempotenz`-Tests.
+- **Head-Read vor Free:** `head()` wird vor `enc.free()` abgefragt (sonst leerer/ungültiger Header).
+
+### 2. ID3-`APIC`-Cover & erweiterte Metadaten
+- `parseBasicMetadata()` liest ID3v2.3/2.4 (syncsafe Größen, UTF-16-BOM, Latin-1/UTF-8) und dekodiert `APIC`-Frames: Front-Cover (Typ 3) bevorzugt, MIME- und Magic-Byte-Validierung (PNG/JPEG), Ausgabe als `data:`-URL; ungültige Bilddaten werden ignoriert.
+- Mastering Studio zeigt das Cover (`img alt="Cover aus ID3-Tag"`) samt Interpret/Album/Genre/Jahr.
+- DJ-Playlist (Bibliotheksansicht) rendert das Cover in der Track-Tabelle (`img alt="Cover"`).
+
+### 3. Web MIDI: CC & Pitch-Bend (ohne Bibliothek)
+- `creative.ts`: `applyMidiCC(cc, value)` – CC 1/7 (Lautstärke-Skalierung), CC 64 (Sustain-Pedal mit gehaltenen Noten), CC 120/123 (All Sound/Notes Off); `applyMidiPitchBend(14-bit)` → ±2 Halbtöne (`noteFreqWithBend`).
+- `CreativeMode.tsx`: MIDI-Handler wertet `0xB0` (CC), `0xE0` (Pitch-Bend, 14 Bit little-endian) und Noten aus; Button-Tooltip listet die unterstützten Nachrichten.
+
+### 4. Kammerton-Presets erweitert
+- `TUNING_PRESETS` von 6 auf **9** Presets: neu 421,6 Hz (Klassik/Mozart), 430,54 Hz (Scientific Pitch, C4 = 256 Hz), 435 Hz (Diapason normal 1859); jedes Preset mit `desc` (Kurzbeschreibung) und Cent-Abweichung; Tests auf eindeutige IDs und vorhandene Beschreibungen.
+
+### 5. Limiter-Latenz-Kompensation
+- `limiterLatencySamples()` liefert die Delayline-Länge (Lookahead, z. B. 5 ms @ 44,1 kHz = 221 Samples); `runMastering()` kompensiert sie, sodass Ausgabelänge == Quelllänge und ein Impuls samplegenau an gleicher Position bleibt (`processLimiter` selbst bleibt unverändert dokumentiert).
+
+### 6. Canvas-Farbauflösung (Bugfix)
+- Canvas 2D wirft bei `var(--color-…)` / `color-mix(in oklab, …)` (`addColorStop`-SyntaxError). Neu: `src/ui/canvasColor.ts` (`resolveCanvasColor`, `withAlpha`), genutzt in `canvas.tsx` und `TuningBrainwave.tsx`.
+
+### 7. Service Worker & Build
+- `public/sw.js`: Cache-Name auf `indieaner-v3` erhöht (alte Caches werden beim Activate gelöscht) → Nutzer erhalten die neue App-Shell.
+
+### Tests & Verifikation
+| Prüfung | Inhalt | Status |
+|---|---|---|
+| `p3_open_points.test.ts` (20) | Limiter-Latenz (4), Auto-Normalisierung Club-Ziel (2), FLAC/OGG/MP3-Export inkl. Header/Länge/Rate/Resample (5), Export-Idempotenz (2), ID3-`APIC` (2), Kammerton-Presets (1), Web MIDI CC/Pitch-Bend (2), Canvas-Farben (2) | ✅ |
+| **Gesamt** | **12 Dateien / 137 Tests** · `tsc --noEmit` 0 Fehler · `npm run build` OK (index 1,86 MB / 637 kB gzip) | ✅ |
+| **E2E (Headless-Chromium 158, `playwright-core`)** | **29/29 Prüfungen** gegen laufende App: Start, Pro-Seiten (Mastering, Tuning, Plattform, DJ-Mixdown, Analyse …), Workspaces Party/Creative/DJ, WAV-Import + Mastering + Export WAV/FLAC/OGG/MP3 (alle 6,0 s, 44,1 kHz Stereo), MP3-mit-Cover-Import → Cover im Studio und in DJ-Playlist, keine JS-Fehler | ✅ |
+| **Externe Datei-Verifikation (`soundfile`)** | FLAC `PCM_24` gültig, OGG `VORBIS`, MP3 `MPEG_LAYER_III`, WAV `PCM_24`; WAV↔FLAC max. Δ = 1,19e-7 (1 LSB24); WAV↔OGG −34,1 dB RMS (corr 0,9998); WAV↔MP3 −39,3 dB RMS (corr 0,99993) | ✅ |
+
+### Weiterhin offen (dokumentierte Grenzen, keine Attrappen)
+- 4-Stem-Separation (KI-frei nicht möglich; Alternative: 3-Band-EQ-Kills).
+- Multi-Channel-Cueing / ASIO / JACK (Browser-Limit; Einzelausgang via `setSinkId`).
+- MIDI-Jogwheel-/Fader-XML-Lernmodus + Mapping-Persistenz.
+- Extremes Club-Ziel −8,5 LUFS bei Crest > 18 dB bleibt ehrlich als „nicht erreichbar“ gemeldet.

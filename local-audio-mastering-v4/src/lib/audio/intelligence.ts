@@ -25,9 +25,11 @@ export interface ParsedMeta {
   album: string;
   genre: string;
   year: string;
+  /** Eingebettetes Cover (ID3v2 APIC, data:-URL) – optional, max. ~2 MB */
+  coverDataUrl?: string;
 }
 
-/** Liest einfache ID3v2.3/2.4-Textframes (falls MP3) oder splittet „Interpret - Titel“. */
+/** Liest ID3v2.3/2.4-Textframes + eingebettetes Cover (APIC, falls MP3) oder splittet „Interpret - Titel“. */
 export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): ParsedMeta {
   const cleanName = filename.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
   const dashIdx = cleanName.indexOf(" - ");
@@ -40,7 +42,8 @@ export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): P
   };
   if (!buf || buf.byteLength < 16) return meta;
   try {
-    const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, 131072));
+    // Head-Größe: bis 1 MB, damit auch größere Cover-Bilder im Tag erreichbar sind
+    const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, 1048576));
     if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return meta; // "ID3"
     const ver = bytes[3];
     if (ver < 3 || ver > 4) return meta;
@@ -60,6 +63,46 @@ export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): P
       for (let i = 0; i < payload.length; i++) if (payload[i] !== 0) s += String.fromCharCode(payload[i]);
       return s.trim();
     };
+    const MAX_COVER_BYTES = 2_000_000;
+    const bytesToBase64 = (data: Uint8Array): string => {
+      let out = "";
+      const CH = 0x8000;
+      for (let i = 0; i < data.length; i += CH) out += String.fromCharCode(...data.subarray(i, Math.min(data.length, i + CH)));
+      return btoa(out);
+    };
+    // APIC: [encoding 1B][MIME null-terminated Latin1][picture type 1B][description null-term. (enc)][image data]
+    const parseApic = (data: Uint8Array): string | undefined => {
+      if (data.length < 6) return undefined;
+      const enc = data[0];
+      let p = 1;
+      const mimeStart = p;
+      while (p < data.length && data[p] !== 0) p++;
+      const mime = String.fromCharCode(...data.subarray(mimeStart, p)).toLowerCase();
+      if (p + 2 >= data.length) return undefined;
+      p++;            // Null-Terminator MIME
+      p++;            // picture type
+      // Beschreibung: bei UTF-16 zwei Null-Bytes, sonst eines
+      if (enc === 1 || enc === 2) {
+        while (p + 1 < data.length && !(data[p] === 0 && data[p + 1] === 0)) p += 2;
+        p += 2;
+      } else {
+        while (p < data.length && data[p] !== 0) p++;
+        p++;
+      }
+      if (p >= data.length) return undefined;
+      const img = data.subarray(p);
+      if (img.length < 32 || img.length > MAX_COVER_BYTES) return undefined;
+      // Bildformat ausschließlich über Magic-Bytes bestimmen (kein Vertrauen in Tag-Angaben)
+      let safeMime = "";
+      if (img[0] === 0xff && img[1] === 0xd8) safeMime = "image/jpeg";
+      else if (img[0] === 0x89 && img[1] === 0x50 && img[2] === 0x4e && img[3] === 0x47) safeMime = "image/png";
+      else if (img[0] === 0x47 && img[1] === 0x49 && img[2] === 0x46) safeMime = "image/gif";
+      else if (img[0] === 0x52 && img[1] === 0x49 && img[2] === 0x46 && img[3] === 0x46 && img[8] === 0x57 && img[9] === 0x45) safeMime = "image/webp";
+      else return undefined;
+      void mime;
+      try { return `data:${safeMime === "image/jpg" ? "image/jpeg" : safeMime};base64,${bytesToBase64(img)}`; }
+      catch { return undefined; }
+    };
 
     while (pos + 10 <= limit) {
       const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
@@ -74,6 +117,14 @@ export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): P
       else if (id === "TALB") { const v = decodeText(data); if (v) meta.album = v; }
       else if (id === "TCON") { const v = decodeText(data); if (v) meta.genre = v; }
       else if (id === "TYER" || id === "TDRC") { const v = decodeText(data); if (v) meta.year = v.slice(0, 4); }
+      else if (id === "APIC") {
+        // Front-Cover (picture type 3) bevorzugen, sonst das erste gültige Bild behalten
+        let q = 1;
+        while (q < data.length && data[q] !== 0) q++;
+        const picType = data[q + 1] ?? -1;
+        const cover = parseApic(data);
+        if (cover && (picType === 3 || !meta.coverDataUrl)) meta.coverDataUrl = cover;
+      }
       pos += 10 + size;
     }
   } catch {

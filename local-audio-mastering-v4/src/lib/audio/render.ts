@@ -6,12 +6,13 @@
  */
 import { analyzeAudio, type Analysis } from "./analysis";
 import {
-  calcBiquad, dbToLin, linToDb, makeBiquadStates, makeLcg, makeLimiterState,
+  calcBiquad, dbToLin, limiterLatencySamples, linToDb, makeBiquadStates, makeLcg, makeLimiterState,
   processBiquad, processCompressor, processDcBlock, processLimiter, processTruePeakSafety, processTransient,
   processWidth, resampleHighQuality, sanitize, type LimiterState } from "./dsp";
 import type { ChainSettings } from "./rules";
 import { masterBus } from "./masterBus";
 import { encodeWav, parseWav } from "./wav";
+import { encodeCompressed, type EncodeExportOptions, type ExportFormat } from "./encodeExport";
 
 export interface RenderResult {
   channels: Float32Array[];
@@ -33,7 +34,16 @@ export async function runMastering(
 ): Promise<RenderResult> {
   const n = channels[0].length;
   const chCount = channels.length;
-  const out = channels.map((c) => new Float32Array(c)); // Verarbeitungskopie
+  // Latenz-Kompensation: Der Lookahead-Limiter verzögert das Signal um N Samples.
+  // Wir hängen N Nullsamples an, verarbeiten die verlängerte Kopie und schneiden vorne
+  // die ersten N Samples ab → Ausgabe-Timeline == Quell-Timeline (samplegenau).
+  const limLatency = settings.limiter.on ? limiterLatencySamples(settings.limiter, sampleRate) : 0;
+  const nWork = n + limLatency;
+  const out = channels.map((c) => {
+    const o = new Float32Array(nWork); // Verarbeitungskopie (mit N Nullsamples am Ende)
+    o.set(c);
+    return o;
+  });
   const grComp: number[] = [], grLim: number[] = [];
   const grHop = 256;
 
@@ -49,16 +59,16 @@ export async function runMastering(
   const hpSt = makeBiquadStates(chCount);
   const compState = { env: 0 };
   const transState = { fast: 1e-4, slow: 1e-4 };
-  const limState: LimiterState = makeLimiterState(chCount, Math.ceil((settings.limiter.lookaheadMs / 1000) * sampleRate));
+  const limState: LimiterState = makeLimiterState(chCount, Math.max(1, limLatency));
   const safetyState: LimiterState = makeLimiterState(chCount, 1);
 
   const inGain = dbToLin(settings.inputGainDb);
   const outGain = dbToLin(settings.outputGainDb);
-  const nBlocks = Math.ceil(n / BLOCK);
+  const nBlocks = Math.ceil(nWork / BLOCK);
   let nanFree = true;
 
   for (let b = 0; b < nBlocks; b++) {
-    const s = b * BLOCK, e = Math.min(n, s + BLOCK);
+    const s = b * BLOCK, e = Math.min(nWork, s + BLOCK);
     const segs = out.map((c) => c.subarray(s, e));
     const L = segs[0], R = chCount > 1 ? segs[1] : null;
     if (inGain !== 1) for (const seg of segs) for (let i = 0; i < seg.length; i++) seg[i] *= inGain;
@@ -78,8 +88,10 @@ export async function runMastering(
     onProgress?.({ phase: "DSP-Kette rendert", fraction: (b + 1) / nBlocks });
     if (b % yieldEvery === yieldEvery - 1) await new Promise((r) => setTimeout(r, 0));
   }
+  // Latenzausgleich: die ersten limLatency Samples sind die Delayline-Vorlaufzeit.
+  const channelsOut = limLatency > 0 ? out.map((c) => c.slice(limLatency, limLatency + n)) : out;
   return {
-    channels: out, sampleRate,
+    channels: channelsOut, sampleRate,
     grCurveComp: Float32Array.from(grComp),
     grCurveLim: Float32Array.from(grLim),
     grStep: (grHop / sampleRate),
@@ -121,7 +133,10 @@ export async function renderMasterWithLoudnessTarget(
   // gemessene Lautheit auch senken (Pumping) – dann bleibt der beste Durchlauf erhalten.
   let best = { chain: { ...chain }, res, analysis, err: Math.abs(targetLufs - analysis.integratedLufs) };
   let note = "";
-  const MAX_DRIVE = 12;
+  // Bis zu 24 dB Limiter-Drive, damit auch Club-Ziele (z. B. −8,5 LUFS) aus dynamischem
+  // Material erreichbar sind. Bei rein perkussivem Extremmaterial (Crest > 18 dB) bleibt das
+  // Ziel physikalisch unerreichbar – die QA meldet dann ehrlich FAIL statt still zu verfehlen.
+  const MAX_DRIVE = 24;
   for (let iter = 0; iter < 6; iter++) {
     const cur = best.analysis;
     const diff = targetLufs - cur.integratedLufs;
@@ -218,14 +233,33 @@ export interface ExportOptions {
   sampleRate: number;
   targetLufs: number | null;   // finale Loudness-Normalisierung (null = aus)
   ceilingDb: number;
+  /** Ausgabeformat: WAV (Standard) oder komprimiert (FLAC/OGG/MP3) */
+  format?: ExportFormat;
+  /** Feineinstellungen für die komprimierten Formate */
+  compressed?: EncodeExportOptions;
+}
+
+export interface ExportResult {
+  blob: Blob;
+  channels: Float32Array[];
+  sampleRate: number;
+  analysis: Analysis;
+  /** Tatsächlich geschriebenes Format/Endung */
+  format: ExportFormat;
+  ext: string;
+  mime: string;
+  note?: string;
 }
 
 export async function renderExport(
   channels: Float32Array[], sampleRate: number, opts: ExportOptions,
   onProgress?: (p: RenderProgress) => void
-): Promise<{ blob: Blob; channels: Float32Array[]; sampleRate: number; analysis: Analysis }> {
+): Promise<ExportResult> {
   onProgress?.({ phase: "Vor-Export-QA", fraction: 0.1 });
-  let work = channels, sr = sampleRate;
+  // Arbeitskopie: DC-Blocker & True-Peak-Safety arbeiten in-place. Ohne Kopie würde ein
+  // zweiter Export (z. B. WAV und danach FLAC) den Master erneut verarbeiten (Drift).
+  let work: Float32Array[] = channels.map((c) => new Float32Array(c));
+  let sr = sampleRate;
   // Finale Loudness-Normalisierung mit True-Peak-Schutz
   if (opts.targetLufs !== null) {
     const pre = analyzeAudio(work, sr);
@@ -247,13 +281,22 @@ export async function renderExport(
     processDcBlock(work, sr);
     processTruePeakSafety(work, opts.ceilingDb, sr, makeLimiterState(work.length, 1));
   }
-  onProgress?.({ phase: "Kodierung", fraction: 0.75 });
-  // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
-  const dither = opts.bitDepth !== 32;
-  const blob = encodeWav(work, sr, opts.bitDepth, dither, makeLcg(20260213));
+  const format: ExportFormat = opts.format ?? "wav";
+  let blob: Blob, ext: string, mime: string, note: string | undefined;
+  if (format === "wav") {
+    onProgress?.({ phase: "Kodierung", fraction: 0.75 });
+    // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
+    const dither = opts.bitDepth !== 32;
+    blob = encodeWav(work, sr, opts.bitDepth, dither, makeLcg(20260213));
+    ext = "wav"; mime = "audio/wav";
+  } else {
+    onProgress?.({ phase: `Kodierung (${format.toUpperCase()})`, fraction: 0.75 });
+    const enc = await encodeCompressed(work, sr, format, opts.compressed ?? {});
+    blob = enc.blob; ext = enc.ext; mime = enc.mime; note = enc.note;
+  }
   onProgress?.({ phase: "Integritätsprüfung", fraction: 0.95 });
   const analysis = analyzeAudio(work, sr);
-  return { blob, channels: work, sampleRate: sr, analysis };
+  return { blob, channels: work, sampleRate: sr, analysis, format, ext, mime, note };
 }
 
 export function downloadBlob(name: string, blob: Blob): void {

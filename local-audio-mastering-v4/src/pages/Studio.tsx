@@ -4,6 +4,7 @@ import { estimatePlatformPlayback, getPlatformPreset, PLATFORM_PRESETS, type Pla
 import { PROFILE_LIST, qaOverall } from "@/lib/audio/rules";
 import { a4ForNoteFrequency, nearestGridPreset, SOLFEGGIO_PRESETS, type PitchMode } from "@/lib/audio/tuning";
 import type { GlossaryId } from "@/lib/glossary";
+import type { ExportFormat } from "@/lib/audio/encodeExport";
 import {
   activateMasterVersion, addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
   applyCustomTargetHz, effectiveTargetA4, exportMaster, exportMusicReport, fmtTime, forgetCustomHz,
@@ -100,6 +101,9 @@ export default function Studio() {
   const [expMode, setExpMode] = useState<"platform" | "cd" | "hires" | "custom">("platform");
   const [expSr, setExpSr] = useState<number | "original">("original");
   const [expBits, setExpBits] = useState<16 | 24 | 32>(24);
+  const [expFormat, setExpFormat] = useState<ExportFormat>("wav");
+  const [mp3Bitrate, setMp3Bitrate] = useState(320);
+  const [oggQuality, setOggQuality] = useState(6);
   const [customInput, setCustomInput] = useState("");
 
   if (!app.track) {
@@ -229,7 +233,7 @@ export default function Studio() {
         </Panel>
 
         {/* Export */}
-        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
+        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expFormat === "wav" ? `${expParams.sampleRate / 1000} kHz · ${expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}` : expFormat === "flac" ? `${expParams.sampleRate / 1000} kHz · ${expBits === 16 ? 16 : 24}-bit verlustfrei` : expFormat === "mp3" ? `max. 48 kHz · ${mp3Bitrate} kbps CBR` : `${expParams.sampleRate / 1000} kHz · VBR Q${oggQuality}`}</span>}>
           <div className="p-3.5 grid gap-3">
             <div className="flex flex-wrap gap-2 items-center">
               <Segmented small value={expMode} onChange={setExpMode} options={[
@@ -264,22 +268,50 @@ export default function Studio() {
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
+              <Segmented small value={expFormat} onChange={(v) => setExpFormat(v as ExportFormat)} options={[
+                { id: "wav", label: "WAV (PCM)" },
+                { id: "flac", label: "FLAC" },
+                { id: "ogg", label: "OGG Vorbis" },
+                { id: "mp3", label: "MP3" },
+              ]} />
+              {expFormat === "flac" && (
+                <select value={expBits === 16 ? 16 : 24} onChange={(e) => setExpBits(parseInt(e.target.value) as 16 | 24)}
+                  className="bg-panel2 border border-line2 rounded px-2 h-7 text-[12px] num">
+                  <option value={16}>16-bit</option>
+                  <option value={24}>24-bit</option>
+                </select>
+              )}
+              {expFormat === "mp3" && (
+                <select value={mp3Bitrate} onChange={(e) => setMp3Bitrate(parseInt(e.target.value))}
+                  className="bg-panel2 border border-line2 rounded px-2 h-7 text-[12px] num">
+                  {[128, 192, 256, 320].map((b) => <option key={b} value={b}>{b} kbps CBR</option>)}
+                </select>
+              )}
+              {expFormat === "ogg" && (
+                <select value={oggQuality} onChange={(e) => setOggQuality(parseInt(e.target.value))}
+                  className="bg-panel2 border border-line2 rounded px-2 h-7 text-[12px] num">
+                  {[3, 5, 6, 8, 10].map((q) => <option key={q} value={q}>VBR Q{q}</option>)}
+                </select>
+              )}
               <Btn kind="primary" disabled={!app.master || app.busy.active} onClick={() => {
                 void exportMaster({
                   bitDepth: expParams.bitDepth,
                   sampleRate: expParams.sampleRate,
                   targetLufs: null,
                   ceilingDb: app.settings.ceilingDb,
+                  format: expFormat,
+                  compressed: { bitDepth: expBits === 16 ? 16 : 24, mp3Bitrate, oggQuality },
                 });
               }}>
-                <Icon name="download" size={14} /> WAV exportieren ({plat.short})
+                <Icon name="download" size={14} /> {expFormat === "wav" ? "WAV" : expFormat.toUpperCase()} exportieren ({plat.short})
               </Btn>
               <Btn onClick={exportMusicReport}><Icon name="save" size={13} /> Analysebericht (.md)</Btn>
               {!app.master && <span className="text-[11px] text-dim">Zuerst rechts „Mastering starten“ klicken.</span>}
             </div>
             <p className="text-[10.5px] text-dim leading-relaxed">
               Profil <span className="num text-mut">v{plat.version} ({plat.updatedAt})</span> · Ziel {app.settings.targetLufs} <Term id="lufs">LUFS</Term> · <Term id="ceiling">Ceiling</Term> {app.settings.ceilingDb} <Term id="true_peak">dBTP</Term> ·{" "}
-              <Term id="resampling">Anti-Alias-Resampling</Term> · <Term id="dither">TPDF-Dither</Term> nur bei PCM-Reduktion · finale <Term id="qa">QA</Term>.
+              <Term id="resampling">Anti-Alias-Resampling</Term> · <Term id="dither">TPDF-Dither</Term> nur bei WAV/PCM-Reduktion · finale <Term id="qa">QA</Term> ·{" "}
+              FLAC/OGG/MP3 kodieren lokal (WASM, ohne Cloud).
             </p>
           </div>
         </Panel>
@@ -496,6 +528,19 @@ export default function Studio() {
         </Panel>
 
         <Panel title="Track-Info" icon="info">
+          {(app.track.meta?.coverDataUrl || app.track.meta?.artist || app.track.meta?.album) && (
+            <div className="flex items-center gap-3 px-3 pt-3">
+              {app.track.meta?.coverDataUrl && (
+                <img src={app.track.meta.coverDataUrl} alt="Cover aus ID3-Tag" className="w-16 h-16 rounded object-cover border border-line2 shrink-0" />
+              )}
+              <div className="min-w-0 text-[11.5px] leading-snug">
+                {app.track.meta?.artist && <div className="text-ink font-medium truncate">{app.track.meta.artist}</div>}
+                {app.track.meta?.album && <div className="text-mut truncate">{app.track.meta.album}{app.track.meta?.year ? ` (${app.track.meta.year})` : ""}</div>}
+                {app.track.meta?.genre && <div className="text-dim truncate">{app.track.meta.genre}</div>}
+                <div className="text-[10px] text-dim mt-0.5">ID3-Tags (lokal aus der Datei gelesen)</div>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-1.5 p-3">
             <Metric label="Dauer" value={fmtTime(app.track.duration)} />
             <Metric label="Sample-Rate" term="sample_rate" value={`${app.track.sampleRate}`} unit="Hz" />

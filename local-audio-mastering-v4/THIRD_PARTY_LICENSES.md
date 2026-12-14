@@ -25,7 +25,25 @@ deren Lizenzen (GPL-3.0, AGPL-3.0) **keine Wirkung** auf dieses Projekt.
 
 Siehe `DEPENDENCY_AUDIT.md`. Zusammenfassung: Zur Laufzeit werden nur `react`,
 `react-dom`, `clsx` und `tailwind-merge` (alle MIT-lizenziert) verwendet.
-Sämtliche DSP-/Analyse-Algorithmen sind Eigenimplementierungen.
+Sämtliche DSP-/Analyse-**Algorithmen** sind Eigenimplementierungen.
+
+### Export-Encoder (WASM, dynamisch geladen) – Nachtrag 3
+
+| npm-Paket | Eingebettete Bibliothek | Lizenz | Rolle |
+|---|---|---|---|
+| `@audio/encode-flac` 1.4.x | libFLAC (libflac.js) | MIT AND BSD-3-Clause | FLAC-Export 16/24-bit |
+| `@audio/encode-ogg` 1.3.x | libvorbis (wasm-media-encoders) | MIT AND BSD-3-Clause AND Apache-2.0 | OGG-Vorbis-Export |
+| `@audio/encode-mp3` 2.0.x | LAME 3.100 (wasm-media-encoders) | MIT AND **LGPL-2.0-or-later** AND Apache-2.0 | MP3-Export 64–320 kbps |
+
+**LGPL-Hinweis zu LAME:** Die LAME-WASM-Datei wird **unverändert** mitgeliefert und von MUSCAL
+ausschließlich als eigenständige Bibliothek per dynamischem `import()` genutzt (keine statische
+Verlinkung, kein LAME-Quellcode in der Anwendung, keine Änderungen an LAME). Damit bleibt der
+eigene Code frei von LGPL-Pflichten; die LGPL-Auflagen sind erfüllt: Lizenztext liegt dem Paket
+bei (`node_modules/@audio/encode-mp3/LICENSE.lame`), Quellcode ist unter
+<https://sourceforge.net/projects/lame/> verfügbar, und die Bibliothek ist austauschbar/entfernbar
+(die App funktioniert ohne MP3-Modul mit WAV/FLAC/OGG weiter). Wer MP3 nicht ausliefern möchte,
+entfernt das dynamische MP3-Modul aus `src/lib/audio/encodeExport.ts` – alle anderen Formate
+bleiben unberührt.
 
 ## Browser-APIs
 

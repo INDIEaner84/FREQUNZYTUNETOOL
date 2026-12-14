@@ -62,6 +62,29 @@ Normen, Verfahren und Dokumente, auf denen die Eigenimplementierungen beruhen.
 - **Regelgestützte Zufallsauswahl**: gewichteter Zufall innerhalb des Nutzer-Pools anhand von ΔBPM und
   Camelot-Kompatibilität. → `src/lib/audio/djmix.ts`
 
+## Komprimierte Export-Formate (FLAC / OGG Vorbis / MP3)
+- **FLAC** (`@audio/encode-flac`, libFLAC via libflac.js): 16/24-Bit, Kompressionsstufe 5, Kanal-
+  weises Einspeisen in Blöcken; der von `head()` gelieferte Stream-Header (fLaC-Magic + STREAMINFO)
+  wird **über** Offset 0 geschrieben. → `encodeCompressed()` in `src/lib/audio/encodeExport.ts`
+- **OGG Vorbis** (`@audio/encode-ogg`, libvorbis via wasm-media-encoders): VBR-Qualität −1…10.
+- **MP3** (`@audio/encode-mp3`, LAME 3.100 via wasm-media-encoders): Bitraten 64…320 kbps (CBR),
+  Info/Xing-Header über Offset 0; Quellen > 48 kHz werden zuvor mit dem eigenen Sinc-Resampler auf
+  48 kHz gebracht (im Export-Protokoll als Hinweis vermerkt). Optional ID3v2-Tag inkl. `APIC`
+  (`meta.pictures`). Lizenz: LAME LGPL-2.0-or-later → siehe `THIRD_PARTY_LICENSES.md`.
+- **Gemeinsam:** alle drei Encoder werden per dynamischem `import()` erst beim Export geladen und
+  nach Gebrauch mit `free()` freigegeben. `renderExport()` arbeitet immer auf einer Kopie der
+  Kanäle (DC-Blocker/True-Peak-Safety mutieren die Quelle nicht) → wiederholte Exporte sind bitgleich.
+- **Verifikation:** per `soundfile` (libsndfile) dekodiert – FLAC `PCM_24`, OGG `VORBIS`,
+  MP3 `MPEG_LAYER_III`, alle 44,1 kHz Stereo, exakte Länge; WAV↔FLAC max. Δ = 1 LSB24
+  (reine TPDF-Dither-Differenz), OGG/MP3 Δ ≈ −34/−39 dB RMS bei Korrelation > 0,9998.
+
+## Web MIDI (Creative Mode)
+- **Web MIDI API** (ohne Bibliothek): Note On/Off (Velocity → Gain), **Pitch-Bend** als 14-Bit-Wert
+  (`data[1] | data[2] << 7`, Mitte 8192) → ±2 Halbtöne (`noteFreqWithBend`), **CC 1** (Modulationsrad)
+  und **CC 7** (Channel Volume) → Lautstärke-Skalierung, **CC 64** (Sustain-Pedal, Noten werden bis
+  zum Loslassen gehalten), **CC 120/123** (All Sound Off / All Notes Off). Siehe `creative.ts`
+  (`applyMidiCC`, `applyMidiPitchBend`) und `CreativeMode.tsx`.
+
 ## Browser-Technologie
 - MDN: [Web Audio API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API),
   [OfflineAudioContext](https://developer.mozilla.org/en-US/docs/Web/API/OfflineAudioContext)
@@ -71,6 +94,9 @@ Normen, Verfahren und Dokumente, auf denen die Eigenimplementierungen beruhen.
   [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/IndexedDB), Service Worker, File API.
 - Wiedergabe: `AudioBufferSourceNode` mit Gain-Kompensation für lautheitsangepassten A/B-Vergleich
   (Trim = Ziel-LUFS − Varianten-LUFS, ±18 dB geklemmt) – exportierte Dateien bleiben unverändert.
+- Canvas-2D-Darstellungen: Farben werden vor dem Zeichnen über `resolveCanvasColor`/`withAlpha`
+  (`src/ui/canvasColor.ts`) in konkrete Hex-/rgba-Werte aufgelöst, da Canvas 2D kein
+  `var(--color-…)`/`color-mix()` akzeptiert.
 
 ## Speicher- & Leistungsstrategie
 - Blockweises Rendering (131 072 Samples/Block) mit UI-Yield (`setTimeout(0)`) – kein Web-Worker
