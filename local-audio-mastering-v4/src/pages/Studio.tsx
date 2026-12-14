@@ -2,14 +2,16 @@
 import { useRef, useState } from "react";
 import { estimatePlatformPlayback, getPlatformPreset, PLATFORM_PRESETS, type PlatformId } from "@/lib/audio/platforms";
 import { PROFILE_LIST, qaOverall } from "@/lib/audio/rules";
-import type { PitchMode } from "@/lib/audio/tuning";
+import { a4ForNoteFrequency, nearestGridPreset, SOLFEGGIO_PRESETS, type PitchMode } from "@/lib/audio/tuning";
 import type { GlossaryId } from "@/lib/glossary";
 import {
   activateMasterVersion, addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
-  exportMaster, exportMusicReport, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
-  setMasterTrimSilence, setMasterTuning, setPage, setPlatform, setProfile, startMastering,
+  applyCustomTargetHz, effectiveTargetA4, exportMaster, exportMusicReport, fmtTime, forgetCustomHz,
+  importFile, loadDemoTrack, seekTo, setIntensity, setMasterTrimSilence, setMasterTuning,
+  setPage, setPlatform, setProfile, setSolfeggioTarget, startMastering, toggleTuningAudition,
   useApp, type MasterTuningMode,
 } from "@/lib/store";
+import { LiveReactionPanel } from "@/ui/LiveVisuals";
 import { Btn, Hint, Icon, Metric, Panel, ProgressBar, Segmented, StatusBadge, Toggle } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
 import { Term } from "@/ui/tooltip";
@@ -98,6 +100,7 @@ export default function Studio() {
   const [expMode, setExpMode] = useState<"platform" | "cd" | "hires" | "custom">("platform");
   const [expSr, setExpSr] = useState<number | "original">("original");
   const [expBits, setExpBits] = useState<16 | 24 | 32>(24);
+  const [customInput, setCustomInput] = useState("");
 
   if (!app.track) {
     return (
@@ -160,6 +163,9 @@ export default function Studio() {
             markers={app.track.music ? app.track.music.beatTimes.filter((_, i) => i % 4 === 0) : undefined}
             onSeek={(f) => seekTo(f * app.track!.duration)} />
           <Transport />
+          <div className="p-3 border-t border-line">
+            <LiveReactionPanel compact />
+          </div>
         </Panel>
 
         {app.busy.active && (
@@ -252,7 +258,9 @@ export default function Studio() {
             </div>
             {app.master && app.masterTuningMode !== "original" && (
               <div className="rounded-md border border-teal/50 bg-teal/10/60 px-3 py-1.5 text-[11px] text-teal num">
-                Exporthinweis (Stimmung geändert): Dieses Master wurde auf A4 = {app.masterTargetHz.toFixed(2)} Hz ({app.masterPitchMode === "varispeed" ? "Vari-Speed 64-Tap Sinc" : "Tempo-Lock WSOLA"}) transponiert. Sample-Rate bleibt getrennt wählbar ({expParams.sampleRate} Hz).
+                Exporthinweis (Stimmung geändert): Dieses Master wurde auf {app.masterTuningMode === "solfeggio"
+                  ? `${app.masterSolfeggioNote} = ${app.masterSolfeggioHz.toFixed(2)} Hz (A4 ≈ ${a4ForNoteFrequency(app.masterSolfeggioNote, app.masterSolfeggioHz).toFixed(2)} Hz)`
+                  : `A4 = ${app.masterTargetHz.toFixed(2)} Hz`} ({app.masterPitchMode === "varispeed" ? "Vari-Speed 64-Tap Sinc" : "Tempo-Lock WSOLA"}) transponiert. Sample-Rate bleibt getrennt wählbar ({expParams.sampleRate} Hz).
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
@@ -340,11 +348,19 @@ export default function Studio() {
             {/* 2. Ziel-Frequenz / Stimmung (z. B. 432 Hz) */}
             <div className="grid gap-1.5 pt-2.5 border-t border-line/70">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-mut font-medium"><Term id="tuning_432">2. Ziel-Frequenz (Kammerton A4)</Term></span>
+                <span className="text-mut font-medium"><Term id="tuning_432">2. Ziel-Frequenz (Kammerton A4 / Solfeggio)</Term></span>
                 {app.track.tuning && (
                   <span className="num text-[10px] text-teal">Ist: {app.track.tuning.detectedA4Hz.toFixed(2)} Hz</span>
                 )}
               </div>
+              {app.track.tuning && (() => {
+                const ng = nearestGridPreset(app.track.tuning.detectedA4Hz);
+                return ng ? (
+                  <p className="text-[10px] text-teal num leading-snug -mt-0.5">
+                    Nächstes Raster: {ng.preset.label} ({ng.preset.a4Hz.toFixed(2)} Hz) · {ng.deltaHz >= 0 ? "+" : ""}{ng.deltaHz.toFixed(2)} Hz / {ng.deltaCents >= 0 ? "+" : ""}{ng.deltaCents.toFixed(1)} ct
+                  </p>
+                ) : null;
+              })()}
               <div className="flex flex-wrap gap-1">
                 {([
                   ["original", "Original"],
@@ -363,22 +379,83 @@ export default function Studio() {
                   </button>
                 ))}
               </div>
+              {app.masterTuningMode !== "solfeggio" && (
+                <div className="flex flex-wrap gap-1">
+                  {SOLFEGGIO_PRESETS.slice(0, 6).map((p) => (
+                    <button key={p.hz} type="button" title={`${p.desc} · ${p.note} = ${p.hz} Hz`}
+                      onClick={() => setSolfeggioTarget(p.hz, p.note)}
+                      className="px-2 py-0.5 rounded border border-line bg-bg text-[10px] num text-mut hover:text-teal hover:border-teal transition">
+                      {p.note} = {p.hz}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setSolfeggioTarget(963, "B5")}
+                    className="px-2 py-0.5 rounded border border-line bg-bg text-[10px] num text-mut hover:text-teal hover:border-teal transition">
+                    … Solfeggio 174–963
+                  </button>
+                </div>
+              )}
               {app.masterTuningMode !== "original" && (
                 <div className="grid gap-1.5 bg-panel2/80 border border-line rounded-md p-2 mt-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10.5px] text-mut">A4 Ziel:</span>
-                    <input type="number" step={0.01} min={380} max={480}
-                      value={Number(app.masterTargetHz.toFixed(2))}
-                      onChange={(e) => setMasterTuning("custom", parseFloat(e.target.value) || 432)}
-                      className="num bg-bg border border-teal/60 rounded px-2 h-7 w-24 text-[12px] text-teal font-semibold" />
-                    <span className="text-[10.5px] text-mut">Hz</span>
-                  </div>
+                  {app.masterTuningMode === "solfeggio" ? (
+                    <div className="flex flex-wrap items-center gap-2 text-[10.5px]">
+                      <span className="text-teal font-semibold">Solfeggio:</span>
+                      <select value={app.masterSolfeggioNote}
+                        onChange={(e) => setSolfeggioTarget(app.masterSolfeggioHz, e.target.value)}
+                        className="bg-bg border border-teal/60 rounded px-1.5 h-7 text-[11px] num text-teal">
+                        {["F3", "C#4", "G4", "G#4", "C5", "D#5", "F#5", "G#5", "B5"].map((n) => (
+                          <option key={n} value={n}>{n}</option>
+                        ))}
+                      </select>
+                      <span className="text-mut">=</span>
+                      <input type="number" step={0.01} min={20} max={20000}
+                        value={Number(app.masterSolfeggioHz.toFixed(2))}
+                        onChange={(e) => setSolfeggioTarget(parseFloat(e.target.value) || 528, app.masterSolfeggioNote)}
+                        className="num bg-bg border border-teal/60 rounded px-2 h-7 w-24 text-[12px] text-teal font-semibold" />
+                      <span className="text-mut">Hz → A4 ≈ {a4ForNoteFrequency(app.masterSolfeggioNote, app.masterSolfeggioHz).toFixed(2)} Hz</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10.5px] text-mut">A4 Ziel:</span>
+                        <input type="number" step={0.01} min={380} max={480}
+                          value={Number(effectiveTargetA4().toFixed(2))}
+                          onChange={(e) => setMasterTuning("custom", parseFloat(e.target.value) || 432)}
+                          className="num bg-bg border border-teal/60 rounded px-2 h-7 w-24 text-[12px] text-teal font-semibold" />
+                        <span className="text-[10.5px] text-mut">Hz</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input type="number" step={0.01} min={20} max={20000} inputMode="decimal" placeholder="eigene Hz (20–20000)"
+                          value={customInput}
+                          onChange={(e) => setCustomInput(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") { const v = parseFloat(customInput.replace(",", ".")); if (Number.isFinite(v)) { applyCustomTargetHz(v); setCustomInput(""); } } }}
+                          className="num bg-bg border border-line2 rounded px-2 h-7 w-36 text-[11px] text-ink" />
+                        <Btn kind="ghost" className="h-7 text-[10.5px]" onClick={() => { const v = parseFloat(customInput.replace(",", ".")); if (Number.isFinite(v)) { applyCustomTargetHz(v); setCustomInput(""); } }}>
+                          Übernehmen
+                        </Btn>
+                        {app.settings.customHzList.length > 0 && (
+                          <span className="flex flex-wrap gap-1">
+                            {app.settings.customHzList.map((hz) => (
+                              <span key={hz} className="inline-flex items-center rounded border border-line bg-bg text-[10px] num text-mut">
+                                <button type="button" onClick={() => applyCustomTargetHz(hz)} className="px-1.5 py-0.5 hover:text-ink" title="Als Ziel setzen">{hz.toFixed(2)}</button>
+                                <button type="button" onClick={() => forgetCustomHz(hz)} className="px-1 py-0.5 text-dim hover:text-rd" aria-label={`${hz.toFixed(2)} Hz entfernen`}>×</button>
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
                   <Segmented small value={app.masterPitchMode}
                     onChange={(pm) => setMasterTuning(app.masterTuningMode, app.masterTargetHz, pm as PitchMode)}
                     options={[
                       { id: "varispeed", label: "Vari-Speed (Sinc)" },
                       { id: "tempolock", label: "Tempo-Lock (BPM fix)" },
                     ]} />
+                  <button type="button" onClick={toggleTuningAudition}
+                    className="justify-self-start text-[10.5px] text-teal hover:underline flex items-center gap-1"
+                    title="Wiedergabe per Vari-Speed mit dem Pitch-Faktor der Zielstimmung – ohne zu rendern (Tempo ändert sich mit).">
+                    <Icon name="play" size={11} /> {Math.abs(app.playbackRate - 1) > 1e-4 ? "Hörcheck beenden" : "Hörcheck (ohne Rendern)"}
+                  </button>
                 </div>
               )}
             </div>
@@ -412,7 +489,7 @@ export default function Studio() {
               <Icon name="zap" size={15} /> {app.master ? `Neu mastern (${plat.short})` : `Mastering starten (${plat.short})`}
             </Btn>
             <p className="text-[10px] text-dim leading-relaxed">
-              <Term id="rule_engine">Regel-Engine</Term> {app.masterTuningMode !== "original" ? `→ ${app.masterTargetHz.toFixed(1)} Hz ` : ""}→ DSP → Re-Analyse → <Term id="qa">QA</Term>.
+              <Term id="rule_engine">Regel-Engine</Term> {app.masterTuningMode === "solfeggio" ? `→ ${app.masterSolfeggioNote} = ${app.masterSolfeggioHz.toFixed(1)} Hz ` : app.masterTuningMode !== "original" ? `→ ${app.masterTargetHz.toFixed(1)} Hz ` : ""}→ DSP → Re-Analyse → <Term id="qa">QA</Term>.
               Taste <span className="num text-mut">M</span> startet, <span className="num text-mut">B</span> schaltet A/B um.
             </p>
           </div>

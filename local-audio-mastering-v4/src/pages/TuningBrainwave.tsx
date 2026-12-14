@@ -9,12 +9,14 @@ import {
   type BrainwaveLayer, type IsoShape, type LayerKind,
 } from "@/lib/audio/brainwave";
 import {
-  centsFromRatio, ratioFromCents, TUNING_PRESETS, type PitchMode,
+  a4ForNoteFrequency, centsFromRatio, computePitchRatio, nearestGridPreset, noteFreqAtA4,
+  ratioFromCents, SOLFEGGIO_PRESETS, TUNING_PRESETS, type PitchMode,
 } from "@/lib/audio/tuning";
 import {
-  applyBrainwaveToTrack, applyTrackTuning, exportBrainwaveWav, fmtTime,
-  loadDemoTrack, previewBrainwave, resetTrackToOriginal, setBrainwaveLayers,
-  setBrainwaveMix, setPage, stopPlayback, useApp,
+  applyBrainwaveToTrack, applyCustomTargetHz, applyTrackTuning, effectiveTargetA4,
+  exportBrainwaveWav, fmtTime, forgetCustomHz, loadDemoTrack, previewBrainwave,
+  resetTrackToOriginal, setBrainwaveLayers, setBrainwaveMix, setMasterTuning, setPage,
+  setSolfeggioTarget, setTuningTargetA4, stopPlayback, toggleTuningAudition, useApp,
 } from "@/lib/store";
 import { Btn, Fader, Hint, Icon, Led, Metric, Panel, ProgressBar, Segmented } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
@@ -72,17 +74,29 @@ export default function TuningBrainwave() {
   /* --- Tuning-State --- */
   const [useDetectedSource, setUseDetectedSource] = useState(true);
   const [manualSourceHz, setManualSourceHz] = useState(440.0);
-  const [targetA4Hz, setTargetA4Hz] = useState(432.0);
-  const [pitchMode, setPitchMode] = useState<PitchMode>("varispeed");
+  const [pitchMode, setPitchMode] = useState<PitchMode>(app.masterPitchMode);
+  const [customInput, setCustomInput] = useState("");
+  const customList = app.settings.customHzList;
+  /* Zielstimmung kommt aus dem globalen Store (identisch zu Master Control / Mastering Desk) */
+  const solfeggioMode = app.masterTuningMode === "solfeggio";
+  const solfNote = app.masterSolfeggioNote;
+  const solfHz = app.masterSolfeggioHz;
+  const solfA4 = a4ForNoteFrequency(solfNote, solfHz);
+  const targetA4Hz = effectiveTargetA4();
+  const setTargetA4Hz = (hz: number) => setTuningTargetA4(hz);
+  const nearestGrid = nearestGridPreset(tu?.detectedA4Hz ?? NaN);
 
   /* --- Brainwave-State --- */
   const [standaloneDur, setStandaloneDur] = useState(30);
   const [standaloneBits, setStandaloneBits] = useState<16 | 24 | 32>(24);
 
   const sourceA4 = useDetectedSource && tu && tu.confidence >= 0.2 ? tu.detectedA4Hz : manualSourceHz;
-  const ratio = targetA4Hz / Math.max(200, sourceA4);
+  const ratio = solfeggioMode
+    ? computePitchRatio(sourceA4, solfHz, "solfeggio", solfNote)
+    : targetA4Hz / Math.max(200, sourceA4);
   const deltaCents = centsFromRatio(ratio);
   const newDur = t ? (pitchMode === "varispeed" ? t.duration / ratio : t.duration) : 0;
+  const solfNoteAtSource = noteFreqAtA4(solfNote, Math.max(200, sourceA4));
 
   const layers = app.brainwaveLayers;
   const updateLayer = (id: string, patch: Partial<BrainwaveLayer>) =>
@@ -168,6 +182,12 @@ export default function TuningBrainwave() {
                 <Metric label="Peaks" term="fft" value={`${tu.peakCount}`} sub="16384-Pt FFT + Parabel" />
               </div>
 
+              {nearestGrid && (
+                <div className="rounded-md border border-teal/40 bg-teal/10 px-3 py-1.5 text-[11px] text-teal leading-snug num">
+                  Nächstes Raster: <strong>{nearestGrid.preset.label}</strong> ({nearestGrid.preset.a4Hz.toFixed(2)} Hz) · Abweichung {nearestGrid.deltaHz >= 0 ? "+" : ""}{nearestGrid.deltaHz.toFixed(2)} Hz ({nearestGrid.deltaCents >= 0 ? "+" : ""}{nearestGrid.deltaCents.toFixed(1)} ct)
+                </div>
+              )}
+
               {tu.semitoneAmbiguous && (
                 <div className="rounded-md border border-amber/40 bg-amber/10 px-3 py-2 text-[11px] text-amber leading-snug">
                   <strong>Mehrdeutig (Halbton/Raster):</strong> Die Messung bestimmt exakt das <em>Tonhöhen-Raster</em>, aber nicht den absoluten Kammerton.
@@ -219,12 +239,12 @@ export default function TuningBrainwave() {
           <div className="p-3.5 grid gap-3.5">
             {/* Presets */}
             <div>
-              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">Stimmungs-Presets</div>
+              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">Kammerton-Presets (A4)</div>
               <div className="flex flex-wrap gap-1.5">
                 {TUNING_PRESETS.map((p) => (
                   <button key={p.id} type="button" onClick={() => setTargetA4Hz(p.a4Hz)}
                     className={`px-2.5 py-1 rounded border text-[11px] transition-colors ${
-                      Math.abs(targetA4Hz - p.a4Hz) < 0.05
+                      !solfeggioMode && Math.abs(targetA4Hz - p.a4Hz) < 0.05
                         ? "bg-panel3 border-amber text-amber"
                         : "bg-panel2 border-line text-mut hover:text-ink"
                     }`}>
@@ -232,6 +252,72 @@ export default function TuningBrainwave() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Solfeggio: Note = Frequenz */}
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">Solfeggio-Frequenzen (Note = Hz, z. B. C5 = 528 Hz)</div>
+              <div className="flex flex-wrap gap-1.5">
+                {SOLFEGGIO_PRESETS.map((p) => {
+                  const active = solfeggioMode && Math.abs(solfHz - p.hz) < 0.05 && solfNote === p.note;
+                  return (
+                    <button key={p.hz} type="button" title={`${p.desc} · ${p.note} = ${p.hz} Hz (entspricht A4 = ${a4ForNoteFrequency(p.note, p.hz).toFixed(2)} Hz)`}
+                      onClick={() => setSolfeggioTarget(p.hz, p.note)}
+                      className={`px-2.5 py-1 rounded border text-[11px] transition-colors text-left ${
+                        active ? "bg-panel3 border-teal text-teal" : "bg-panel2 border-line text-mut hover:text-ink"
+                      }`}>
+                      <span className="font-medium num">{p.hz} Hz</span> <span className="opacity-80">· {p.note}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {solfeggioMode && (
+                <p className="text-[10.5px] text-teal mt-1.5 leading-snug">
+                  Ziel: <strong>{solfNote}</strong> liegt danach exakt auf <strong className="num">{solfHz.toFixed(2)} Hz</strong> (aktuell {solfNoteAtSource.toFixed(2)} Hz) – das entspricht A4 = <span className="num">{solfA4.toFixed(2)} Hz</span>. Der ganze Track wird gleichstufig verschoben.
+                </p>
+              )}
+            </div>
+
+            {/* Eigene Frequenz mit Historie */}
+            <div className="grid gap-1.5">
+              <span className="text-[10px] uppercase tracking-[0.12em] text-mut">Eigene Frequenz (bleibt gespeichert)</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input type="number" step={0.01} min={20} max={20000} inputMode="decimal" placeholder="z. B. 436 oder 528"
+                  value={customInput}
+                  onChange={(e) => setCustomInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const v = parseFloat(customInput);
+                      if (Number.isFinite(v)) { applyCustomTargetHz(v); setCustomInput(""); }
+                    }
+                  }}
+                  className="num bg-bg border border-line2 rounded px-2 h-8 w-32 text-[12px] text-ink" />
+                <Btn kind="ghost" onClick={() => {
+                  const v = parseFloat(customInput.replace(",", "."));
+                  if (Number.isFinite(v)) { applyCustomTargetHz(v); setCustomInput(""); }
+                }}>Übernehmen</Btn>
+                <span className="text-[10px] text-dim">380–480 Hz = Kammerton A4 · andere Werte = Solfeggio-Ziel für die gewählte Note</span>
+              </div>
+              {customList.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {customList.map((hz) => {
+                    const isA4 = hz >= 380 && hz <= 480;
+                    const active = isA4
+                      ? !solfeggioMode && Math.abs(targetA4Hz - hz) < 0.05
+                      : solfeggioMode && Math.abs(solfHz - hz) < 0.05;
+                    return (
+                      <span key={hz} className={`inline-flex items-center rounded border text-[10.5px] num transition-colors ${
+                        active ? "bg-panel3 border-amber text-amber" : "bg-panel2 border-line text-mut"
+                      }`}>
+                        <button type="button" onClick={() => applyCustomTargetHz(hz)} className="px-2 py-1 hover:text-ink" title={isA4 ? "Als Kammerton A4 setzen" : "Als Solfeggio-Ziel setzen"}>
+                          {hz.toFixed(2)} Hz
+                        </button>
+                        <button type="button" onClick={() => forgetCustomHz(hz)} className="px-1.5 py-1 text-dim hover:text-rd" aria-label={`Frequenz ${hz.toFixed(2)} Hz entfernen`}>×</button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Quelle & Ziel exakt in Hz */}
@@ -262,6 +348,7 @@ export default function TuningBrainwave() {
                     onChange={(e) => setTargetA4Hz(Math.min(480, Math.max(380, parseFloat(e.target.value) || 432)))}
                     className="num bg-bg border border-amber2 rounded px-2 h-8 w-28 text-[13px] text-amber font-semibold" />
                   <span className="text-[11px] text-mut">Hz</span>
+                  {solfeggioMode && <span className="text-[10px] text-dim">(abgeleitet aus {solfNote} = {solfHz.toFixed(2)} Hz)</span>}
                 </div>
               </div>
             </div>
@@ -277,7 +364,13 @@ export default function TuningBrainwave() {
               unit=" ct"
               bipolar
               accent
-              onChange={(ct) => setTargetA4Hz(Math.round(sourceA4 * ratioFromCents(ct) * 100) / 100)}
+              onChange={(ct) => {
+                const nextA4 = Math.round(sourceA4 * ratioFromCents(ct) * 100) / 100;
+                if (solfeggioMode) {
+                  // Solfeggio-Modus: Ziel-Note trifft die aus dem Cent-Versatz folgende Frequenz
+                  setSolfeggioTarget(Math.round(noteFreqAtA4(solfNote, nextA4) * 100) / 100, solfNote);
+                } else setTargetA4Hz(nextA4);
+              }}
             />
 
             {/* Verfahren */}
@@ -285,7 +378,7 @@ export default function TuningBrainwave() {
               <span className="text-[11px] text-mut">
                 DSP-Verfahren (<Term id="varispeed_sinc">Vari-Speed</Term> vs. <Term id="tempo_lock_wsola">Tempo-Lock</Term>)
               </span>
-              <Segmented value={pitchMode} onChange={setPitchMode} options={[
+              <Segmented value={pitchMode} onChange={(pm) => { const next = pm as PitchMode; setPitchMode(next); setMasterTuning(app.masterTuningMode, app.masterTuningMode === "custom" ? app.masterTargetHz : undefined, next); }} options={[
                 { id: "varispeed", label: "Vari-Speed (64-Tap Sinc · Studio-Reinstform)" },
                 { id: "tempolock", label: "Tempo-Lock (WSOLA · BPM bleibt exakt)" },
               ]} />
@@ -311,12 +404,31 @@ export default function TuningBrainwave() {
 
             <div className="flex flex-wrap gap-2">
               <Btn kind="primary" disabled={!t || app.busy.active}
-                onClick={() => void applyTrackTuning(targetA4Hz, sourceA4, pitchMode)}>
-                <Icon name="tune" size={14} /> Track präzise auf {targetA4Hz.toFixed(2)} Hz stimmen
+                onClick={() => void applyTrackTuning(
+                  targetA4Hz, sourceA4, pitchMode,
+                  solfeggioMode ? { hz: solfHz, note: solfNote } : undefined,
+                )}>
+                <Icon name="tune" size={14} /> {solfeggioMode
+                  ? `Track präzise auf ${solfNote} = ${solfHz.toFixed(2)} Hz stimmen`
+                  : `Track präzise auf ${targetA4Hz.toFixed(2)} Hz stimmen`}
               </Btn>
               <Btn kind="blue" onClick={() => setPage("playlist")}>
                 <Icon name="list" size={13} /> Ganze Playlist auf 432 Hz →
               </Btn>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Btn kind="ghost" disabled={app.masterTuningMode === "original"} onClick={toggleTuningAudition}
+                title="Spielt die aktuelle Wiedergabe per Vari-Speed mit dem Pitch-Faktor der Zielstimmung ab – ohne zu rendern. Das Tempo ändert sich dabei mit; das gerenderte Mastering bleibt unberührt.">
+                <Icon name="play" size={12} /> {Math.abs(app.playbackRate - 1) > 1e-4
+                  ? `Hörcheck beenden (${app.playbackRate.toFixed(3)}×)`
+                  : "Hörcheck der Zielstimmung (ohne Rendern)"}
+              </Btn>
+              {app.masterTuningMode !== "original" && (
+                <span className="text-[10px] text-dim">
+                  Wirkt auch im Mastering Desk: dort gilt {solfeggioMode ? `Solfeggio ${solfNote} = ${solfHz.toFixed(2)} Hz` : `A4 = ${targetA4Hz.toFixed(2)} Hz`}.
+                </span>
+              )}
             </div>
 
             <Hint>

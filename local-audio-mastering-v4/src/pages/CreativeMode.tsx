@@ -10,6 +10,7 @@ import {
   type LoopSourceKind, type ScaleId, type SynthVoiceId,
 } from "@/lib/audio/creative";
 import { computePlaygroundFrequencies, type PlaygroundFilterType, type PlaygroundWave } from "@/lib/audio/playground";
+import { a4ForNoteFrequency } from "@/lib/audio/tuning";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
   transferLoopToPlaylist, transferLoopToStudio, triggerPlaygroundSweep,
@@ -27,7 +28,9 @@ const BLACK_OFFSETS = new Set([1, 3, 6, 8, 10]);
 
 export default function CreativeMode() {
   const app = useApp();
-  const activeA4 = app.masterTuningMode !== "original" ? app.masterTargetHz : 440.0;
+  const activeA4 = app.masterTuningMode === "solfeggio"
+    ? a4ForNoteFrequency(app.masterSolfeggioNote, app.masterSolfeggioHz)
+    : app.masterTuningMode !== "original" ? app.masterTargetHz : 440.0;
 
   /* --- Keyboard & Skala --- */
   const [voice, setVoice] = useState<SynthVoiceId>("keys");

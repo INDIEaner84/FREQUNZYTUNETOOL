@@ -4,6 +4,7 @@ import { creativeSynth } from "@/lib/audio/creative";
 import { masterBus } from "@/lib/audio/masterBus";
 import { getAudioContext } from "@/lib/audio/render";
 import { GLOSSARY_LIST, type GlossaryCategory } from "@/lib/glossary";
+import { a4ForNoteFrequency } from "@/lib/audio/tuning";
 import { toast, updateSettings, useApp } from "@/lib/store";
 import { Btn, Hint, Icon, Panel, Toggle } from "@/ui/components";
 import { ThemePicker } from "@/ui/ThemePicker";
@@ -26,6 +27,8 @@ const SHORTCUTS: [string, string][] = [
   ["Leertaste", "Wiedergabe / Pause (Studio oder Live-DJ)"],
   ["P", "Nahtloser Wechsel zwischen PARTY MODE und PRO EXTENSION (ohne Unterbrechung)"],
   ["B", "A/B-Umschaltung (Original ↔ Master)"],
+  ["L", "Loop der Studio-Wiedergabe an / aus"],
+  ["← / →", "5 % zurück- / vorspulen (Studio-Player)"],
   ["M", "Mastering starten (mit gewählter Plattform & Stimmung)"],
   ["Shift + M", "Live Mono-Check an / aus"],
   ["T", "Live DJ-Übergang zum nächsten Track sofort starten"],
@@ -168,8 +171,8 @@ export default function Settings() {
         <div className="p-3.5 grid gap-3 text-[11.5px]">
           <div className="flex flex-wrap items-center gap-2">
             <Btn onClick={() => void loadAudioOutputs()}>Ausgabegeräte suchen</Btn>
-            <Btn kind="blue" onClick={() => { creativeSynth.setA4(app.masterTuningMode !== "original" ? app.masterTargetHz : 440); creativeSynth.noteOn(69, 0.55, 0.6); }}>
-              <Icon name="play" size={12} /> Testton A4 ({(app.masterTuningMode !== "original" ? app.masterTargetHz : 440).toFixed(1)} Hz)
+            <Btn kind="blue" onClick={() => { const hz = a4ForNoteFrequency(app.masterSolfeggioNote, app.masterSolfeggioHz); const a4 = app.masterTuningMode === "solfeggio" ? hz : app.masterTuningMode !== "original" ? app.masterTargetHz : 440; creativeSynth.setA4(a4); creativeSynth.noteOn(69, 0.55, 0.6); }}>
+              <Icon name="play" size={12} /> Testton A4 ({(app.masterTuningMode === "solfeggio" ? a4ForNoteFrequency(app.masterSolfeggioNote, app.masterSolfeggioHz) : app.masterTuningMode !== "original" ? app.masterTargetHz : 440).toFixed(1)} Hz)
             </Btn>
             <span className="num text-[10px] text-mut ml-auto">
               setSinkId: {sinkSupported ? "unterstützt" : "System-Standard (Browser-Limit)"}

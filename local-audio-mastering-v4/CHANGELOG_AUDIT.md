@@ -64,3 +64,58 @@ Stand: 2026-12-14 · Basis: Audit-Review (6,5/10) · Alle Punkte umgesetzt und m
 - Extremes Ziel −8,5 LUFS aus sehr dynamischem Material (Crest > 18 dB) ist mit 12 dB Limiter-Drive nicht erreichbar; QA meldet FAIL statt still zu verfehlen.
 - FLAC/MP3-Export, 4-Stem-Separation (KI-frei nicht möglich), Multi-Channel-Cueing – bleiben wie in `MUSCAL_ARCHITECTURE_AUDIT.md` dokumentierte P2-Grenzen.
 - `scripts/icon-source-1254.png` (1 MB) ist nur Build-Quelle, nicht Teil des ausgelieferten `dist/`.
+
+---
+
+## Nachtrag 2: Integration aus dem FREQUNZY Tune Tool (nur Sinnvolles)
+
+Vergleich Root-App (`src/audio/*`, `src/App.tsx`, `usePlayer.ts`) gegen v4. Die DSP-Kernmodule der Root-App
+(`pitchShift.ts`, `loudness.ts`, `detectPitch.ts`, `fft.ts`, `exportWav.ts`, `PLATFORM_PROFILES`) sind durchweg
+schwächer oder dupliziert und wurden **nicht** übernommen. Portiert wurden ausschließlich fehlende Komfort-/
+Stimmungsfunktionen:
+
+### 1. Solfeggio-Zielstimmung (Note = Hz)
+- `SOLFEGGIO_PRESETS` 174 · 285 · 396 · 417 · 528 · 639 · 741 · 852 · 963 Hz inkl. Ziel-Note (z. B. C5 = 528 Hz).
+- Neue reine Funktionen in `tuning.ts`: `noteFreqAtA4`, `a4ForNoteFrequency`, `computePitchRatio` (Kammerton **oder** Solfeggio-Note, 12-TET exakt).
+- Neuer Modus `masterTuningMode = "solfeggio"` + `masterSolfeggioHz/Note`; wirkt in Mastering Studio,
+  Mastering Desk, Tuning-Seite, Master Control, Creative-Synth, Testton und im Mastering-Render (`TUNE-01`-Protokoll).
+- UI: Solfeggio-Chips in Tuning & Mastering Studio (mit A4-Äquivalenzanzeige), Auswahl in Mastering Desk und Master Control.
+
+### 2. Persistente Eigene-Hz-Historie
+- `AppSettings.customHzList` (max. 12, neueste zuerst, Dedupe auf 0,01 Hz, defensives Sanitizing beim Laden).
+- Store: `recordCustomHz`, `forgetCustomHz`, `applyCustomTargetHz` (380–480 Hz = Kammerton, 20–20000 Hz = Solfeggio-Ziel der gewählten Note).
+- Chips mit Ein-Klick-Auswahl und Löschen in Tuning-Seite und Mastering Studio.
+
+### 3. „Nächstes Raster"-Hinweis
+- `nearestGridPreset(hz, maxDiffHz = 1,5)` ordnet den gemessenen Kammerton dem nächsten benannten Preset zu
+  (Hz- und Cent-Abweichung, vorzeichenbehaftet). Anzeige in Tuning-Seite und Mastering Studio.
+
+### 4. Zielstimmungs-Sync Tuning-Seite ↔ globaler Store
+- Die Tuning-Seite hielt ihr Ziel bisher als lokalen `useState(432)` – unabhängig von `masterTargetHz`.
+  Jetzt nutzt sie `effectiveTargetA4()` / `setTuningTargetA4()` / `setSolfeggioTarget()` / `applyCustomTargetHz()`;
+  der Pitch-Modus wird in `masterPitchMode` gespiegelt. Kein Auseinanderlaufen mehr zwischen Tuning-Seite,
+  Mastering Desk und Master Control.
+
+### 5. Studio-Player: Loop, Spulen & Hörcheck
+- `Player` (render.ts): `loop` (Ende → Anfang), `rate` (0.5–2.0, `playbackRate`, zeitsynchrone `currentTime()`-Berechnung),
+  `setLoop`, `setRate`. Store: `toggleLoop`, `setPlaybackRate`, `toggleTuningAudition`.
+- Transport: Loop-Button, ±2 s, Hörcheck-Badge mit „×"; Tastatur: `L` = Loop, `←/→` = 5 % spulen (nur Studio-Player, nicht bei DJ-Wiedergabe).
+- Hörcheck: spielt die aktuelle Variante per Vari-Speed mit dem Pitch-Faktor der Zielstimmung ab – ohne zu rendern;
+  klar beschriftet, dass das Tempo mitwandert und das gerenderte Mastering unberührt bleibt.
+
+### 6. Live-Spektrum im Mastering Studio
+- `LiveReactionPanel` (Echtzeit-FFT + Bass/Mitten/Höhen + Limiter-Status aus dem Unified Master Bus) zusätzlich
+  kompakt unter dem Studio-Transport eingeblendet.
+
+### Tests
+| Suite | Inhalt | Status |
+|---|---|---|
+| `p2_tuning_integration.test.ts` (15) | Solfeggio-Presets & A4-Äquivalenz (443,99 Hz für C5 = 528 Hz), Pitch-Faktor für alle 9 Presets × 4 Kammertöne, Kammerton-Modus unverändert, nearestGridPreset (inkl. Grenzen), Hz-Historie (Dedupe/Limit/Sanitize/Persistenz), Store-Integration (Solfeggio, freier Kammerton, Hz-Historie, Loop, Hörcheck-Rate) | ✅ |
+| **Gesamt** | **11 Dateien / 117 Tests** | ✅ · `tsc` 0 Fehler · Build OK (index 790,57 kB / 234,71 kB gzip + Worker 21,53 kB) |
+
+### Bewusst nicht übernommen (Root-App)
+- `pitchShift.ts` (Butterworth-Filtfilt + Catmull-Rom + 50-%-WSOLA) → v4 hat 64-Tap-Blackman-Harris-Sinc + stereo-synchronen WSOLA-Tempo-Lock.
+- `loudness.ts` → v4 hat exaktes BS.1770-4-K-Filter, 4×-Polyphasen-Sinc-True-Peak, Lookahead-Limiter.
+- `detectPitch.ts` / `fft.ts` → v4 `tuning.ts`/`analysis.ts` (16k-FFT, Parabel-Interpolation, Krumhansl + Ambiguitätsbehandlung).
+- `exportWav.ts`, `PLATFORM_PROFILES` (7), `Gauge`/`Waveform`/`usePlayer` → in v4 gleichwertig oder umfangreicher vorhanden.
+- Roots `1/2/3`-Tasten für Original/Vorschau/Ergebnis entfallen (in v4 belegen 1/2/3 die Profile).

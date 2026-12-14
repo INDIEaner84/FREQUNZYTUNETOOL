@@ -287,6 +287,10 @@ export class Player {
   playing = false;
   variant: VariantId = "original";
   time = 0;
+  /** Loop der aktuellen Variante (Ende → Anfang) */
+  loop = false;
+  /** Wiedergabe-Rate (nur für den Hörcheck der Zielstimmung – verändert Tonhöhe UND Tempo) */
+  rate = 1;
   matchLoudness = true;
   targetLufs = -23;
   volume = 0.95;
@@ -363,6 +367,9 @@ export class Player {
     if (!buf) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.loop = this.loop;
+    const rate = Math.min(2, Math.max(0.5, this.rate || 1));
+    src.playbackRate.value = rate;
     const g = ctx.createGain();
     g.gain.value = dbToLin(this.trimDb(this.variant));
     src.connect(g); g.connect(this.busInput!);
@@ -374,10 +381,34 @@ export class Player {
       }
     };
     this.src = src; this.gainNode = g;
-    this.startedAt = ctx.currentTime - t0;
+    // Startzeitpunkt so setzen, dass currentTime = t0 + (now − startedAt) · rate
+    this.startedAt = ctx.currentTime - t0 / rate;
     this.time = t0;
     this.playing = true;
     this.notify();
+  }
+
+  /** Schaltet den Loop der aktuellen Wiedergabe um (sofort wirksam). */
+  setLoop(on: boolean): void {
+    this.loop = on;
+    if (this.src) this.src.loop = on;
+    if (this.playing) this.time = Math.min(this.time, Math.max(0, this.currentTime()));
+    this.notify();
+  }
+
+  /**
+   * Setzt die Wiedergabe-Rate (Hörcheck der Zielstimmung, 0.5–2.0).
+   * Ändert Tonhöhe und Tempo (reines Vari-Speed) – das gerenderte Mastering bleibt unberührt.
+   */
+  setRate(rate: number): void {
+    const r = Math.min(2, Math.max(0.5, Number.isFinite(rate) && rate > 0 ? rate : 1));
+    if (Math.abs(r - this.rate) < 1e-6) return;
+    const wasPlaying = this.playing;
+    const pos = wasPlaying ? this.currentTime() : this.time;
+    this.rate = r;
+    this.time = Math.min(pos, Math.max(0, this.duration() - 0.01));
+    if (wasPlaying) void this.play(this.time);
+    else this.notify();
   }
 
   pause(): void {
@@ -422,7 +453,7 @@ export class Player {
   currentTime(): number {
     if (this.playing && this.ctx) {
       const d = this.duration();
-      return Math.min(d, this.ctx.currentTime - this.startedAt);
+      return Math.min(d, (this.ctx.currentTime - this.startedAt) * (this.rate || 1));
     }
     return this.time;
   }

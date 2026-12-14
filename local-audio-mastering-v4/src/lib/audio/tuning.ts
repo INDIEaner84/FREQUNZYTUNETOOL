@@ -519,3 +519,121 @@ export async function applyPrecisionTuning(
     ? pitchShiftVariSpeed(channels, ratio, onProgress)
     : pitchShiftTempoLock(channels, sampleRate, ratio, onProgress);
 }
+
+/* ---------------- Solfeggio- & Noten-basierte Zielstimmung ---------------- */
+
+export interface SolfeggioPreset {
+  hz: number;
+  name: string;
+  desc: string;
+  /** Note, die exakt auf `hz` gestimmt wird (z. B. C5 = 528 Hz) */
+  note: string;
+}
+
+/**
+ * Solfeggio-Frequenzen 174–963 Hz. Anders als die Kammerton-Presets wird hier eine
+ * konkrete Note auf die Zielfrequenz gebracht (z. B. C5 → 528 Hz), nicht A4.
+ */
+export const SOLFEGGIO_PRESETS: SolfeggioPreset[] = [
+  { hz: 174, name: "174 Hz", desc: "Fundament · Erdung", note: "F3" },
+  { hz: 285, name: "285 Hz", desc: "Gewebe · Regeneration", note: "C#4" },
+  { hz: 396, name: "396 Hz", desc: "Befreiung von Angst", note: "G4" },
+  { hz: 417, name: "417 Hz", desc: "Veränderung · Lösung", note: "G#4" },
+  { hz: 528, name: "528 Hz", desc: "Transformation · „Miracle“", note: "C5" },
+  { hz: 639, name: "639 Hz", desc: "Verbindung · Herz", note: "D#5" },
+  { hz: 741, name: "741 Hz", desc: "Ausdruck · Reinigung", note: "F#5" },
+  { hz: 852, name: "852 Hz", desc: "Intuition · Klarheit", note: "G#5" },
+  { hz: 963, name: "963 Hz", desc: "Krone · Bewusstsein", note: "B5" },
+];
+
+const SEMITONE_BY_NOTE: Record<string, number> = {
+  C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, F: 5, "F#": 6, Gb: 6,
+  G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11,
+};
+
+/** Exakte gleichstufige Frequenz einer benannten Note (z. B. „C5“, „F#4“) bei gegebenem Kammerton A4. */
+export function noteFreqAtA4(noteName: string, a4Hz: number): number {
+  const match = noteName.trim().match(/^([A-G](?:#|b)?)(-?\d+)$/);
+  if (!match) return a4Hz;
+  const idx = SEMITONE_BY_NOTE[match[1]];
+  if (idx === undefined) return a4Hz;
+  const oct = parseInt(match[2], 10);
+  const midi = (oct + 1) * 12 + idx;
+  return a4Hz * Math.pow(2, (midi - 69) / 12);
+}
+
+/**
+ * Kammerton A4, bei dem die benannte Note exakt `hz` erreicht.
+ * Beispiel: C5 = 528 Hz → A4 = 528 / 2^((72−69)/12) = 443,99 Hz.
+ */
+export function a4ForNoteFrequency(noteName: string, hz: number): number {
+  const match = noteName.trim().match(/^([A-G](?:#|b)?)(-?\d+)$/);
+  if (!match || !Number.isFinite(hz) || hz <= 0) return 440;
+  const idx = SEMITONE_BY_NOTE[match[1]];
+  if (idx === undefined) return 440;
+  const midi = (parseInt(match[2], 10) + 1) * 12 + idx;
+  return hz / Math.pow(2, (midi - 69) / 12);
+}
+
+/** Pitch-Faktor, um einen Track auf eine Zielstimmung zu bringen (Kammerton ODER Solfeggio-Note). */
+export function computePitchRatio(
+  sourceA4Hz: number,
+  targetHz: number,
+  mode: "concert" | "solfeggio",
+  note = "C5",
+): number {
+  if (!Number.isFinite(sourceA4Hz) || sourceA4Hz <= 0 || !Number.isFinite(targetHz) || targetHz <= 0) return 1;
+  return mode === "solfeggio" ? targetHz / noteFreqAtA4(note, sourceA4Hz) : targetHz / sourceA4Hz;
+}
+
+export interface NearestGridPreset {
+  preset: TuningPreset;
+  /** Abstand in Hz (vorzeichenbehaftet: gemessen − Raster) */
+  deltaHz: number;
+  deltaCents: number;
+}
+
+/** Ordnet einen gemessenen Kammerton dem nächstgelegenen benannten Raster-Preset zu (Toleranz in Hz). */
+export function nearestGridPreset(hz: number, maxDiffHz = 1.5): NearestGridPreset | null {
+  if (!Number.isFinite(hz) || hz <= 0) return null;
+  let best: TuningPreset | null = null;
+  let bestAbs = Infinity;
+  for (const p of TUNING_PRESETS) {
+    const d = Math.abs(hz - p.a4Hz);
+    if (d < bestAbs) { bestAbs = d; best = p; }
+  }
+  if (!best || bestAbs > maxDiffHz) return null;
+  return {
+    preset: best,
+    deltaHz: hz - best.a4Hz,
+    deltaCents: 1200 * Math.log2(hz / best.a4Hz),
+  };
+}
+
+/* ---------------- Eigene-Hz-Historie (reine Listen-Operationen) ---------------- */
+
+export const MAX_CUSTOM_HZ_COUNT = 12;
+export const MIN_CUSTOM_HZ = 20;
+export const MAX_CUSTOM_HZ = 20000;
+
+/** Fügt eine Frequenz vorne ein (dedupliziert auf 0,01 Hz, begrenzt auf 12 Einträge). */
+export function addCustomHz(list: number[], hz: number): number[] {
+  if (!Number.isFinite(hz) || hz < MIN_CUSTOM_HZ || hz > MAX_CUSTOM_HZ) return list.slice();
+  const rounded = Math.round(hz * 100) / 100;
+  const rest = list.filter((x) => Math.abs(x - rounded) > 0.01);
+  return [rounded, ...rest].slice(0, MAX_CUSTOM_HZ_COUNT);
+}
+
+export function removeCustomHz(list: number[], hz: number): number[] {
+  return list.filter((x) => Math.abs(x - hz) > 0.01);
+}
+
+/** Säubert eine gespeicherte Liste (endliche Werte, gültiger Bereich, dedupliziert, ≤ 12). */
+export function sanitizeCustomHzList(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  let out: number[] = [];
+  for (const v of raw) {
+    if (typeof v === "number") out = addCustomHz(out, v);
+  }
+  return out;
+}

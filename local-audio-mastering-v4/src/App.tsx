@@ -16,8 +16,8 @@ import { ThemeParticles } from "./ui/ThemeParticles";
 import type { GlossaryId } from "./lib/glossary";
 import {
   addFilesToPlaylist, djNext, djStop, djTogglePlay, djTriggerTransitionNow, fmtTimeShort,
-  importFile, loadDemoTrack, player, setExperienceMode, setGlobalMono, setPage, setProfile,
-  setShowWelcomeAssistant, startMastering, stopPlayback, togglePlay, useApp,
+  importFile, loadDemoTrack, player, seekTo, setExperienceMode, setGlobalMono, setPage, setProfile,
+  setShowWelcomeAssistant, startMastering, stopPlayback, toggleLoop, togglePlay, useApp,
   type ExperienceMode, type PageId,
 } from "./lib/store";
 import { Icon, Led, Toasts } from "./ui/components";
@@ -138,6 +138,16 @@ export default function App() {
         if (app.playlist.length > 0) djNext();
       } else if (e.key === "p" || e.key === "P") {
         setExperienceMode(isPro ? "party" : "pro");
+      } else if (e.key === "l" || e.key === "L") {
+        if (app.track && !app.dj.playing) toggleLoop();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const d = player.duration();
+        if (d > 0 && !app.dj.playing) seekTo(Math.max(0, player.currentTime() - d * 0.05));
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const d = player.duration();
+        if (d > 0 && !app.dj.playing) seekTo(Math.min(d - 0.01, player.currentTime() + d * 0.05));
       } else if (e.key === "1") setProfile("neutral");
       else if (e.key === "2") setProfile("warm");
       else if (e.key === "3") setProfile("powerful");

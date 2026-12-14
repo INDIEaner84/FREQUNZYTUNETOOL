@@ -3,8 +3,7 @@ import { useState } from "react";
 import { PLATFORM_PRESETS, type PlatformId } from "@/lib/audio/platforms";
 import { buildChain, PROFILE_LIST, type ChainSettings } from "@/lib/audio/rules";
 import {
-  deletePreset, loadPreset, patchChain, savePreset, seekTo, setIntensity, setMasterTuning,
-  renderProfileComparison, setPlatform, setProfile, startMastering, useApp, type MasterTuningMode,
+  deletePreset, loadPreset, type MasterTuningMode, patchChain, renderProfileComparison, savePreset, seekTo, setIntensity, setMasterTuning, setPlatform, setProfile, setSolfeggioTarget, startMastering, useApp,
 } from "@/lib/store";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, StatusBadge } from "@/ui/components";
 import type { GlossaryId } from "@/lib/glossary";
@@ -165,9 +164,25 @@ export default function Mastering() {
                     <option value="432">432 Hz (Natur)</option>
                     <option value="440">440 Hz (ISO 16)</option>
                     <option value="528">443,99 Hz (C5 = 528 Hz)</option>
+                    <option value="solfeggio">Solfeggio (Note = Hz)</option>
                     <option value="custom">Freie Hz-Eingabe</option>
                   </select>
-                  {app.masterTuningMode !== "original" && (
+                  {app.masterTuningMode === "solfeggio" ? (
+                    <span className="flex items-center gap-1.5">
+                      <select value={app.masterSolfeggioNote}
+                        onChange={(e) => setSolfeggioTarget(app.masterSolfeggioHz, e.target.value)}
+                        className="bg-bg border border-teal/60 rounded px-1.5 h-8 text-[11.5px] num text-teal">
+                        {["F3", "C#4", "G4", "G#4", "C5", "D#5", "F#5", "G#5", "B5"].map((n) => (
+                          <option key={n} value={n}>{n}</option>
+                        ))}
+                      </select>
+                      <input type="number" step={0.01} min={20} max={20000}
+                        value={Number(app.masterSolfeggioHz.toFixed(2))}
+                        onChange={(e) => setSolfeggioTarget(parseFloat(e.target.value) || 528, app.masterSolfeggioNote)}
+                        className="num bg-bg border border-teal/60 rounded px-2 h-8 w-20 text-[12px] text-teal font-semibold" />
+                      <span className="text-[10px] text-dim">Hz</span>
+                    </span>
+                  ) : app.masterTuningMode !== "original" && (
                     <input type="number" step={0.01} min={380} max={480}
                       value={Number(app.masterTargetHz.toFixed(2))}
                       onChange={(e) => setMasterTuning("custom", parseFloat(e.target.value) || 432)}

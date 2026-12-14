@@ -177,6 +177,8 @@ export interface AppSettings {
   saveAudioWithProject: boolean;
   /** Visuelles Theme (lib/themes.ts) – "studio" ist der Standard-Look */
   theme: string;
+  /** Zuletzt eingegebene eigene Ziel-Frequenzen (Hz), neueste zuerst, max. 12 */
+  customHzList: number[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -189,14 +191,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoNormalize: true,
   saveAudioWithProject: true,
   theme: "studio",
+  customHzList: [],
 };
 
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(LS_SETTINGS);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (raw) {
+      const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as AppSettings;
+      // Defensiv: gespeicherte Hz-Liste könnte korrupt / zu lang sein
+      merged.customHzList = Array.isArray(merged.customHzList)
+        ? merged.customHzList.filter((v) => typeof v === "number" && Number.isFinite(v)).slice(0, 12)
+        : [];
+      return merged;
+    }
   } catch { /* korrumpiert → Defaults */ }
-  return { ...DEFAULT_SETTINGS };
+  return { ...DEFAULT_SETTINGS, customHzList: [] };
 }
 export function saveSettings(s: AppSettings): void {
   try { localStorage.setItem(LS_SETTINGS, JSON.stringify(s)); } catch { /* Speicher voll */ }

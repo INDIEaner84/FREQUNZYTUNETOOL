@@ -33,7 +33,11 @@ import {
 import { decodeAudioFile, getAudioContext, Player, renderExport, renderMasterWithLoudnessTarget, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId  } from "./audio/render";
 import { compactMasterVersion, restoreMasterChannels, type MasterVersion } from "./masterVersions";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
-import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
+import {
+  addCustomHz as addCustomHzToList, analyzeTuning, applyPrecisionTuning, a4ForNoteFrequency,
+  centsFromRatio, computePitchRatio, removeCustomHz as removeCustomHzFromList,
+  sanitizeCustomHzList, type PitchMode, type TuningAnalysis,
+} from "./audio/tuning";
 import { encodeWav } from "./audio/wav";
 import {
   idb, loadPresets, loadSettings, savePresets, saveSettings, storedAudioChannels, storedAudioFromChannels,
@@ -64,7 +68,7 @@ export interface MasterState {
   renderedAt: number;
 }
 
-export type MasterTuningMode = "original" | "432" | "440" | "528" | "custom";
+export type MasterTuningMode = "original" | "432" | "440" | "528" | "custom" | "solfeggio";
 
 export interface RefState {
   name: string; channels: Float32Array[]; sampleRate: number;
@@ -124,8 +128,15 @@ export interface AppState {
   platformId: PlatformId;
   masterTuningMode: MasterTuningMode;
   masterTargetHz: number;
+  /** Solfeggio-Ziel (nur bei masterTuningMode === "solfeggio"): Ziel-Note und ihre Frequenz */
+  masterSolfeggioHz: number;
+  masterSolfeggioNote: string;
   masterPitchMode: PitchMode;
   masterTrimSilence: boolean;
+  /** Loop der Studio-Wiedergabe */
+  loop: boolean;
+  /** Hörcheck-Rate der Studio-Wiedergabe (1 = normal) */
+  playbackRate: number;
   profile: ProfileId;
   intensity: number;
   chain: ChainSettings;
@@ -190,8 +201,12 @@ let state: AppState = {
   platformId: "spotify",
   masterTuningMode: "original",
   masterTargetHz: 432.0,
+  masterSolfeggioHz: 528,
+  masterSolfeggioNote: "C5",
   masterPitchMode: "varispeed",
   masterTrimSilence: false,
+  loop: false,
+  playbackRate: 1,
   profile: "neutral", intensity: 70,
   chain: runDecisionEngine("neutral", 70, emptyCtx()).settings,
   refOptions: { matchFreq: true, matchLoudness: false, matchStereo: false, maxEqDb: 3, maxGainDb: 6 },
@@ -250,7 +265,10 @@ player.onWillPlay = () => {
   if (liveDj.getSnapshot().playing) liveDj.togglePlay();
 };
 player.onChange = () => {
-  state = { ...state, playing: player.playing, variant: player.variant, matchLoudness: player.matchLoudness };
+  state = {
+    ...state, playing: player.playing, variant: player.variant, matchLoudness: player.matchLoudness,
+    loop: player.loop, playbackRate: player.rate,
+  };
   emit();
 };
 liveDj.setCallbacks(
@@ -428,6 +446,76 @@ export function setMasterTuning(mode: MasterTuningMode, customHz?: number, pitch
   });
 }
 
+/**
+ * Solfeggio-Zielstimmung: eine konkrete Note (z. B. C5) wird exakt auf `hz` (z. B. 528 Hz) gestimmt.
+ * `note` ist optional – ohne Angabe wird die zum Preset gehörende Note verwendet.
+ */
+export function setSolfeggioTarget(hz: number, note?: string): void {
+  if (!Number.isFinite(hz) || hz < 20 || hz > 20000) return;
+  const noteName = note ?? (state.masterSolfeggioHz === hz ? state.masterSolfeggioNote : "C5");
+  set({
+    masterTuningMode: "solfeggio",
+    masterSolfeggioHz: Math.round(hz * 100) / 100,
+    masterSolfeggioNote: noteName,
+    master: null,
+  });
+}
+
+/** Setzt einen freien Kammerton A4 (380–480 Hz) und wählt automatisch das passende Preset bzw. „custom“. */
+export function setTuningTargetA4(hz: number): void {
+  const v = Math.min(480, Math.max(380, Number.isFinite(hz) ? hz : 440));
+  const mode: MasterTuningMode = Math.abs(v - 432) < 0.05 ? "432"
+    : Math.abs(v - 440) < 0.05 ? "440"
+    : Math.abs(v - 443.994) < 0.05 ? "528"
+    : "custom";
+  setMasterTuning(mode, mode === "custom" ? v : undefined);
+}
+
+/** Effektiver Kammerton des aktiven Zielmodus (Solfeggio: A4, bei dem die Ziel-Note exakt die Zielfrequenz trifft). */
+export function effectiveTargetA4(
+  mode: MasterTuningMode = state.masterTuningMode,
+  targetHz = state.masterTargetHz,
+  solfHz = state.masterSolfeggioHz,
+  solfNote = state.masterSolfeggioNote,
+): number {
+  return mode === "solfeggio" ? a4ForNoteFrequency(solfNote, solfHz) : targetHz;
+}
+
+/** Kurzes Anzeige-Label des aktiven Ziels (z. B. „432,00 Hz“ oder „C5 = 528 Hz“). */
+export function tuningTargetLabel(): string {
+  if (state.masterTuningMode === "solfeggio") {
+    return `${state.masterSolfeggioNote} = ${state.masterSolfeggioHz.toFixed(2).replace(".", ",")} Hz`;
+  }
+  if (state.masterTuningMode === "original") return "Original";
+  return `${state.masterTargetHz.toFixed(2)} Hz`;
+}
+
+/* ---------------- Eigene-Hz-Historie (persistiert in AppSettings) ---------------- */
+
+export function recordCustomHz(hz: number): void {
+  if (!Number.isFinite(hz) || hz < 20 || hz > 20000) return;
+  const list = addCustomHzToList(sanitizeCustomHzList(state.settings.customHzList), Math.round(hz * 100) / 100);
+  updateSettings({ customHzList: list });
+}
+
+/** Eigene Ziel-Frequenz: als Kammerton (380–480 Hz) oder – bei Werten außerhalb – als Solfeggio-/Notenziel. */
+export function applyCustomTargetHz(hz: number): void {
+  if (!Number.isFinite(hz) || hz < 20 || hz > 20000) return;
+  if (hz >= 380 && hz <= 480) {
+    setTuningTargetA4(hz);
+    recordCustomHz(hz);
+    toast(`Ziel-Kammerton A4 = ${hz.toFixed(2)} Hz gesetzt.`);
+    return;
+  }
+  setSolfeggioTarget(hz, state.masterSolfeggioNote);
+  recordCustomHz(hz);
+  toast(`Solfeggio-Ziel ${state.masterSolfeggioNote} = ${hz.toFixed(2)} Hz gesetzt.`);
+}
+
+export function forgetCustomHz(hz: number): void {
+  updateSettings({ customHzList: removeCustomHzFromList(state.settings.customHzList, hz) });
+}
+
 export function setMasterTrimSilence(on: boolean): void {
   set({ masterTrimSilence: on, master: null });
 }
@@ -481,22 +569,30 @@ export async function startMastering(): Promise<void> {
       }
     }
 
-    // Optional: Präzisions-Umstimmung (z. B. 432 Hz) vor der DSP-Kette!
+    // Optional: Präzisions-Umstimmung (z. B. 432 Hz oder Solfeggio-Note) vor der DSP-Kette!
     let tunedTargetHz: number | null = null;
     if (state.masterTuningMode !== "original") {
       const srcA4 = t.tuning && t.tuning.confidence >= 0.2 ? t.tuning.detectedA4Hz : 440.0;
-      const targetHz = state.masterTargetHz;
-      const ratio = targetHz / srcA4;
+      const isSolf = state.masterTuningMode === "solfeggio";
+      const targetHz = isSolf ? a4ForNoteFrequency(state.masterSolfeggioNote, state.masterSolfeggioHz) : state.masterTargetHz;
+      const ratio = isSolf
+        ? computePitchRatio(srcA4, state.masterSolfeggioHz, "solfeggio", state.masterSolfeggioNote)
+        : targetHz / srcA4;
       if (Math.abs(ratio - 1) > 0.0002) {
-        progress(`Präzisions-Tuning → ${targetHz.toFixed(2)} Hz`, 0.08);
+        const label = isSolf
+          ? `Solfeggio ${state.masterSolfeggioNote} = ${state.masterSolfeggioHz.toFixed(2)} Hz`
+          : `A4 = ${targetHz.toFixed(2)} Hz`;
+        progress(`Präzisions-Tuning → ${label}`, 0.08);
         sourceChannels = await applyPrecisionTuning(sourceChannels, t.sampleRate, ratio, state.masterPitchMode, (f) =>
           progress(`Präzisions-Tuning (${state.masterPitchMode === "varispeed" ? "64-Tap Sinc" : "WSOLA"})`, 0.08 + f * 0.22)
         );
         tunedTargetHz = targetHz;
         const ct = centsFromRatio(ratio);
         decisions.push({
-          ruleId: "TUNE-01", title: `Zielstimmung A4 = ${targetHz.toFixed(2)} Hz`, priority: 97, certainty: "sicher",
-          rationale: `Gemessener Ist-Kammerton ${srcA4.toFixed(2)} Hz → Ziel ${targetHz.toFixed(2)} Hz (${ct >= 0 ? "+" : ""}${ct.toFixed(2)} ct, Faktor ${ratio.toFixed(6)}×).`,
+          ruleId: "TUNE-01", title: isSolf ? `Solfeggio-Ziel ${label}` : `Zielstimmung A4 = ${targetHz.toFixed(2)} Hz`, priority: 97, certainty: "sicher",
+          rationale: isSolf
+            ? `Gemessener Ist-Kammerton ${srcA4.toFixed(2)} Hz → Note ${state.masterSolfeggioNote} liegt danach exakt auf ${state.masterSolfeggioHz.toFixed(2)} Hz (entspricht A4 = ${targetHz.toFixed(2)} Hz; ${ct >= 0 ? "+" : ""}${ct.toFixed(2)} ct, Faktor ${ratio.toFixed(6)}×).`
+            : `Gemessener Ist-Kammerton ${srcA4.toFixed(2)} Hz → Ziel ${targetHz.toFixed(2)} Hz (${ct >= 0 ? "+" : ""}${ct.toFixed(2)} ct, Faktor ${ratio.toFixed(6)}×).`,
           action: state.masterPitchMode === "varispeed"
             ? "64-Tap-Blackman-Harris-Sinc Vari-Speed (phasen- & transientenrein) vor DSP angewendet."
             : "Tempo-Lock WSOLA + Sinc Pitch-Shift (BPM bleibt exakt erhalten) vor DSP angewendet.",
@@ -643,6 +739,33 @@ export const stopPlayback = (): void => player.stop();
 export const seekTo = (t: number): void => player.seek(t);
 export const setVariant = (v: VariantId): void => player.setVariant(v);
 export const setMatchLoudness = (m: boolean): void => player.setMatch(m);
+export const toggleLoop = (): void => player.setLoop(!player.loop);
+export const setPlaybackRate = (r: number): void => player.setRate(r);
+
+/**
+ * Hörcheck der Zielstimmung ohne Rendern: spielt die aktuelle Variante per Vari-Speed
+ * mit dem Pitch-Faktor der aktiven Stimmung ab (Tempo ändert sich mit!) oder wieder normal.
+ */
+export function toggleTuningAudition(): void {
+  if (Math.abs(player.rate - 1) > 1e-4) {
+    player.setRate(1);
+    if (player.playing) player.play(Math.min(player.time, Math.max(0, player.duration() - 0.01)));
+    toast("Hörcheck beendet – Wiedergabe wieder im Originaltempo.");
+    return;
+  }
+  if (state.masterTuningMode === "original") {
+    toast("Keine Zielstimmung aktiv – erst 432 Hz / Solfeggio wählen.", "warn");
+    return;
+  }
+  const srcA4 = state.track?.tuning && state.track.tuning.confidence >= 0.2 ? state.track.tuning.detectedA4Hz : 440.0;
+  const ratio = state.masterTuningMode === "solfeggio"
+    ? computePitchRatio(srcA4, state.masterSolfeggioHz, "solfeggio", state.masterSolfeggioNote)
+    : effectiveTargetA4() / srcA4;
+  const clamped = Math.min(2, Math.max(0.5, ratio));
+  player.setRate(clamped);
+  if (!player.playing) void player.play();
+  toast(`Hörcheck: ${tuningTargetLabel()} (Faktor ${clamped.toFixed(4)}× – Tempo ändert sich mit, nichts wird gerendert).`);
+}
 
 /* ---------------- Projekte ---------------- */
 
@@ -944,10 +1067,19 @@ export const fmtTimeShort = (s: number): string => {
 
 /* ---------------- Präzisions-Tuning (432 Hz etc.) & Brainwave ---------------- */
 
-export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, mode: PitchMode): Promise<void> {
+export async function applyTrackTuning(
+  targetA4Hz: number, sourceA4Hz: number, mode: PitchMode,
+  solfeggio?: { hz: number; note: string },
+): Promise<void> {
   const t = state.track;
   if (!t || state.busy.active) return;
-  const ratio = targetA4Hz / sourceA4Hz;
+  // Solfeggio: eine konkrete Note wird exakt auf `hz` gestimmt (Ratio relativ zur Ist-Stimmung)
+  const ratio = solfeggio
+    ? computePitchRatio(sourceA4Hz, solfeggio.hz, "solfeggio", solfeggio.note)
+    : targetA4Hz / sourceA4Hz;
+  const targetLabel = solfeggio
+    ? `Solfeggio ${solfeggio.note} = ${solfeggio.hz.toFixed(2)} Hz (A4 ≈ ${a4ForNoteFrequency(solfeggio.note, solfeggio.hz).toFixed(2)} Hz)`
+    : `${targetA4Hz.toFixed(2)} Hz`;
   if (Math.abs(ratio - 1) < 1e-5) { toast("Ziel- und Ausgangsfrequenz sind identisch.", "warn"); return; }
   player.stop();
   set({ busy: { active: true, label: `Präzisions-Pitching (${mode === "varispeed" ? "64-Tap Sinc" : "WSOLA Tempo-Lock"}) …`, fraction: 0.05 } });
@@ -956,7 +1088,7 @@ export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, m
     // Immer ausgehend von der aktuellen Verarbeitungskopie bzw. vom Original?
     // Ausgehend von rawOriginalChannels verhindert Qualitätsverlust durch mehrfaches Resampling!
     const shifted = await applyPrecisionTuning(t.rawOriginalChannels, t.sampleRate, ratio, mode, (f) =>
-      progress(`Präzisions-Pitching → ${targetA4Hz.toFixed(2)} Hz`, f * 0.8)
+      progress(`Präzisions-Pitching → ${solfeggio ? `Solfeggio ${solfeggio.note} = ${solfeggio.hz.toFixed(2)} Hz` : `${targetA4Hz.toFixed(2)} Hz`}`, f * 0.8)
     );
     progress("Re-Analyse nach Tuning …", 0.85);
     const analysis = analyzeAudio(shifted, t.sampleRate);
@@ -964,8 +1096,10 @@ export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, m
     let music: MusicAnalysis | null = t.music;
     try { music = analyzeMusic(shifted, t.sampleRate); } catch { /* optional */ }
     const findings = mixDiagnostics(analysis, music);
-    const tag = `${targetA4Hz.toFixed(2)} Hz (${mode === "varispeed" ? "Vari-Speed" : "Tempo-Lock"})`;
-    const otherTags = t.processingTags.filter((x) => !x.includes("Hz ("));
+    const tag = solfeggio
+      ? `${solfeggio.note} = ${solfeggio.hz.toFixed(2)} Hz (Solfeggio, ${mode === "varispeed" ? "Vari-Speed" : "Tempo-Lock"})`
+      : `${targetA4Hz.toFixed(2)} Hz (${mode === "varispeed" ? "Vari-Speed" : "Tempo-Lock"})`;
+    const otherTags = t.processingTags.filter((x) => !x.includes("Hz (") && !x.includes(" Hz (Solfeggio"));
     const updated: TrackState = {
       ...t,
       channels: shifted,
@@ -977,7 +1111,7 @@ export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, m
     player.setVariantData("original", shifted, t.sampleRate, analysis.integratedLufs);
     player.setVariantData("master", null, t.sampleRate, -240);
     set({ track: updated, master: null, busy: { active: false, label: "", fraction: 1 } });
-    toast(`Track umgestimmt auf ${targetA4Hz.toFixed(2)} Hz (gemessen: ${tuning.detectedA4Hz.toFixed(2)} Hz). Original bleibt wiederherstellbar.`);
+    toast(`Track umgestimmt auf ${targetLabel} (gemessen: A4 = ${tuning.detectedA4Hz.toFixed(2)} Hz). Original bleibt wiederherstellbar.`);
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
     toast(`Umstimmen fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
@@ -1607,6 +1741,7 @@ export function setUnifiedTuning(mode: MasterTuningMode, customHz?: number): voi
   const hz = mode === "432" ? 432.0
     : mode === "440" ? 440.0
     : mode === "528" ? 443.994
+    : mode === "solfeggio" ? a4ForNoteFrequency(state.masterSolfeggioNote, state.masterSolfeggioHz)
     : customHz !== undefined ? Math.min(480, Math.max(380, customHz)) : state.masterTargetHz;
   const enabled = mode !== "original";
   liveDj.setLiveTuning(enabled, hz);

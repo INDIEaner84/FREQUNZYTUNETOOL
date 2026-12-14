@@ -8,6 +8,7 @@
  */
 import { useState } from "react";
 import { getScenePreset } from "@/lib/audio/scenes";
+import { a4ForNoteFrequency } from "@/lib/audio/tuning";
 import {
   applySoundScene, setUnifiedTuning, toggleSceneBypass, updateMasterFx,
   updatePartySafe, useApp,
@@ -29,7 +30,9 @@ export function MasterControlBar({ proDetails = false }: { proDetails?: boolean 
     : fx.filter < 0 ? `LP ${Math.round(-fx.filter * 100)} %` : `HP ${Math.round(fx.filter * 100)} %`;
 
   const tuningActive = app.masterTuningMode !== "original";
-  const currentHz = tuningActive ? app.masterTargetHz : 440;
+  const currentHz = app.masterTuningMode === "solfeggio"
+    ? a4ForNoteFrequency(app.masterSolfeggioNote, app.masterSolfeggioHz)
+    : tuningActive ? app.masterTargetHz : 440;
 
   return (
     <section className="rounded-lg border border-line2 bg-panel overflow-hidden" aria-label="Master Control">
@@ -56,6 +59,7 @@ export function MasterControlBar({ proDetails = false }: { proDetails?: boolean 
             ["432", "432 Hz"],
             ["440", "440 Hz"],
             ["custom", "442 Hz"],
+            ["solfeggio", `Solf. ${app.masterSolfeggioNote}`],
           ] as const).map(([m, lbl]) => {
             const isActive = m === "custom"
               ? app.masterTuningMode === "custom" && Math.abs(app.masterTargetHz - 442) < 0.1
@@ -76,8 +80,10 @@ export function MasterControlBar({ proDetails = false }: { proDetails?: boolean 
             <input type="range" min={420} max={450} step={0.1} value={Math.min(450, Math.max(420, currentHz))}
               onChange={(e) => setUnifiedTuning("custom", parseFloat(e.target.value))}
               className="w-16 accent-teal cursor-ew-resize" aria-label="Kammerton Feineinstellung 420 bis 450 Hz" />
-            <span className="num text-[10px] text-teal w-12 text-right">
-              {tuningActive ? `${app.masterTargetHz.toFixed(1)}Hz` : "Auto"}
+            <span className="num text-[10px] text-teal w-16 text-right" title={app.masterTuningMode === "solfeggio" ? `Solfeggio: ${app.masterSolfeggioNote} = ${app.masterSolfeggioHz} Hz` : undefined}>
+              {app.masterTuningMode === "solfeggio"
+                ? `${app.masterSolfeggioNote}=${app.masterSolfeggioHz.toFixed(0)}`
+                : tuningActive ? `${app.masterTargetHz.toFixed(1)}Hz` : "Auto"}
             </span>
           </div>
         </div>
