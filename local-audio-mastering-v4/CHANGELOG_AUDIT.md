@@ -1,0 +1,66 @@
+# Audit-Fixes & Upgrade-Log – MUSCAL / Indieaner Mastering Studio v4
+
+Stand: 2026-12-14 · Basis: Audit-Review (6,5/10) · Alle Punkte umgesetzt und mit Tests abgesichert.
+
+## Nachtrag: P1-Upgrade (letzter Durchlauf)
+
+### 1. Kammerton-Analyse – Halbton-/Oktav-Ambiguität ehrlich ausgewiesen
+- **Befund:** 415,30 Hz (Barock) wurde als 440,04 Hz gemeldet. Mathematisch ist das kein Rechenfehler – die Analyse arbeitet über Tonhöhenklassen und kann A4 = 440 Hz nicht von A4 = 415,30 Hz (genau ein Halbton tiefer) unterscheiden. Es fehlte nur die Transparenz.
+- **Fix:** `TuningAnalysis` enthält jetzt `alternates: { a4Hz, cents, semitones }[]` und `semitoneAmbiguous: boolean`. Die Engine prüft alle Halbton-/Oktav-Kammertöne im Bereich 380–480 Hz gegen dasselbe Histogramm (Peak-Schärfe + Rastertreue).
+- **UI:** Hinweisbox in *Tuning & Hemi-Sync* („Mehrdeutig (Halbton/Raster) – gleichwertig möglich: 415,30 Hz …“) plus Kennzeichnung der Metrik.
+- **Nebenbei:** Die Kammerton-Erkennung liefert weiterhin auf 0,1 Hz genaue Werte für 432/440/442/443,994/429,62 Hz; Rauschen erzeugt keine falsche Ambiguität (Konfidenz 0,00).
+
+### 2. BPM-Erkennung verifiziert
+- Regressionstests für Klick-Tracks bei 100/120/128/140 BPM – alle werden exakt (±1 BPM) erkannt. Der frühere 128→129-Befund ließ sich mit der aktuellen Grid-Konsistenz nicht reproduzieren (war bereits durch den bestehenden Oktavfehler-Fix abgedeckt).
+
+### 3. Schwere Analyse im Web-Worker (Main-Thread bleibt frei)
+- Neuer `src/lib/audio/analysisWorker.ts` + Fassade `src/lib/audio/analyzeAsync.ts` (`analyzeBundle`).
+- `analyzeCurrent` im Store nutzt jetzt den Worker: BS.1770-Lautheit, True-Peak, Spektrum, Kammerton-Analyse und MICA laufen gebündelt off-thread; die Kanäle werden als Kopie per Transfer übergeben (zero-copy).
+- **Fallback:** Ohne Worker (Node/Tests/ältere Browser) automatisch synchron – identische Ergebnisse (per Test abgesichert).
+- Vite bündelt den Worker als eigenen Chunk (`dist/analysisWorker-*.js`, 21,5 kB).
+- ⚠️ Hinweis: Die Single-File-Build-Variante (`dist/index.html`) lädt den Worker-Chunk neben der index.html – wer nur die eine HTML-Datei kopiert, verliert den Worker, die App funktioniert dann automatisch synchron weiter.
+
+### 4. Export offline & deterministisch testbar + hochwertiges Resampling
+- `resampleAudio` nutzt jetzt ein eigenes 64-Tap-Blackman-Harris-Sinc-Resampling mit Anti-Alias-Grenze (`resampleHighQuality` in `dsp.ts`) statt `OfflineAudioContext`.
+  - Vorteil: identisches Ergebnis in jedem Browser, **in Node/Vitest testbar**, kein Anti-Alias-Verlust.
+  - Messwerte: 44,1→48 kHz – Länge exakt (48 000 Samples/s), Pegel ±0,01 dB, True-Peak −6,02 dBTP bei 1 kHz/0,5. 44,1→48 kHz bei 10 kHz: Pegel +0,3 dB (0,97-Grenze), keine hörbaren Spiegelbilder.
+  - `renderExport` ist jetzt End-to-End testbar: 3 s Ton 44,1→48 kHz → **−14,00 LUFS**, TP −8,78 dBTP, 24-bit WAV korrekt geparst.
+- Export-Ziel-Lautheit: −16 LUFS exakt getroffen; bei extremem Club-Ziel −8,5 LUFS aus reinem Kick-Material physikalisch begrenzt (Dokumentation im QA-Fail statt stillem Verfehlen).
+
+### 5. Master-Versionen & Projektaudio: 50 % weniger RAM/Storage
+- Neue Module `src/lib/masterVersions.ts` + `src/lib/storageCompaction.ts`.
+- `MasterVersion.snapshot.channels` wird nach dem Rendern geleert; das Audio liegt als interleaved **16-bit-PCM** (`Int16Array`, exakt halbe Größe, ~96 dB SNR) in `storedAudio`.
+- `activateMasterVersion` dekodiert bei Bedarf zurück (A/B funktioniert unverändert); Version-Limit 6→8 (Profilvergleich 8→10).
+- IndexedDB-Projektaudio (`StoredAudio`): neues kompaktes Format `{ pcm, channelCount, length }`; **alte Projekte mit Float32-Kanälen bleiben lesbar** (`storedAudioChannels`).
+- Roundtrip-Fehler < −88 dBFS (Test).
+
+### 6. AudioWorklet statt deprecated ScriptProcessor
+- Neuer `src/lib/audio/recorderWorklet.ts`: registriert einen Inline-`AudioWorkletProcessor` per Blob-URL (kein externer Asset-Pfad, Single-File-/Offline-tauglich) und fällt automatisch auf `ScriptProcessorNode` zurück, wenn `AudioWorklet` fehlt.
+- `masterBus` (Party-Session-Recorder) und `creative` (Loop-Station) nutzen die neue gemeinsame Tap-Fassade `createRecorderTap`.
+
+### 7. Offline-Prinzip wirklich eingehalten
+- Google-Fonts-Links aus `index.html` entfernt – die App lädt **nichts** mehr aus dem Netz (kein Font-CDN, kein Tracking). System-Font-Stacks in `index.css` mit den bisherigen Fonts als erste Präferenz.
+- Icons optimiert: `public/icon-512.png` 1.011.567 B (1254×1254 px) → **193.366 B (echte 512×512)**; neues `icon-192.png` 24.288 B. Werkzeug: `scripts/make_icons.py` (pure Python, ohne Libraries), Quelle `scripts/icon-source-1254.png`.
+- Manifest/Head/SW aktualisiert (192er-Icon, korrekte Größen, SW-Cache-Version `indieaner-v2`).
+
+### 8. Theme-Engine (vorheriger Durchlauf, hier dokumentiert)
+- 10 Themes: Studio Konsole (Standard), Cyberpunk 2077, Neo-Tokyo Chrom, AKIRA, Ghost in the Shell (Cyberbrain), Section 9 (Tachikoma), DJ Booth, Synthwave '84, Matrix, Amber CRT.
+- Effekte: Scanlines, Neon-Glow, Perspektiv-Gitter, Vignette, RGB-Glitch, CRT-Flimmern, Farb-Aura, Partikel (Staub/Regen/Hex/Sterne). Alle Endlos-Animationen aus bei `prefers-reduced-motion`.
+- Auswahl: Header-Popover, Galerie in Einstellungen (Hover = Live-Vorschau), Schnellwahl im Welcome-Assistenten; persistiert in `AppSettings.theme`.
+- ~90 hardcodierte dunkle Akzent-Utilities durch semantische Tokens ersetzt; Canvas-Diagramme und Live-Spektren lesen Farben live aus den Theme-Variablen.
+
+### Tests
+| Suite | Inhalt | Status |
+|---|---|---|
+| `audit_regressions.test.ts` (7) | K1 Stereo-LUFS, K2 True-Peak-Limiter, K4 Output-Gain, K5 Float-WAV, K6 Auto-Normalisierung + DC | ✅ |
+| `p1_quality.test.ts` (7) | Kammerton-Ambiguität, 440↔415,3 Hz, Rauschen, BPM 100/120/128/140 | ✅ |
+| `p1_storage_export.test.ts` (10) | Sinc-Resampling, renderExport End-to-End, PCM16-Roundtrip, A/B-Restore, Projektaudio, Offline-Check, Icon-Größen, Worker-Fallback | ✅ |
+| `themes.test.ts` (7) | Token-Vollständigkeit, Kontrast ≥ 7:1, Persistenz, applyTheme-DOM, resolveTheme | ✅ |
+| bestehende Suites (6 Dateien) | BS.1770, WAV, MICA, Tuning/Brainwave/DJ, Plattformen, Demo | ✅ |
+| **Gesamt** | **10 Dateien / 102 Tests** | ✅ · `tsc` 0 Fehler · Build OK |
+
+### Ehrlich offen (bewusst nicht umgesetzt)
+- Limiter-Lookahead-Latenz (5,0 ms) wird im Render-Output nicht kompensiert – beim Mastering bedeutungslos, bei samplegenauem Alignment relevant.
+- Extremes Ziel −8,5 LUFS aus sehr dynamischem Material (Crest > 18 dB) ist mit 12 dB Limiter-Drive nicht erreichbar; QA meldet FAIL statt still zu verfehlen.
+- FLAC/MP3-Export, 4-Stem-Separation (KI-frei nicht möglich), Multi-Channel-Cueing – bleiben wie in `MUSCAL_ARCHITECTURE_AUDIT.md` dokumentierte P2-Grenzen.
+- `scripts/icon-source-1254.png` (1 MB) ist nur Build-Quelle, nicht Teil des ausgelieferten `dist/`.

@@ -1,0 +1,767 @@
+/**
+ * MUSCAL DJ Mode & Musikbibliothek:
+ *  - Bibliotheksansicht (Ordner-Import, regelbasierte Sprachsuche mit Begründung, Tags, Sterne, Play-Count, Duplikate)
+ *  - Mix-Kompositionsansicht (Dramaturgie-Spannungsbogen, 7 Mix-Persönlichkeiten, 4 Bögen,
+ *    erklärbare Übergänge: Harmonic / Beat / Phrase / Energy / Texture / Contrast + Confidence)
+ *  - Dual-Deck Live-DJ-Player (Auto-DJ vs. Assist-DJ, Crossfader, EQ+Kill, Filter, Beat-Loops, Hot-Cues, Live 432 Hz)
+ *  - Mixset-Editor (Undo/Redo, Nachbar-Übergang neu berechnen, Einzeltrack-/Einzelübergangs- & Gesamt-WAV-Export)
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  camelotDistance, TRANSITION_TYPES, type TransitionType,
+} from "@/lib/audio/djmix";
+import {
+  analyzeTransitionPair, DRAMATURGY_ARCS, findDuplicateTracks, MIX_PERSONALITIES,
+  QUICK_TAGS, runLibraryQuery, topUserTransition, type DramaturgyArcId, type MixPersonalityId,
+} from "@/lib/audio/intelligence";
+import type { DeckId, DeckSnapshot } from "@/lib/audio/liveDj";
+import { centsFromRatio, TUNING_PRESETS, type PitchMode } from "@/lib/audio/tuning";
+import type { GlossaryId } from "@/lib/glossary";
+import {
+  addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
+  applyDramaturgy, applyMixPersonality, applyOrderedIds, djNext, djPlayTrack,
+  djPrev, djSeek, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
+  djSetShuffle, djTogglePlay, djTriggerTransitionNow, exportMixCueSheet,
+  exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
+  fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
+  movePlaylistTrack, player, randomizePlaylistTransitions, recalculateTransitionAt,
+  redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
+  seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
+  togglePlay, toggleTrackTag, undoPlaylist, updatePlaylistTrack, useApp,
+} from "@/lib/store";
+import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
+import { WaveformCanvas } from "@/ui/canvas";
+import { FeelControlStrip } from "@/ui/FeelControlStrip";
+import { DeckWaveform } from "@/ui/LiveVisuals";
+import { StereoVuMeter } from "@/ui/MusicPlayerBar";
+import { Term, Tip } from "@/ui/tooltip";
+import { usePlayhead } from "@/ui/transport";
+
+const TRANS_TERM: Record<TransitionType, GlossaryId> = {
+  equal_power: "equal_power",
+  bass_swap: "bass_swap",
+  filter_sweep: "filter_sweep",
+  beatmatch_ramp: "beatmatch_ramp",
+  echo_out: "echo_out",
+  vinyl_brake: "vinyl_brake",
+  hard_cut: "hard_cut",
+  noise_riser: "noise_riser",
+};
+
+const QUERY_EXAMPLES = [
+  "dunkel & hypnotisch",
+  "steigende Energie",
+  "harmonisch passend",
+  "ruhiger Einstieg",
+  "lange nicht gehört",
+  "ohne abrupte Wechsel",
+];
+
+function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
+  id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
+  onJumpCue: (sec: number) => void;
+}) {
+  const rem = Math.max(0, deck.duration - deck.position);
+  const accentText = accentColor === "amber" ? "text-amber" : "text-teal";
+  const accentBorder = active ? (accentColor === "amber" ? "border-amber2/80" : "border-teal/70") : "border-line";
+
+  return (
+    <div className={`rounded-lg border bg-panel2/80 p-3 grid gap-2.5 transition-colors ${accentBorder}`}>
+      <div className="flex items-center gap-2 min-w-0">
+        <Led on={deck.playing} color={accentColor === "amber" ? "amber" : ""} />
+        <span className={`font-display text-[11px] font-bold tracking-[0.14em] uppercase ${accentText}`}>DECK {id}</span>
+        {active && <span className="num text-[9px] px-1.5 py-px rounded bg-panel3 border border-line text-ink">AKTIV</span>}
+        <span className="ml-auto num text-[10.5px] text-mut">
+          {deck.bpm > 0 ? `${deck.effectiveBpm || deck.bpm} BPM · ${deck.camelot}` : "bereit"}
+        </span>
+      </div>
+      <div>
+        <div className="text-[12.5px] font-semibold text-ink truncate mb-1" title={deck.name}>{deck.name}</div>
+        <DeckWaveform
+          peaks={deck.peaks} duration={deck.duration} position={deck.position}
+          loopStart={deck.loopStart} loopEnd={deck.loopEnd}
+          color={accentColor === "amber" ? "var(--color-amber)" : "var(--color-teal)"}
+          onSeek={(s) => { if (active) djSeek(s); }}
+        />
+        <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">
+          <span className="text-ink">{fmtTimeShort(deck.position)}</span>
+          <span>−{fmtTimeShort(rem)}</span>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="text-[9.5px] text-dim uppercase tracking-wider mr-1"><Term id="hot_cue">Cues</Term>:</span>
+        {(deck.cues.length > 0 ? deck.cues : [{ label: "Start", timeSec: 0 }]).slice(0, 4).map((c, idx) => (
+          <button key={idx} type="button" disabled={!deck.trackId || !active}
+            onClick={() => onJumpCue(c.timeSec)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-amber disabled:opacity-35 transition">
+            {c.label}
+          </button>
+        ))}
+        <span className="text-[9.5px] text-dim uppercase tracking-wider ml-auto mr-1"><Term id="beat_loop">Loop</Term>:</span>
+        {([0, 4, 8, 16] as const).map((b) => (
+          <button key={b} type="button" disabled={!deck.playing}
+            onClick={() => djSetDeckEq(id, { loopBeats: b })}
+            className={`num text-[10px] px-1.5 py-0.5 rounded border transition disabled:opacity-35 ${
+              deck.eq.loopBeats === b && b > 0
+                ? "border-teal bg-teal/10 text-teal font-semibold"
+                : "border-line bg-bg text-mut hover:text-ink"
+            }`}>
+            {b === 0 ? "Aus" : `${b}B`}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-line/60">
+        {([["lowDb", "lowKill", "Low"], ["midDb", "midKill", "Mid"], ["highDb", "highKill", "High"]] as const).map(([valKey, killKey, label]) => (
+          <div key={label} className="grid gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-mut"><Term id="eq_kill">{label}</Term></span>
+              <button type="button" onClick={() => djSetDeckEq(id, { [killKey]: !deck.eq[killKey] })}
+                className={`num text-[9px] px-1 rounded border transition ${deck.eq[killKey] ? "bg-rd/15 border-rd text-rd font-semibold" : "bg-bg border-line text-dim hover:text-ink"}`}>
+                KILL
+              </button>
+            </div>
+            <input type="range" className="fader" min={-18} max={6} step={0.5}
+              value={deck.eq[valKey]} disabled={deck.eq[killKey]}
+              onChange={(e) => djSetDeckEq(id, { [valKey]: parseFloat(e.target.value) })}
+              aria-label={`Deck ${id} ${label} EQ`} />
+          </div>
+        ))}
+      </div>
+      <Fader label="DJ Color-Filter (LP ◀ Aus ▶ HP)" term="color_filter"
+        value={deck.eq.filter * 100} min={-100} max={100} step={2} unit=" %" bipolar
+        onChange={(v) => djSetDeckEq(id, { filter: v / 100 })} />
+    </div>
+  );
+}
+
+/** Visuelle Dramaturgie-Kurve für die Mix-Kompositionsansicht. */
+function DramaturgyChart({ energies, labels, arcId }: { energies: number[]; labels: string[]; arcId: DramaturgyArcId }) {
+  const arc = DRAMATURGY_ARCS.find((a) => a.id === arcId) ?? DRAMATURGY_ARCS[0];
+  const w = 720, h = 112, padX = 28, padY = 16;
+  const xOf = (u: number) => padX + u * (w - padX * 2);
+  const yOf = (e: number) => h - padY - Math.min(1, Math.max(0, e)) * (h - padY * 2);
+
+  const idealPts = Array.from({ length: 28 }, (_, i) => {
+    const u = i / 27;
+    return `${xOf(u).toFixed(1)},${yOf(arc.targetEnergyAt(u)).toFixed(1)}`;
+  }).join(" ");
+
+  const actualPts = energies.map((e, i) => {
+    const u = energies.length > 1 ? i / (energies.length - 1) : 0.5;
+    return { x: xOf(u), y: yOf(e), e, label: labels[i] };
+  });
+
+  return (
+    <div className="rounded-lg border border-line bg-bg p-2.5 overflow-x-auto">
+      <div className="flex items-center justify-between text-[10px] mb-1 px-1">
+        <span className="text-mut"><Term id="dramaturgy">Spannungsbogen</Term>: <strong className="text-teal">{arc.name}</strong></span>
+        <span className="num text-dim">{arc.stages.join("  →  ")}</span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full min-w-[420px] h-28" aria-label="Mix-Dramaturgie Energiekurve">
+        <line x1={padX} y1={yOf(0.25)} x2={w - padX} y2={yOf(0.25)} stroke="#1e2633" strokeDasharray="3 3" />
+        <line x1={padX} y1={yOf(0.5)} x2={w - padX} y2={yOf(0.5)} stroke="#1e2633" strokeDasharray="3 3" />
+        <line x1={padX} y1={yOf(0.75)} x2={w - padX} y2={yOf(0.75)} stroke="#1e2633" strokeDasharray="3 3" />
+        {/* Ziel-Spannungsbogen */}
+        <polyline fill="none" stroke="var(--color-teal)" strokeOpacity="0.45" strokeWidth="2" strokeDasharray="5 4" points={idealPts} />
+        {/* Tatsächliche Playlist-Energie */}
+        {actualPts.length > 1 && (
+          <polyline fill="none" stroke="var(--color-amber)" strokeWidth="2.4" points={actualPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")} />
+        )}
+        {actualPts.map((p, i) => (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r="5.5" fill="var(--color-amber)" stroke="var(--color-bg)" strokeWidth="2" />
+            <text x={p.x} y={p.y - 9} textAnchor="middle" fill="#e8edf4" fontSize="9.5" fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+              {i + 1} ({Math.round(p.e * 100)}%)
+            </text>
+            <text x={p.x} y={h - 2} textAnchor="middle" fill="#8d99ab" fontSize="8.5" fontFamily="ui-sans-serif, system-ui, sans-serif">
+              {p.label.slice(0, 12)}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+export default function PlaylistDj() {
+  const app = useApp();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const cfg = app.mixConfig;
+  const list = app.playlist;
+  const mix = app.mixResult;
+  const playTime = usePlayhead(15);
+
+  const [viewMode, setViewMode] = useState<"library" | "composition">("composition");
+  const [exportBits, setExportBits] = useState<16 | 24 | 32>(24);
+  const [query, setQuery] = useState("");
+  const [activeTag, setActiveTag] = useState<string>("Alle");
+  const [onlyFavs, setOnlyFavs] = useState(false);
+  const [editingTagTrackId, setEditingTagTrackId] = useState<string | null>(null);
+  const [, liveTick] = useState(0);
+
+  useEffect(() => {
+    if (folderRef.current) {
+      folderRef.current.setAttribute("webkitdirectory", "");
+      folderRef.current.setAttribute("directory", "");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!app.dj.playing) return;
+    const id = window.setInterval(() => liveTick((n) => n + 1), 160);
+    return () => window.clearInterval(id);
+  }, [app.dj.playing]);
+
+  const djSnap = liveDj.getSnapshot();
+  const activeDeck = djSnap.activeDeck === "A" ? djSnap.deckA : djSnap.deckB;
+  const refTrack = activeDeck.trackIndex >= 0 ? list[activeDeck.trackIndex] : list[0] ?? null;
+
+  const queryResult = useMemo(
+    () => runLibraryQuery(query, list, refTrack),
+    [query, list, refTrack]
+  );
+  const duplicates = useMemo(() => findDuplicateTracks(list), [list]);
+
+  const transitionAnalyses = useMemo(
+    () => list.slice(0, -1).map((tr, i) => analyzeTransitionPair(tr, list[i + 1], app.mixPersonality, app.userMixPrefs)),
+    [list, app.mixPersonality, app.userMixPrefs]
+  );
+
+  // Assist-DJ Vorschlag für das aktive Deck
+  const assistSuggestion = activeDeck.trackIndex >= 0 && activeDeck.trackIndex < transitionAnalyses.length
+    ? transitionAnalyses[activeDeck.trackIndex]
+    : null;
+
+  const filteredRows = queryResult.matchedIds
+    .map((id) => ({ tr: list.find((x) => x.id === id)!, origIdx: list.findIndex((x) => x.id === id) }))
+    .filter(({ tr }) => {
+      if (!tr) return false;
+      if (onlyFavs && !tr.favorite) return false;
+      if (activeTag !== "Alle" && !(tr.tags ?? []).includes(activeTag)) return false;
+      return true;
+    });
+
+  const togglePool = (id: TransitionType) => {
+    const has = cfg.enabledRandomPool.includes(id);
+    const next = has ? cfg.enabledRandomPool.filter((x) => x !== id) : [...cfg.enabledRandomPool, id];
+    if (next.length === 0) return;
+    setMixConfig({ enabledRandomPool: next });
+  };
+
+  const learnedTop = topUserTransition(app.userMixPrefs);
+
+  return (
+    <div className="grid gap-4">
+      <input ref={fileRef} type="file" multiple accept=".wav,.wave,.flac,.mp3,.ogg,.oga,.m4a,audio/*" className="hidden"
+        onChange={(e) => { if (e.target.files?.length) void addFilesToPlaylist(e.target.files); e.currentTarget.value = ""; }} />
+      <input ref={folderRef} type="file" multiple accept="audio/*" className="hidden"
+        onChange={(e) => { if (e.target.files?.length) void addFilesToPlaylist(e.target.files); e.currentTarget.value = ""; }} />
+
+      {app.busy.active && (
+        <Panel className="px-4 py-3"><ProgressBar fraction={app.busy.fraction} label={app.busy.label} /></Panel>
+      )}
+
+      {/* Feel-Based Control */}
+      <FeelControlStrip />
+
+      {/* ============================================================ */}
+      {/* 1. LIVE DUAL-DECK DJ-PLAYER (AUTO-DJ vs. ASSIST-DJ)          */}
+      {/* ============================================================ */}
+      <Panel title="Live Dual-Deck DJ-Player" icon="headphones" tone="text-amber" term="live_auto_dj"
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Term id="assist_dj" underline={false}>
+              <Segmented small value={djSnap.autoDj ? "auto" : "assist"} onChange={(v) => djSetAutoDj(v === "auto")} options={[
+                { id: "auto", label: "Auto-DJ" },
+                { id: "assist", label: "Assist-DJ" },
+              ]} />
+            </Term>
+            <button type="button" onClick={() => djSetLive432(!djSnap.liveTuneEnabled, cfg.targetA4Hz)}
+              className={`num text-[10px] px-2 h-6 rounded border transition ${djSnap.liveTuneEnabled ? "bg-amber/10 border-amber text-amber font-semibold" : "bg-panel2 border-line text-mut"}`}>
+              <Term id="live_432" underline={false}>Live {cfg.targetA4Hz.toFixed(0)} Hz {djSnap.liveTuneEnabled ? "AN" : "AUS"}</Term>
+            </button>
+            <StereoVuMeter width={80} />
+          </div>
+        }>
+        <div className="p-3.5 grid gap-3">
+          {!djSnap.autoDj && assistSuggestion && (
+            <div className="rounded-md border border-teal/50 bg-teal/10/70 px-3 py-2 flex flex-wrap items-center gap-2 text-[11.5px]">
+              <span className="num text-[10px] px-1.5 py-0.5 rounded bg-teal text-bg font-bold">ASSIST-DJ</span>
+              <span className="text-ink font-medium">{assistSuggestion.category} ({assistSuggestion.confidence} %)</span>
+              <span className="text-mut flex-1 min-w-48">{assistSuggestion.reason}</span>
+              <Btn kind="primary" onClick={djTriggerTransitionNow} disabled={djSnap.transitioning} className="h-7 text-[11px]">
+                Übergang jetzt ausführen →
+              </Btn>
+            </div>
+          )}
+
+          <div className="grid gap-3 lg:grid-cols-[1fr_210px_1fr] items-stretch">
+            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber" onJumpCue={djSeek} />
+            <div className="rounded-lg border border-line bg-bg/90 p-3 flex flex-col justify-between gap-3">
+              <div className="text-center">
+                <div className="text-[9.5px] uppercase tracking-[0.16em] text-dim font-display font-semibold">Live-Steuerung</div>
+                <div className="flex items-center justify-center gap-2 mt-2">
+                  <Btn kind="ghost" onClick={djPrev} disabled={list.length === 0} title="Vorheriger Track"><Icon name="prev" size={14} /></Btn>
+                  <button type="button" onClick={djTogglePlay} disabled={list.length === 0}
+                    className="w-11 h-11 rounded-full bg-amber text-bg flex items-center justify-center hover:brightness-110 active:scale-95 transition disabled:opacity-30 shadow-[0_2px_14px_rgba(255,180,84,0.3)]"
+                    aria-label={djSnap.playing ? "Pause" : "DJ-Set abspielen"}>
+                    <Icon name={djSnap.playing ? "pause" : "play"} size={18} />
+                  </button>
+                  <Btn kind="ghost" onClick={djNext} disabled={list.length === 0} title="Nächster Track"><Icon name="next" size={14} /></Btn>
+                </div>
+                <Btn kind="blue" disabled={list.length < 2 || djSnap.transitioning}
+                  onClick={djTriggerTransitionNow} className="w-full justify-center mt-2.5 h-8 text-[11.5px]">
+                  <Icon name="shuffle" size={12} /> {djSnap.transitioning ? `Übergang (${Math.round(djSnap.transitionProgress * 100)} %)` : "Übergang jetzt!"}
+                </Btn>
+              </div>
+              <div className="grid gap-1">
+                <div className="flex justify-between text-[10px] num">
+                  <span className="text-amber font-semibold">DECK A</span>
+                  <span className="text-mut"><Term id="crossfader">Crossfader</Term></span>
+                  <span className="text-teal font-semibold">DECK B</span>
+                </div>
+                <input type="range" className="fader amber" min={0} max={1} step={0.01}
+                  value={djSnap.crossfader} onChange={(e) => djSetCrossfader(parseFloat(e.target.value))}
+                  aria-label="DJ Crossfader" />
+              </div>
+              <div className="flex items-center justify-center gap-1.5 text-[10px]">
+                <button type="button" onClick={() => djSetShuffle(!djSnap.shuffle)}
+                  className={`px-2 py-1 rounded border transition ${djSnap.shuffle ? "border-amber text-amber bg-panel3" : "border-line text-dim hover:text-ink"}`}>
+                  Shuffle
+                </button>
+                <span className="num text-dim">
+                  {djSnap.transitioning ? djSnap.transitionType : djSnap.autoDj ? "Auto-Mix aktiv" : "Assist aktiv"}
+                </span>
+              </div>
+            </div>
+            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal" onJumpCue={djSeek} />
+          </div>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 2. MUSCAL MIX INTELLIGENCE: PERSÖNLICHKEIT & DRAMATURGIE     */}
+      {/* ============================================================ */}
+      <Panel title="MUSCAL Mix Intelligence – Persönlichkeit & Dramaturgie" icon="zap" tone="text-teal" term="mix_personality"
+        right={
+          <div className="flex items-center gap-2 text-[10px]">
+            {app.userMixPrefs.totalEdits > 0 && (
+              <span className="num px-2 py-0.5 rounded border border-line bg-panel2 text-mut flex items-center gap-1.5">
+                Lernprofil ({app.userMixPrefs.totalEdits}×): {learnedTop ?? "–"} · Ø {app.userMixPrefs.avgSec.toFixed(1)} s
+                <button type="button" onClick={resetLearnedMixProfile} className="text-dim hover:text-rd" title="Gelerntes Mixprofil zurücksetzen">×</button>
+              </span>
+            )}
+          </div>
+        }>
+        <div className="p-3.5 grid gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-1.5">
+            {MIX_PERSONALITIES.map((p) => {
+              const active = app.mixPersonality === p.id;
+              return (
+                <Tip key={p.id} title={p.name} short={p.tagline} detail={`${p.description} · Standard ${p.defaultSec} s`} underline={false}>
+                  <button type="button" onClick={() => applyMixPersonality(p.id as MixPersonalityId)}
+                    className={`w-full text-left rounded-md border px-2.5 py-2 transition ${
+                      active ? "border-teal bg-teal/10 text-teal" : "border-line bg-panel2 text-mut hover:text-ink"
+                    }`}>
+                    <div className="font-display font-semibold text-[11px] leading-tight">{p.name}</div>
+                    <div className="num text-[9px] text-dim mt-0.5">{p.defaultSec} s · {p.defaultArc}</div>
+                  </button>
+                </Tip>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line/60">
+            <span className="text-[11px] text-mut"><Term id="dramaturgy">Spannungsbogen</Term>:</span>
+            {DRAMATURGY_ARCS.map((arc) => (
+              <button key={arc.id} type="button" onClick={() => applyDramaturgy(arc.id)}
+                className={`text-[11px] px-2.5 h-7 rounded border transition ${
+                  app.dramaturgyArc === arc.id ? "border-amber bg-amber/10 text-amber font-semibold" : "border-line bg-bg text-mut hover:text-ink"
+                }`}>
+                {arc.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 3. BIBLIOTHEK ↔ MIX-KOMPOSITIONSANSICHT                      */}
+      {/* ============================================================ */}
+      <Panel title={`Playlist & Mix-Komposition (${list.length} Tracks)`} icon="list" tone="text-ink"
+        right={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Segmented small value={viewMode} onChange={(v) => setViewMode(v as "library" | "composition")} options={[
+              { id: "composition", label: "Mix-Komposition" },
+              { id: "library", label: "Bibliothek & Suche" },
+            ]} />
+            <Btn kind="ghost" disabled={!app.canUndoPlaylist} onClick={undoPlaylist} title="Rückgängig">Undo</Btn>
+            <Btn kind="ghost" disabled={!app.canRedoPlaylist} onClick={redoPlaylist} title="Wiederherstellen">Redo</Btn>
+            <Btn kind="primary" onClick={() => folderRef.current?.click()}><Icon name="folder" size={12} /> Ordner</Btn>
+            <Btn onClick={() => fileRef.current?.click()}><Icon name="upload" size={12} /> Dateien</Btn>
+            <Btn onClick={addCurrentTrackToPlaylist} disabled={!app.track}><Icon name="plus" size={12} /> Studio-Track</Btn>
+            <Btn kind="blue" onClick={() => void addDemoSetToPlaylist()} disabled={app.busy.active}><Icon name="zap" size={12} /> 3-Track Demo</Btn>
+          </div>
+        }>
+
+        {list.length === 0 ? (
+          <div className="px-6 py-10 text-center text-mut text-[12.5px]"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files?.length) void addFilesToPlaylist(e.dataTransfer.files); }}>
+            <Icon name="headphones" size={26} className="mx-auto mb-2 text-dim" />
+            <p className="text-ink font-medium">Lade deinen lokalen Musik-Ordner oder starte das 3-Track Demo-Set</p>
+            <p className="mt-1 text-[11.5px]">MUSCAL analysiert einmalig BPM, Camelot, Energie, Mood, Kammerton A4, Hot-Cues & ID3-Metadaten.</p>
+          </div>
+        ) : viewMode === "composition" ? (
+          /* ---------------- MIX-KOMPOSITIONSANSICHT ---------------- */
+          <div className="p-3.5 grid gap-3">
+            <DramaturgyChart
+              energies={list.map((t) => t.energy ?? 0.5)}
+              labels={list.map((t) => t.name.replace(/\.[^.]+$/, ""))}
+              arcId={app.dramaturgyArc}
+            />
+            <div className="grid gap-2">
+              {list.map((tr, i) => {
+                const ta = i < transitionAnalyses.length ? transitionAnalyses[i] : null;
+                const isOnA = djSnap.deckA.trackId === tr.id && djSnap.deckA.playing;
+                const isOnB = djSnap.deckB.trackId === tr.id && djSnap.deckB.playing;
+                return (
+                  <div key={tr.id} className="grid gap-1.5">
+                    <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center gap-3 ${isOnA || isOnB ? "border-amber2 bg-panel3/60" : "border-line bg-panel2/80"}`}>
+                      <button type="button" onClick={() => djPlayTrack(i)}
+                        className="w-7 h-7 rounded-full bg-amber text-bg flex items-center justify-center shrink-0 hover:brightness-110">
+                        <Icon name="play" size={11} />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12.5px] font-semibold text-ink truncate">{i + 1}. {tr.name}</div>
+                        <div className="num text-[10px] text-mut flex flex-wrap gap-x-2">
+                          <span>{tr.artist || "Lokal"}</span>·
+                          <span>{fmtTimeShort(tr.duration)}</span>·
+                          <span>{tr.bpm} BPM</span>·
+                          <span className="text-teal">{tr.camelot.code} ({tr.keyName} {tr.keyMode})</span>·
+                          <span>Energie {Math.round((tr.energy ?? 0.5) * 100)} %</span>·
+                          <span>{tr.mood ?? "–"}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Btn kind="ghost" onClick={() => loadLibraryTrackIntoStudio(tr.id)}>Mastern</Btn>
+                        <Btn kind="ghost" onClick={() => exportSingleLibraryTrackWav(tr.id)} title="Einzeltrack als WAV exportieren">WAV</Btn>
+                        <Btn kind="ghost" disabled={i === 0} onClick={() => movePlaylistTrack(i, -1)}><Icon name="up" size={12} /></Btn>
+                        <Btn kind="ghost" disabled={i === list.length - 1} onClick={() => movePlaylistTrack(i, 1)}><Icon name="down" size={12} /></Btn>
+                        <Btn kind="ghost" onClick={() => removePlaylistTrack(tr.id)}><Icon name="trash" size={12} /></Btn>
+                      </div>
+                    </div>
+
+                    {/* Erklärbare Übergangs-Karte zwischen Track i und i+1 */}
+                    {ta && (
+                      <div className="ml-6 mr-2 rounded-md border border-line2/70 bg-bg/90 px-3 py-2 flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className={`num text-[9.5px] font-bold px-1.5 py-0.5 rounded border ${
+                          ta.confidence >= 70 ? "border-grn/45 bg-grn/10 text-grn"
+                            : ta.confidence >= 45 ? "border-amber/50 bg-amber/10 text-amber"
+                            : "border-rd/50 bg-rd/15 text-rd"
+                        }`}>
+                          {ta.confidence} % Match
+                        </span>
+                        <span className="font-display text-[10.5px] font-semibold text-teal">{ta.category}</span>
+                        <select value={tr.transitionOut}
+                          onChange={(e) => updatePlaylistTrack(tr.id, { transitionOut: e.target.value as TransitionType })}
+                          className="bg-panel2 border border-line2 rounded px-1.5 h-6 text-[10.5px] text-amber">
+                          {TRANSITION_TYPES.map((opt) => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
+                        </select>
+                        <input type="number" min={1} max={24} step={0.5} value={tr.transitionSec}
+                          onChange={(e) => updatePlaylistTrack(tr.id, { transitionSec: Math.max(1, Math.min(24, parseFloat(e.target.value) || 6)) })}
+                          className="num bg-panel2 border border-line2 rounded px-1.5 h-6 w-14 text-[10.5px] text-ink" />
+                        <span className="text-[10px] text-dim">s</span>
+                        <button type="button" onClick={() => recalculateTransitionAt(i)}
+                          className="text-[10px] px-2 h-6 rounded border border-line bg-panel2 text-mut hover:text-teal hover:border-teal transition"
+                          title="Berechnet nur diesen einzelnen Übergang anhand Persönlichkeit & Lernprofil neu">
+                          Neu berechnen
+                        </button>
+                        <button type="button" onClick={() => exportSingleTransitionWav(i)}
+                          className="text-[10px] px-2 h-6 rounded border border-line bg-panel2 text-mut hover:text-ink transition ml-auto"
+                          title="Exportiert genau dieses Übergangssegment separat als 24-bit WAV">
+                          Übergang WAV
+                        </button>
+                        <p className="w-full text-[10.5px] text-mut leading-snug mt-0.5">{ta.reason}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          /* ---------------- BIBLIOTHEKSANSICHT MIT SPRACHSUCHE ---------------- */
+          <div>
+            <div className="p-3 border-b border-line bg-panel2/50 grid gap-2">
+              <div className="flex flex-wrap gap-2">
+                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Regelbasierte Bibliothekssuche (z. B. „dunkel & hypnotisch“, „45 min langsamer Einstieg“, „harmonisch passend“) …"
+                  className="flex-1 min-w-56 bg-bg border border-line2 rounded px-3 h-8 text-[12px] placeholder:text-dim" />
+                {query.trim() && queryResult.matchedIds.length > 0 && (
+                  <Btn kind="blue" onClick={() => applyOrderedIds(queryResult.matchedIds)}>Ergebnis als Queue</Btn>
+                )}
+                <button type="button" onClick={() => setOnlyFavs(!onlyFavs)}
+                  className={`px-2.5 h-8 rounded border text-[11px] flex items-center gap-1 ${onlyFavs ? "border-amber bg-amber/10 text-amber" : "border-line bg-bg text-mut"}`}>
+                  <Icon name="star" size={11} /> Favoriten
+                </button>
+                {duplicates.length > 0 && (
+                  <Btn kind="danger" onClick={mergeDuplicateTracksAction}>
+                    {duplicates.length} Duplikat-Gruppe(n) bereinigen
+                  </Btn>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                <span className="text-dim mr-1">Beispiele:</span>
+                {QUERY_EXAMPLES.map((ex) => (
+                  <button key={ex} type="button" onClick={() => setQuery(ex)}
+                    className="px-2 py-0.5 rounded-full border border-line bg-bg text-mut hover:text-teal hover:border-teal transition">
+                    „{ex}“
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                <span className="text-dim mr-1">Tags:</span>
+                {["Alle", ...QUICK_TAGS].map((tag) => (
+                  <button key={tag} type="button" onClick={() => setActiveTag(tag)}
+                    className={`px-2 py-0.5 rounded border transition ${activeTag === tag ? "border-amber bg-amber/10 text-amber font-semibold" : "border-line bg-bg text-dim hover:text-mut"}`}>
+                    {tag}
+                  </button>
+                ))}
+              </div>
+              {query.trim() && (
+                <div className="text-[10.5px] text-teal bg-bg/70 border border-line rounded px-2.5 py-1.5 flex flex-wrap gap-2">
+                  <span>{queryResult.summary}</span>
+                  {queryResult.appliedRules.map((r, i) => <span key={i} className="num text-mut">• {r}</span>)}
+                </div>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11.5px]">
+                <thead>
+                  <tr className="text-mut text-[9.5px] uppercase tracking-[0.12em] bg-panel2/60">
+                    <th className="text-left px-3 py-2">Play</th>
+                    <th className="text-left px-2 py-2">Titel / Interpret / Tags</th>
+                    <th className="text-right px-2 py-2"><Term id="bpm">BPM</Term></th>
+                    <th className="text-center px-2 py-2"><Term id="camelot">Key</Term></th>
+                    <th className="text-right px-2 py-2">Energie</th>
+                    <th className="text-center px-2 py-2">Sterne</th>
+                    <th className="text-right px-2 py-2"><Term id="concert_pitch">Ist A4</Term></th>
+                    <th className="text-right px-3 py-2">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map(({ tr, origIdx }) => {
+                    const next = list[origIdx + 1];
+                    const harmDist = next ? camelotDistance(tr.camelot, next.camelot) : null;
+                    const srcA4 = tr.tuningConfidence >= 0.25 ? tr.detectedA4Hz : 440;
+                    const ct = centsFromRatio(cfg.autoTuneEnabled ? cfg.targetA4Hz / srcA4 : 1);
+                    return (
+                      <tr key={tr.id} className="border-t border-line/60 hover:bg-panel2/40 align-top">
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => djPlayTrack(origIdx)}
+                              className="w-7 h-7 rounded-full bg-bg border border-line2 text-mut hover:text-amber hover:border-amber flex items-center justify-center">
+                              <Icon name="play" size={11} />
+                            </button>
+                            <button type="button" onClick={() => toggleFavoriteTrack(tr.id)}
+                              className={`p-1 ${tr.favorite ? "text-amber" : "text-dim hover:text-mut"}`}>
+                              <Icon name="star" size={12} />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-2 py-2">
+                          <div className="text-ink font-medium">{tr.name}</div>
+                          <div className="num text-[10px] text-dim">
+                            {tr.artist || "Lokal"}{tr.genre ? ` · ${tr.genre}` : ""}{tr.year ? ` (${tr.year})` : ""} · {fmtTimeShort(tr.duration)} · {tr.playCount ?? 0}× gespielt
+                          </div>
+                          {query.trim() && queryResult.reasons[tr.id] && (
+                            <div className="text-[9.5px] text-teal mt-0.5">Begründung: {queryResult.reasons[tr.id]}</div>
+                          )}
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {(tr.tags ?? []).map((t) => (
+                              <span key={t} className="text-[9px] px-1.5 py-px rounded bg-panel3 border border-line text-mut">{t}</span>
+                            ))}
+                            <button type="button" onClick={() => setEditingTagTrackId(editingTagTrackId === tr.id ? null : tr.id)}
+                              className="text-[9px] px-1.5 py-px rounded border border-dashed border-line2 text-dim hover:text-ink">+ Tag</button>
+                          </div>
+                          {editingTagTrackId === tr.id && (
+                            <div className="flex flex-wrap gap-1 mt-1.5 bg-bg border border-line rounded p-1.5">
+                              {QUICK_TAGS.map((tg) => {
+                                const has = (tr.tags ?? []).includes(tg);
+                                return (
+                                  <button key={tg} type="button" onClick={() => toggleTrackTag(tr.id, tg)}
+                                    className={`text-[9.5px] px-1.5 py-0.5 rounded border ${has ? "border-teal text-teal bg-teal/10" : "border-line text-mut"}`}>
+                                    {tg}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-right num">{tr.bpm}</td>
+                        <td className="px-2 py-2 text-center">
+                          <span className={`num text-[10px] px-1.5 py-0.5 rounded border ${
+                            harmDist === null ? "border-line text-mut" : harmDist <= 1 ? "border-grn/45 text-grn" : "border-amber/50 text-amber"
+                          }`}>{tr.camelot.code}</span>
+                        </td>
+                        <td className="px-2 py-2 text-right num text-mut">{Math.round((tr.energy ?? 0.5) * 100)} %</td>
+                        <td className="px-2 py-2 text-center whitespace-nowrap">
+                          {[1, 2, 3, 4, 5].map((st) => (
+                            <button key={st} type="button" onClick={() => setTrackRating(tr.id, st === tr.rating ? 0 : st)}
+                              className={`text-[11px] px-px ${(tr.rating ?? 0) >= st ? "text-amber" : "text-dim/40 hover:text-mut"}`}>★</button>
+                          ))}
+                        </td>
+                        <td className="px-2 py-2 text-right num">
+                          <div>{srcA4.toFixed(1)} Hz</div>
+                          <div className="text-[9px] text-teal">{ct >= 0 ? "+" : ""}{ct.toFixed(1)} ct</div>
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <Btn kind="ghost" onClick={() => loadLibraryTrackIntoStudio(tr.id)}>Studio</Btn>
+                          <Btn kind="ghost" onClick={() => exportSingleLibraryTrackWav(tr.id)}>WAV</Btn>
+                          <Btn kind="ghost" onClick={() => removePlaylistTrack(tr.id)}><Icon name="trash" size={12} /></Btn>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 4. AUTO-432-HZ-TUNING & ZUFALLS-ÜBERGANGS-POOL               */}
+      {/* ============================================================ */}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Panel title="Playlist Auto-Tuning (432 Hz / Frei) & Lautheit" icon="tune" tone="text-teal" term="tuning_432"
+          right={<Toggle on={cfg.autoTuneEnabled} onChange={(v) => setMixConfig({ autoTuneEnabled: v })} label="Auto-Tuning aktivieren" />}>
+          <div className={`p-3.5 grid gap-3 ${cfg.autoTuneEnabled ? "" : "opacity-50"}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-mut"><Term id="concert_pitch">Ziel-A4</Term>:</span>
+              <input type="number" step={0.01} min={380} max={480}
+                value={Number(cfg.targetA4Hz.toFixed(2))} disabled={!cfg.autoTuneEnabled}
+                onChange={(e) => setMixConfig({ targetA4Hz: Math.min(480, Math.max(380, parseFloat(e.target.value) || 432)) })}
+                className="num bg-bg border border-teal/60 rounded px-2 h-8 w-24 text-[13px] text-teal font-semibold" />
+              <div className="flex flex-wrap gap-1 ml-auto">
+                {TUNING_PRESETS.slice(0, 4).map((p) => (
+                  <button key={p.id} type="button" disabled={!cfg.autoTuneEnabled}
+                    onClick={() => setMixConfig({ targetA4Hz: p.a4Hz })}
+                    className={`num text-[10px] px-2 py-1 rounded border ${Math.abs(cfg.targetA4Hz - p.a4Hz) < 0.05 ? "border-teal text-teal bg-panel3" : "border-line text-mut"}`}>
+                    {p.a4Hz.toFixed(p.id === "528" ? 2 : 0)} Hz
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Segmented small value={cfg.pitchMode} onChange={(v) => setMixConfig({ pitchMode: v as PitchMode })} options={[
+              { id: "varispeed", label: "Vari-Speed (64-Tap Sinc)" },
+              { id: "tempolock", label: "Tempo-Lock (WSOLA · BPM fix)" },
+            ]} />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/60">
+              <label className="flex items-center gap-2 text-[11px] text-mut">
+                <Toggle on={cfg.normalizeLufs} onChange={(v) => setMixConfig({ normalizeLufs: v })} label="Lautheitsangleich" />
+                <Term id="lufs">LUFS</Term>
+                <input type="number" step={0.5} min={-24} max={-6} value={cfg.targetLufs}
+                  onChange={(e) => setMixConfig({ targetLufs: parseFloat(e.target.value) || -14 })}
+                  className="num bg-bg border border-line2 rounded px-1.5 h-7 w-16 text-[12px] text-ink" />
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-mut">
+                <Term id="silence_trim">Silence-Trim</Term>
+                <Toggle on={cfg.trimSilence ?? true} onChange={(v) => setMixConfig({ trimSilence: v })} label="Stille kürzen" />
+              </label>
+            </div>
+          </div>
+        </Panel>
+
+        <Panel title="DJ-Übergangs-Pool & Zufalls-Regeln" icon="shuffle" tone="text-amber"
+          right={
+            <div className="flex gap-1.5">
+              <Btn kind="ghost" disabled={list.length < 2} onClick={() => sortPlaylistBy("harmonic")}>Harmonisch</Btn>
+              <Btn kind="blue" disabled={list.length < 2} onClick={() => randomizePlaylistTransitions()}>
+                <Icon name="shuffle" size={12} /> Würfeln
+              </Btn>
+            </div>
+          }>
+          <div className="p-3.5 grid gap-3">
+            <div className="grid sm:grid-cols-2 gap-3 items-center">
+              <Fader label="Standard-Übergangsdauer" value={cfg.defaultTransitionSec} min={2} max={20} step={0.5} unit=" s" accent
+                onChange={(v) => setMixConfig({ defaultTransitionSec: v })} />
+              <div className="flex items-center justify-between gap-2 bg-panel2 border border-line rounded px-2.5 py-2 text-[11px]">
+                <span>BPM-/Harmonie-Zufall</span>
+                <Toggle on={cfg.bpmAwareRandom} onChange={(v) => setMixConfig({ bpmAwareRandom: v })} label="BPM-bewusster Zufall" />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {TRANSITION_TYPES.map((tr) => {
+                const active = cfg.enabledRandomPool.includes(tr.id);
+                return (
+                  <button key={tr.id} type="button" onClick={() => togglePool(tr.id)}
+                    className={`px-2 py-1 rounded border text-[10.5px] transition ${active ? "bg-panel3 border-amber text-amber" : "bg-bg border-line text-dim"}`}>
+                    <Term id={TRANS_TERM[tr.id]} underline={false}>{tr.label}</Term>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Panel>
+      </div>
+
+      {/* ============================================================ */}
+      {/* 5. OFFLINE MIXDOWN-EXPORT ALS WAV + CUE-SHEET                */}
+      {/* ============================================================ */}
+      <Panel title="DJ-Mixset-Export (WAV + Tracklist/Cue-Sheet · separates DJ-Mix-Mastering)" icon="download" tone="text-teal">
+        <div className="p-3.5 grid gap-3">
+          {cfg.autoTuneEnabled && (
+            <div className="text-[11px] text-teal bg-teal/10/60 border border-teal/40 rounded px-3 py-1.5 num">
+              Stimmungshinweis: Export wird mathematisch exakt auf A4 = {cfg.targetA4Hz.toFixed(2)} Hz ({cfg.pitchMode}) gerendert.
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Btn kind="primary" disabled={list.length === 0 || app.busy.active} onClick={() => void renderPlaylistMixAction()} className="h-9 px-4">
+              <Icon name="zap" size={14} /> {mix ? "Offline-Mix neu rendern" : "Komplettes Mixset als WAV rendern"}
+            </Btn>
+            {mix && (
+              <>
+                <Btn kind="blue" onClick={() => { if (app.variant !== "mix") player.setVariant("mix"); togglePlay(); }}>
+                  <Icon name={app.playing && app.variant === "mix" ? "pause" : "play"} size={13} />
+                  {app.playing && app.variant === "mix" ? "Pause" : "Render anhören"}
+                </Btn>
+                {app.playing && app.variant === "mix" && <Btn onClick={stopPlayback}><Icon name="stop" size={13} /> Stopp</Btn>}
+                <select value={exportBits} onChange={(e) => setExportBits(parseInt(e.target.value) as 16 | 24 | 32)}
+                  className="num bg-bg border border-line2 rounded px-2 h-8 text-[12px] ml-auto">
+                  <option value={16}>WAV 16-bit</option>
+                  <option value={24}>WAV 24-bit</option>
+                  <option value={32}>WAV 32-bit Float</option>
+                </select>
+                <Btn onClick={() => exportPlaylistMixWav(exportBits)}><Icon name="download" size={13} /> Mix als WAV</Btn>
+                <Btn kind="ghost" onClick={exportMixCueSheet}><Icon name="save" size={12} /> Cue-Sheet (.md)</Btn>
+              </>
+            )}
+          </div>
+          {mix && (
+            <div className="grid gap-2.5">
+              <WaveformCanvas peaks={mix.peaks} playhead={app.variant === "mix" && mix.duration > 0 ? playTime / mix.duration : 0}
+                height={95} color="var(--color-teal)" duration={mix.duration} markers={mix.cues.map((c) => c.startSec)}
+                onSeek={(f) => { if (app.variant !== "mix") player.setVariant("mix"); seekTo(f * mix.duration); }} />
+              <div className="flex flex-wrap gap-1.5">
+                {mix.cues.map((c) => (
+                  <button key={c.index} type="button"
+                    onClick={() => { if (app.variant !== "mix") player.setVariant("mix"); seekTo(c.startSec); }}
+                    className="num text-[10px] px-2 py-1 rounded border border-line bg-panel2 hover:border-teal">
+                    <span className="text-teal font-semibold">{fmtTime(c.startSec)}</span> {c.index}. {c.name.slice(0, 24)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <Hint>
+            Alle Such-, Dramaturgie- und Übergangsentscheidungen arbeiten 100 % deterministisch und nachvollziehbar über deine echten Audio-Messwerte – ohne KI, ohne Cloud.
+            FLAC/MP3-Export und neuronale 4-Stem-Separation sind im Browser ohne fremde GPL-/ML-Modelle bewusst als nicht implementiert dokumentiert (siehe <span className="num text-ink">MUSCAL_ARCHITECTURE_AUDIT.md</span>).
+          </Hint>
+        </div>
+      </Panel>
+    </div>
+  );
+}
