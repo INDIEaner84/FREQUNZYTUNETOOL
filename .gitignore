@@ -4,3 +4,6 @@ dist
 *.local
 .vite
 .cache
+
+# Google-Drive-Roharchiv (nicht Quellcode – der extrahierte Stand liegt in local-audio-mastering-v4/)
+google_drive/

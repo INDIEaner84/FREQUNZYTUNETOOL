@@ -1,0 +1,527 @@
+/**
+ * MUSCAL Creative Engine – Polyphones Keyboard (im aktiven A4-Kammerton),
+ * Web MIDI, Skalen/Akkorde, Metronom/Rhythmustrainer, Musical Challenge (1–4 Spieler)
+ * und 4-Slot Live Loop Station (Mikrofon oder interner Master-Mix).
+ * Routet vollständig über den EINEN gemeinsamen Unified Master Bus (kein doppelter Graph).
+ */
+import { createRecorderTap, type RecorderTap } from "./recorderWorklet";
+import { makeLcg } from "./dsp";
+import { masterBus } from "./masterBus";
+import { getAudioContext } from "./render";
+import { midiToHz } from "./tuning";
+
+export type SynthVoiceId = "keys" | "pad" | "bass" | "bell";
+export type ScaleId = "minor" | "major" | "pentatonic_minor" | "dorian";
+
+export const SCALE_DEFS: Record<ScaleId, { label: string; intervals: number[] }> = {
+  minor: { label: "Natürlich Moll", intervals: [0, 2, 3, 5, 7, 8, 10] },
+  major: { label: "Dur (Ionisch)", intervals: [0, 2, 4, 5, 7, 9, 11] },
+  pentatonic_minor: { label: "Moll-Pentatonik", intervals: [0, 3, 5, 7, 10] },
+  dorian: { label: "Dorisch", intervals: [0, 2, 3, 5, 7, 9, 10] },
+};
+
+export const NOTE_LABELS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+export function isMidiInScale(midi: number, rootPc: number, scale: ScaleId): boolean {
+  const pc = ((midi - rootPc) % 12 + 12) % 12;
+  return SCALE_DEFS[scale].intervals.includes(pc);
+}
+
+/** Baut 4 spielbare diatonische Dreiklänge passend zur gewählten Tonart & Skala. */
+export function buildScaleChords(rootPc: number, scale: ScaleId, baseOctave = 3): { label: string; midis: number[] }[] {
+  const iv = scale === "pentatonic_minor" ? SCALE_DEFS.minor.intervals : SCALE_DEFS[scale].intervals;
+  const degrees = [0, 2, 3, 4, 5]; // i/I, III/iii, iv/IV, v/V, VI/vi
+  return degrees.map((deg) => {
+    const r = iv[deg % iv.length];
+    const third = iv[(deg + 2) % iv.length] + (deg + 2 >= iv.length ? 12 : 0);
+    const fifth = iv[(deg + 4) % iv.length] + (deg + 4 >= iv.length ? 12 : 0);
+    const baseMidi = (baseOctave + 1) * 12 + rootPc + r;
+    const isMin = third - r === 3;
+    const pcName = NOTE_LABELS[(rootPc + r) % 12];
+    return {
+      label: isMin ? `${pcName}m` : pcName,
+      midis: [baseMidi, baseMidi + (third - r), baseMidi + (fifth - r)],
+    };
+  });
+}
+
+/** Deterministische Melodie-Erzeugung für die Musical Challenge (Call-and-Response). */
+export function generateChallengePattern(
+  rootPc: number,
+  scale: ScaleId,
+  octave: number,
+  level: number,
+  seed: number
+): number[] {
+  const iv = SCALE_DEFS[scale].intervals;
+  const rng = makeLcg(seed + level * 97 + rootPc * 13);
+  const length = Math.min(8, 2 + level); // Level 1 = 3 Töne, Level 6 = 8 Töne
+  const base = (octave + 1) * 12 + rootPc;
+  const notes: number[] = [base + iv[0]]; // Start auf Grundton für musikalische Orientierung
+  let curIdx = 0;
+  for (let i = 1; i < length; i++) {
+    const step = Math.floor(rng() * 5) - 2; // max. Terzschritt
+    curIdx = Math.max(0, Math.min(iv.length - 1, curIdx + step));
+    notes.push(base + iv[curIdx]);
+  }
+  return notes;
+}
+
+/** Bewertet den Timing-Versatz eines Rhythmus-Taps in ms relativ zum Metronom-Beat. */
+export function evaluateRhythmTap(offsetMs: number): {
+  rating: "Perfekt" | "Gut" | "Knapp" | "Daneben";
+  points: number;
+  direction: "exakt" | "zu früh" | "zu spät";
+} {
+  const abs = Math.abs(offsetMs);
+  const direction = abs <= 12 ? "exakt" : offsetMs < 0 ? "zu früh" : "zu spät";
+  if (abs <= 30) return { rating: "Perfekt", points: 100, direction };
+  if (abs <= 65) return { rating: "Gut", points: 65, direction };
+  if (abs <= 115) return { rating: "Knapp", points: 30, direction };
+  return { rating: "Daneben", points: 0, direction };
+}
+
+/* ---------------- Polyphoner Web Audio Synthesizer ---------------- */
+
+interface ActiveVoice {
+  stop: () => void;
+}
+
+class CreativeSynthEngine {
+  private voices = new Map<number, ActiveVoice>();
+  private voiceId: SynthVoiceId = "keys";
+  private a4Hz = 440.0;
+  private gain = 0.28;
+
+  private bendSemitones = 0;   // Pitch-Bend in Halbtönen (±2 ST = ±200 Cent)
+  private modWheel = 0;        // Modulationsrad 0..1 (skaliert die Lautstärke)
+  private sustain = false;     // Haltepedal CC 64
+  private sustained = new Set<number>();
+
+  setVoice(v: SynthVoiceId): void { this.voiceId = v; }
+  getVoice(): SynthVoiceId { return this.voiceId; }
+  setA4(hz: number): void { this.a4Hz = Math.min(480, Math.max(380, hz)); }
+  getA4(): number { return this.a4Hz; }
+  setGain(g: number): void { this.gain = Math.min(0.6, Math.max(0.05, g)); }
+  getModWheel(): number { return this.modWheel; }
+  getBendSemitones(): number { return this.bendSemitones; }
+  getSustain(): boolean { return this.sustain; }
+
+  /** Reine MIDI-CC-Abbildung (0..127): CC 1 = Modulationsrad (Lautstärke), CC 7 = Channel Volume, CC 64 = Sustain. */
+  applyMidiCC(cc: number, value: number): void {
+    const v = Math.max(0, Math.min(127, value)) / 127;
+    if (cc === 1) {
+      this.modWheel = v;
+      this.setGain(0.05 + 0.55 * v);
+    } else if (cc === 7) {
+      this.setGain(0.05 + 0.55 * v);
+    } else if (cc === 64) {
+      const on = v >= 0.5;
+      if (this.sustain && !on) {
+        for (const m of this.sustained) this.noteOff(m);
+        this.sustained.clear();
+      }
+      this.sustain = on;
+    } else if (cc === 123 || cc === 120) {
+      // All Notes Off / All Sound Off
+      this.sustained.clear();
+      this.sustain = false;
+      this.stopAll();
+    }
+  }
+
+  /** Pitch-Bend (14 Bit: 0..16383, Mitte 8192) → ±2 Halbtöne; wirkt auf neue Töne (globaler Bend). */
+  applyMidiPitchBend(value14: number): void {
+    const norm = (Math.max(0, Math.min(16383, value14)) - 8192) / 8192;
+    this.bendSemitones = norm * 2;
+  }
+
+  /** Effektive Tonhöhe inkl. Pitch-Bend (MIDI-Note + Bend in Halbtönen). */
+  noteFreqWithBend(midi: number): number {
+    return midiToHz(midi + this.bendSemitones, this.a4Hz);
+  }
+
+  noteOn(midi: number, velocity = 0.85, autoReleaseSec?: number): void {
+    this.noteOff(midi);
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+    const bus = masterBus.ensure(ctx);
+    const freq = this.noteFreqWithBend(midi);
+    const now = ctx.currentTime;
+    const peak = this.gain * Math.max(0.15, Math.min(1, velocity));
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+
+    const oscs: OscillatorNode[] = [];
+    const flt = ctx.createBiquadFilter();
+    flt.type = "lowpass";
+
+    if (this.voiceId === "keys") {
+      const o1 = ctx.createOscillator(); o1.type = "triangle"; o1.frequency.setValueAtTime(freq, now);
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 2, now);
+      const g2 = ctx.createGain(); g2.gain.value = 0.25;
+      o1.connect(flt); o2.connect(g2); g2.connect(flt);
+      flt.frequency.setValueAtTime(Math.min(9000, freq * 6), now);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 2.2), now + 0.45);
+      env.gain.linearRampToValueAtTime(peak, now + 0.01);
+      env.gain.exponentialRampToValueAtTime(peak * 0.42, now + 0.35);
+      oscs.push(o1, o2);
+    } else if (this.voiceId === "pad") {
+      const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq, now); o1.detune.value = -6;
+      const o2 = ctx.createOscillator(); o2.type = "sawtooth"; o2.frequency.setValueAtTime(freq, now); o2.detune.value = 6;
+      o1.connect(flt); o2.connect(flt);
+      flt.frequency.setValueAtTime(Math.min(5000, freq * 3.5), now);
+      flt.Q.value = 1.4;
+      env.gain.linearRampToValueAtTime(peak * 0.65, now + 0.22);
+      oscs.push(o1, o2);
+    } else if (this.voiceId === "bass") {
+      const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq * 0.5, now);
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 0.5, now);
+      o1.connect(flt); o2.connect(flt);
+      flt.frequency.setValueAtTime(Math.min(2800, freq * 5), now);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 1.4), now + 0.2);
+      env.gain.linearRampToValueAtTime(peak * 0.9, now + 0.008);
+      env.gain.exponentialRampToValueAtTime(peak * 0.35, now + 0.28);
+      oscs.push(o1, o2);
+    } else {
+      // bell
+      const o1 = ctx.createOscillator(); o1.type = "sine"; o1.frequency.setValueAtTime(freq, now);
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 3, now);
+      const g2 = ctx.createGain(); g2.gain.value = 0.22;
+      o1.connect(flt); o2.connect(g2); g2.connect(flt);
+      flt.frequency.setValueAtTime(10000, now);
+      env.gain.linearRampToValueAtTime(peak * 0.85, now + 0.006);
+      env.gain.exponentialRampToValueAtTime(peak * 0.08, now + 1.1);
+      oscs.push(o1, o2);
+    }
+
+    flt.connect(env);
+    env.connect(bus);
+    for (const o of oscs) o.start(now);
+
+    const rel = this.voiceId === "pad" ? 0.55 : this.voiceId === "bell" ? 0.8 : 0.22;
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      const t = ctx.currentTime;
+      env.gain.cancelScheduledValues(t);
+      env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + rel);
+      setTimeout(() => {
+        for (const o of oscs) { try { o.stop(); o.disconnect(); } catch { /* ignore */ } }
+        try { flt.disconnect(); env.disconnect(); } catch { /* ignore */ }
+      }, Math.ceil((rel + 0.08) * 1000));
+    };
+    this.voices.set(midi, { stop });
+    if (autoReleaseSec) {
+      setTimeout(() => this.noteOff(midi), Math.round(autoReleaseSec * 1000));
+    }
+  }
+
+  noteOff(midi: number): void {
+    if (this.sustain) { this.sustained.add(midi); return; }
+    const v = this.voices.get(midi);
+    if (v) { v.stop(); this.voices.delete(midi); }
+  }
+
+  playChord(midis: number[], durSec = 0.85): void {
+    for (const m of midis) this.noteOn(m, 0.7, durSec);
+  }
+
+  stopAll(): void {
+    for (const v of this.voices.values()) v.stop();
+    this.voices.clear();
+    this.sustained.clear();
+  }
+}
+
+export const creativeSynth = new CreativeSynthEngine();
+
+/* ---------------- Metronom ---------------- */
+
+class MetronomeEngine {
+  private handle: number | null = null;
+  private bpm = 100;
+  private beat = 0;
+  private running = false;
+  private lastBeatTimeMs = 0;
+  private onBeat: ((beatInBar: number) => void) | null = null;
+
+  setBpm(b: number): void {
+    this.bpm = Math.min(200, Math.max(40, b));
+    if (this.running) {
+      this.stop();
+      this.start(this.onBeat ?? undefined);
+    }
+  }
+  getBpm(): number { return this.bpm; }
+  isRunning(): boolean { return this.running; }
+  getLastBeatMs(): number { return this.lastBeatTimeMs; }
+
+  private click(accent: boolean): void {
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+    const bus = masterBus.ensure(ctx);
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(accent ? 1320 : 880, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(accent ? 0.24 : 0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    osc.connect(g); g.connect(bus);
+    osc.start(now); osc.stop(now + 0.055);
+  }
+
+  start(cb?: (beatInBar: number) => void): void {
+    if (cb) this.onBeat = cb;
+    if (this.running) return;
+    this.running = true;
+    this.beat = 0;
+    const fire = () => {
+      this.lastBeatTimeMs = performance.now();
+      const b = this.beat % 4;
+      this.click(b === 0);
+      this.onBeat?.(b);
+      this.beat++;
+    };
+    fire();
+    this.handle = window.setInterval(fire, (60 / this.bpm) * 1000);
+  }
+
+  stop(): void {
+    this.running = false;
+    if (this.handle !== null) {
+      window.clearInterval(this.handle);
+      this.handle = null;
+    }
+  }
+
+  /** Gibt den Abstand (in ms) eines Taps zum nächstgelegenen Beat zurück. */
+  measureTapOffsetMs(): number {
+    if (!this.running || this.lastBeatTimeMs === 0) return 0;
+    const periodMs = (60 / this.bpm) * 1000;
+    const elapsed = (performance.now() - this.lastBeatTimeMs) % periodMs;
+    return elapsed > periodMs / 2 ? elapsed - periodMs : elapsed;
+  }
+}
+
+export const metronome = new MetronomeEngine();
+
+/* ---------------- 4-Slot Live Loop Station ---------------- */
+
+export type LoopSourceKind = "master" | "mic";
+
+export interface LoopSlotSnapshot {
+  id: number;
+  label: string;
+  hasAudio: boolean;
+  canUndo: boolean;
+  recording: boolean;
+  playing: boolean;
+  muted: boolean;
+  volume: number;
+  bars: number;
+  bpm: number;
+  durationSec: number;
+  sampleRate: number;
+}
+
+interface InternalLoopSlot extends LoopSlotSnapshot {
+  channels: [Float32Array, Float32Array] | null;
+  prevChannels: [Float32Array, Float32Array] | null;
+  src: AudioBufferSourceNode | null;
+  gainNode: GainNode | null;
+}
+
+class LoopStationEngine {
+  private slots: InternalLoopSlot[] = [0, 1, 2, 3].map((i) => ({
+    id: i, label: `Loop ${i + 1}`, hasAudio: false, canUndo: false,
+    recording: false, playing: false, muted: false, volume: 0.85,
+    bars: 2, bpm: 100, durationSec: 0, sampleRate: 44100,
+    channels: null, prevChannels: null, src: null, gainNode: null,
+  }));
+  private recCleanup: (() => void) | null = null;
+  private onChange: (() => void) | null = null;
+
+  setOnChange(cb: () => void): void { this.onChange = cb; }
+
+  getSnapshots(): LoopSlotSnapshot[] {
+    return this.slots.map(({ channels: _c, prevChannels: _p, src: _s, gainNode: _g, ...rest }) => ({ ...rest }));
+  }
+
+  getSlotAudio(id: number): { channels: [Float32Array, Float32Array]; sampleRate: number; label: string } | null {
+    const s = this.slots[id];
+    if (!s?.channels) return null;
+    return { channels: [new Float32Array(s.channels[0]), new Float32Array(s.channels[1])], sampleRate: s.sampleRate, label: s.label };
+  }
+
+  async startRecord(id: number, source: LoopSourceKind, bars: number, bpm: number, overdub = false): Promise<void> {
+    this.stopRecord();
+    const s = this.slots[id];
+    if (!s) return;
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+    const targetSamples = Math.max(4096, Math.round(((60 / Math.max(40, bpm)) * 4 * bars) * ctx.sampleRate));
+
+    let micStream: MediaStream | null = null;
+    let tapSource: AudioNode;
+    if (source === "mic") {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Mikrofon-API vom Browser nicht unterstützt.");
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      tapSource = ctx.createMediaStreamSource(micStream);
+    } else {
+      tapSource = masterBus.getOutputTap(ctx);
+    }
+
+    const bufL = new Float32Array(targetSamples);
+    const bufR = new Float32Array(targetSamples);
+    let written = 0;
+
+    let tap: RecorderTap | null = null;
+
+    const finish = () => {
+      try { tap?.disconnect(); } catch { /* ignore */ }
+      tap = null;
+      micStream?.getTracks().forEach((t) => t.stop());
+      this.recCleanup = null;
+      s.recording = false;
+
+      if (written > 1024) {
+        const len = overdub && s.channels ? s.channels[0].length : Math.min(written, targetSamples);
+        const outL = new Float32Array(len);
+        const outR = new Float32Array(len);
+        if (overdub && s.channels) {
+          for (let i = 0; i < len; i++) {
+            outL[i] = Math.max(-0.98, Math.min(0.98, s.channels[0][i] + bufL[i % bufL.length]));
+            outR[i] = Math.max(-0.98, Math.min(0.98, s.channels[1][i] + bufR[i % bufR.length]));
+          }
+        } else {
+          outL.set(bufL.subarray(0, len));
+          outR.set(bufR.subarray(0, len));
+        }
+        // Kurzer Anti-Klick-Crossfade am Loop-Rand (10 ms)
+        const fade = Math.min(Math.round(ctx.sampleRate * 0.01), len >> 3);
+        for (let i = 0; i < fade; i++) {
+          const w = i / fade;
+          outL[i] *= w; outR[i] *= w;
+          outL[len - 1 - i] *= w; outR[len - 1 - i] *= w;
+        }
+        s.prevChannels = s.channels;
+        s.channels = [outL, outR];
+        s.hasAudio = true;
+        s.canUndo = true;
+        s.bars = bars;
+        s.bpm = bpm;
+        s.sampleRate = ctx.sampleRate;
+        s.durationSec = len / ctx.sampleRate;
+        this.playSlot(id);
+      } else {
+        this.onChange?.();
+      }
+    };
+
+    s.recording = true;
+    this.recCleanup = finish;
+    this.onChange?.();
+    void createRecorderTap(ctx, tapSource, ({ L: inL, R: inR }) => {
+      if (!s.recording) return;
+      const take = Math.min(inL.length, targetSamples - written);
+      for (let i = 0; i < take; i++) {
+        bufL[written + i] = inL[i];
+        bufR[written + i] = inR[i];
+      }
+      written += take;
+      if (written >= targetSamples) finish();
+    }).then((t) => {
+      if (!s.recording) { t.disconnect(); return; }
+      tap = t;
+    }).catch(() => finish());
+  }
+
+  stopRecord(): void {
+    if (this.recCleanup) this.recCleanup();
+  }
+
+  playSlot(id: number): void {
+    const s = this.slots[id];
+    if (!s?.channels) return;
+    this.stopSlot(id);
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+    const bus = masterBus.ensure(ctx);
+    const buf = ctx.createBuffer(2, s.channels[0].length, s.sampleRate);
+    buf.copyToChannel(s.channels[0] as Float32Array<ArrayBuffer>, 0);
+    buf.copyToChannel(s.channels[1] as Float32Array<ArrayBuffer>, 1);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = ctx.createGain();
+    g.gain.value = s.muted ? 0 : s.volume;
+    src.connect(g); g.connect(bus);
+    src.start(0);
+    s.src = src; s.gainNode = g; s.playing = true;
+    this.onChange?.();
+  }
+
+  stopSlot(id: number): void {
+    const s = this.slots[id];
+    if (!s) return;
+    if (s.src) { try { s.src.stop(); s.src.disconnect(); } catch { /* ignore */ } s.src = null; }
+    if (s.gainNode) { try { s.gainNode.disconnect(); } catch { /* ignore */ } s.gainNode = null; }
+    s.playing = false;
+    this.onChange?.();
+  }
+
+  togglePlay(id: number): void {
+    const s = this.slots[id];
+    if (!s) return;
+    if (s.playing) this.stopSlot(id); else this.playSlot(id);
+  }
+
+  toggleMute(id: number): void {
+    const s = this.slots[id];
+    if (!s) return;
+    s.muted = !s.muted;
+    if (s.gainNode) s.gainNode.gain.value = s.muted ? 0 : s.volume;
+    this.onChange?.();
+  }
+
+  setVolume(id: number, v: number): void {
+    const s = this.slots[id];
+    if (!s) return;
+    s.volume = Math.min(1, Math.max(0, v));
+    if (s.gainNode && !s.muted) s.gainNode.gain.value = s.volume;
+    this.onChange?.();
+  }
+
+  undoSlot(id: number): void {
+    const s = this.slots[id];
+    if (!s || !s.canUndo) return;
+    this.stopSlot(id);
+    s.channels = s.prevChannels;
+    s.prevChannels = null;
+    s.hasAudio = !!s.channels;
+    s.durationSec = s.channels ? s.channels[0].length / s.sampleRate : 0;
+    s.canUndo = false;
+    this.onChange?.();
+  }
+
+  clearSlot(id: number): void {
+    const s = this.slots[id];
+    if (!s) return;
+    this.stopSlot(id);
+    if (s.channels) { s.prevChannels = s.channels; s.canUndo = true; }
+    s.channels = null; s.hasAudio = false; s.durationSec = 0;
+    this.onChange?.();
+  }
+
+  stopAll(): void {
+    this.stopRecord();
+    for (const s of this.slots) this.stopSlot(s.id);
+  }
+}
+
+export const loopStation = new LoopStationEngine();
