@@ -4,3 +4,5 @@ dist
 *.local
 .vite
 .cache
+# Drive-Original-Artefakt (Quelle liegt im Google Drive, nicht im Repo)
+google_drive/*.zip

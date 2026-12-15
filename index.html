@@ -12,6 +12,42 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Diagnose-Overlay: zeigt echte Fehler statt weißer Seite.
+      window.__frequnzyBooted = false;
+      window.addEventListener('error', function (e) {
+        try {
+          if (window.__frequnzyBooted) return;
+          var msg = (e && e.message) || (e && e.error && e.error.message) || 'Unbekannter Fehler';
+          var src = (e && e.filename) ? ('\n(' + e.filename + ':' + e.lineno + ')') : '';
+          var el = document.getElementById('root');
+          if (el) el.innerHTML =
+            '<pre style="color:#e07a5f;padding:24px;white-space:pre-wrap;font-family:monospace">' +
+            'FREQUNZY konnte nicht starten:\n' + String(msg) + src + '</pre>';
+        } catch (_) {}
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        try {
+          if (window.__frequnzyBooted) return;
+          var r = e && e.reason;
+          var msg = (r && (r.message || r)) || 'Unhandled rejection';
+          var el = document.getElementById('root');
+          if (el) el.innerHTML =
+            '<pre style="color:#e07a5f;padding:24px;white-space:pre-wrap;font-family:monospace">' +
+            'FREQUNZY Promise-Fehler:\n' + String(msg) + '</pre>';
+        } catch (_) {}
+      });
+      setTimeout(function () {
+        try {
+          var el = document.getElementById('root');
+          if (el && !window.__frequnzyBooted && !el.children.length) {
+            el.innerHTML =
+              '<pre style="color:#9a9286;padding:24px;font-family:monospace">' +
+              'App startet nicht (kein React-Render in 5s).\nMögliche Ursache: Skripte im Preview-Iframe blockiert (Sandbox/CSP) oder Modul nicht geladen.\nBrowser-Konsole öffnen (F12 → Console).</pre>';
+          }
+        } catch (_) {}
+      }, 5000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

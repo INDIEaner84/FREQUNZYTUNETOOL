@@ -49,3 +49,6 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>,
 )
+
+// Signal the diagnostic overlay that React mounted successfully.
+;(window as unknown as { __frequnzyBooted?: boolean }).__frequnzyBooted = true

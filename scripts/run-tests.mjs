@@ -30,6 +30,7 @@ execFileSync(
     `--outdir=${outDir}`,
     '--out-extension:.js=.mjs',
     '--external:node:*',
+    '--external:jsdom',
   ],
   { stdio: 'inherit', cwd: root },
 )
