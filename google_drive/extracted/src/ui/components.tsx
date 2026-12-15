@@ -1,6 +1,7 @@
 /** Gemeinsam genutzte UI-Bausteine – Studio Generation 3. */
 import { useState, type ReactNode } from "react";
 import type { GlossaryId } from "@/lib/glossary";
+import { PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
 import { useApp, type Toast } from "@/lib/store";
 import type { QaStatus } from "@/lib/audio/rules";
 import { Term } from "./tooltip";
@@ -291,6 +292,33 @@ export function Hint({ children }: { children: ReactNode }) {
     <div className="flex items-start gap-2 text-[11.5px] text-mut bg-panel2/65 border border-line rounded-md px-3 py-2">
       <Icon name="info" size={13} className="mt-0.5 shrink-0 text-blu" />
       <div className="leading-relaxed">{children}</div>
+    </div>
+  );
+}
+
+/* ---------------- Pro-Gate (Lizenz-Verkauf, offline verifiziert) ---------------- */
+
+export function ProGate({ feature, hint }: { feature: string; hint?: string }) {
+  return (
+    <div className="p-3.5 grid gap-2.5 text-[11.5px]">
+      <div className="flex items-center gap-2">
+        <span className="font-display font-bold text-[10px] tracking-[0.14em] uppercase text-amber px-1.5 py-0.5 border border-amber/50 rounded bg-amber/12">Pro</span>
+        <span className="text-ink font-semibold">{feature}</span>
+      </div>
+      <div className="text-mut leading-relaxed">
+        {hint ?? "Pro-Feature. Free nutzt alle lokalen Kernfunktionen: Jams, Mikrofon-Pitch, Step-Composer, Loop-Station, JSON-Export."}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {STRIPE_PAYMENT_LINK ? (
+          <a href={STRIPE_PAYMENT_LINK} target="_blank" rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-amber bg-amber/16 text-amber text-[12.5px] font-semibold hover:bg-amber/26 transition active:scale-[0.98]">
+            <Icon name="zap" size={13} /> Pro kaufen · {PRO_PRICE_HINT}
+          </a>
+        ) : (
+          <span className="text-[10.5px] text-dim">Verkauf vorbereitet – Stripe-Link in <code className="num">src/lib/licensing.ts</code> eintragen.</span>
+        )}
+        <span className="text-[10.5px] text-dim">oder Lizenzcode in den Einstellungen aktivieren</span>
+      </div>
     </div>
   );
 }

@@ -19,7 +19,9 @@ import {
   connect as driveConnect, deleteRemote, downloadJam, exportJamJson, getClientId, isConfigured as driveIsConfigured,
   listRemote, parseJamJson, setClientId as driveSetClientId, uploadJam, type DriveRemoteJam,
 } from "@/lib/driveSync";
-import { Btn, Hint, Icon, Panel, Segmented } from "@/ui/components";
+import { PRO_MAX_FREE_PROJECTS } from "@/lib/licensing";
+import { useLicense } from "@/lib/useLicense";
+import { Btn, Hint, Icon, Panel, ProGate, Segmented } from "@/ui/components";
 
 /* ------------------------------------------------------------------ */
 /* Musiktheorie-Helfer                                                 */
@@ -171,6 +173,9 @@ export default function JamMachine() {
 
   /* Tabs: Hauptfunktion sofort sichtbar, Rest je Tab – kein Seiten-Scrollen */
   const [jamTab, setJamTab] = useState<"jam" | "instrument" | "composer" | "dateien">("jam");
+
+  /* Pro-Lizenz (offline verifiziert) – Gates für Drive-Sync & Projekt-Limit */
+  const license = useLicense();
 
   /* ---- Drive / Cloud-Sync ---- */
   const [clientId, setClientIdState] = useState(getClientId());
@@ -331,6 +336,10 @@ export default function JamMachine() {
   const refreshJams = async () => { try { setSavedJams(await idb.listJams()); } catch { /* DB nicht verfügbar */ } };
   useEffect(() => { void refreshJams(); }, []);
   const saveJam = async () => {
+    if (license.verdict.status !== "valid" && savedJams.length >= PRO_MAX_FREE_PROJECTS) {
+      toast(`Free: max. ${PRO_MAX_FREE_PROJECTS} Projekte. Pro schaltet unbegrenzt frei (Einstellungen → Lizenz).`, "warn");
+      return;
+    }
     const j: StoredJam = {
       id: `jam-${Date.now()}`, name: jamName || "Jam", savedAt: Date.now(),
       rootPc, scale, bpm, octave, prog, activeChord, cells,
@@ -743,6 +752,12 @@ export default function JamMachine() {
               onChange={(e) => { void onImportFile(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
 
+          {/* Drive-Sync erst mit Pro-Lizenz – JSON bleibt Free */}
+          {license.verdict.status !== "valid" ? (
+            <ProGate feature="Cloud-Sync · Google Drive"
+              hint="Sichere Jams in deinen Google Drive (Drive REST v3, eigene Client-ID, kein fremder Server). Free nutzt weiterhin JSON-Export/Import." />
+          ) : (
+          <>
           <div className="rounded border border-line bg-bg p-2.5 grid gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <input value={clientId} onChange={(e) => setClientIdState(e.target.value)} placeholder="Google Client-ID (Web-Anwendung)"
@@ -784,6 +799,8 @@ export default function JamMachine() {
                 </div>
               ))}
             </div>
+          )}
+          </>
           )}
         </div>
       </Panel>

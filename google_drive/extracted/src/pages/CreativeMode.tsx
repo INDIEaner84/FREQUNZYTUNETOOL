@@ -10,6 +10,7 @@ import {
   type LoopSourceKind, type ScaleId, type SynthVoiceId,
 } from "@/lib/audio/creative";
 import { computePlaygroundFrequencies, type PlaygroundFilterType, type PlaygroundWave } from "@/lib/audio/playground";
+import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
   transferLoopToPlaylist, transferLoopToStudio, triggerPlaygroundSweep,
@@ -46,6 +47,8 @@ export default function CreativeMode() {
   const [loopSource, setLoopSource] = useState<LoopSourceKind>("master");
   /* Transfer-Feinarheit je Slot erst aufklappen */
   const [transferSlot, setTransferSlot] = useState<number | null>(null);
+  /* Pro-Lizenz (offline verifiziert) – Gate für WAV-Export */
+  const license = useLicense();
 
   /* --- Metronom & Rhythmustrainer --- */
   const [metroOn, setMetroOn] = useState(false);
@@ -329,7 +332,14 @@ export default function CreativeMode() {
                         className="px-1.5 py-0.5 rounded border border-line bg-bg text-amber hover:border-amber transition">+ DJ-Set</button>
                       <button type="button" onClick={() => { transferLoopToStudio(slot.id); setTransferSlot(null); }}
                         className="px-1.5 py-0.5 rounded border border-line bg-bg text-blu hover:border-blu transition">→ Mastern</button>
-                      <button type="button" onClick={() => { exportLoopSlotWav(slot.id); setTransferSlot(null); }}
+                      <button type="button" onClick={() => {
+                          if (license.verdict.status !== "valid") {
+                            toast("WAV-Export ist Pro – Details in den Einstellungen (Lizenz & Pro).", "warn");
+                            return;
+                          }
+                          void exportLoopSlotWav(slot.id);
+                          setTransferSlot(null);
+                        }}
                         className="px-1.5 py-0.5 rounded border border-line bg-bg text-teal hover:border-teal transition">WAV</button>
                     </>
                   )}

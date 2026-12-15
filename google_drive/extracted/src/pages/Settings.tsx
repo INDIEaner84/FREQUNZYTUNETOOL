@@ -4,7 +4,9 @@ import { creativeSynth } from "@/lib/audio/creative";
 import { masterBus } from "@/lib/audio/masterBus";
 import { getAudioContext } from "@/lib/audio/render";
 import { GLOSSARY_LIST, type GlossaryCategory } from "@/lib/glossary";
+import { PRO_MAX_FREE_PROJECTS, PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
 import { setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
+import { useLicense } from "@/lib/useLicense";
 import { Btn, Hint, Icon, Panel, Segmented, Toggle } from "@/ui/components";
 import { Term } from "@/ui/tooltip";
 import { THEMES, type HelpLevel, type MotionMode } from "@/ui/theme";
@@ -37,6 +39,8 @@ const SHORTCUTS: [string, string][] = [
 export default function Settings() {
   const app = useApp();
   const s = app.settings;
+  const license = useLicense();
+  const [licenseInput, setLicenseInput] = useState("");
   const [installEvt, setInstallEvt] = useState<Event | null>(null);
   const [swState, setSwState] = useState<string>("…");
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
@@ -76,6 +80,82 @@ export default function Settings() {
 
   return (
     <div className="grid gap-4 max-w-5xl">
+      <Panel title="Lizenz & Pro" icon="star" tone="text-amber">
+        <div className="p-3.5 grid gap-3 text-[11.5px]">
+          {/* Status */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {license.checking ? (
+              <span className="text-mut">Prüfe Lizenz …</span>
+            ) : license.verdict.status === "valid" ? (
+              <>
+                <span className="font-display font-bold text-[10px] tracking-[0.14em] uppercase text-teal px-1.5 py-0.5 border border-teal/50 rounded bg-teal/12">Pro aktiv</span>
+                <span className="num text-[10px] text-mut">
+                  {license.verdict.id}
+                  {license.verdict.exp > 0 ? ` · bis ${new Date(license.verdict.exp * 1000).toLocaleDateString("de-DE")}` : " · dauerhaft"}
+                </span>
+                <Btn kind="ghost" onClick={() => { license.clearKey(); setLicenseInput(""); toast("Lizenz entfernt – Free-Modus."); }}>
+                  Entfernen
+                </Btn>
+              </>
+            ) : license.verdict.status === "expired" ? (
+              <span className="text-amber">Lizenz abgelaufen am {new Date(license.verdict.exp * 1000).toLocaleDateString("de-DE")}.</span>
+            ) : license.verdict.status === "invalid" ? (
+              <span className="text-rd">Lizenzcode ungültig – bitte prüfen.</span>
+            ) : (
+              <>
+                <span className="font-display font-bold text-[10px] tracking-[0.14em] uppercase text-mut px-1.5 py-0.5 border border-line rounded">Free</span>
+                <span className="text-mut">Alle lokalen Kernfunktionen aktiv.</span>
+              </>
+            )}
+          </div>
+
+          {/* Vergleich */}
+          <div className="grid sm:grid-cols-2 gap-2">
+            <div className="rounded border border-line bg-bg p-2.5 grid gap-1">
+              <div className="text-[10px] uppercase tracking-wider text-dim font-semibold">Free</div>
+              <div className="text-mut leading-relaxed">
+                Jams (max. {PRO_MAX_FREE_PROJECTS}), Mikrofon-Pitch, Step-Composer, Loop-Station, JSON-Export/Import
+              </div>
+            </div>
+            <div className="rounded border border-amber/40 bg-amber/6 p-2.5 grid gap-1">
+              <div className="text-[10px] uppercase tracking-wider text-amber font-semibold">Pro</div>
+              <div className="text-mut leading-relaxed">Unbegrenzte Projekte · WAV-Export · Google-Drive-Sync</div>
+            </div>
+          </div>
+
+          {/* Code aktivieren */}
+          {license.verdict.status !== "valid" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={licenseInput} onChange={(e) => setLicenseInput(e.target.value)} placeholder="Lizenzcode (FQZY1.…)"
+                className="bg-bg border border-line2 rounded px-2 h-7 text-[11.5px] flex-1 min-w-[240px] num" />
+              <Btn kind="primary" onClick={() => {
+                void (async () => {
+                  const v = await license.applyKey(licenseInput);
+                  if (v.status === "valid") toast("Pro aktiv – danke für deine Unterstützung!");
+                  else if (v.status === "expired") toast("Lizenz ist abgelaufen.", "warn");
+                  else toast("Ungültiger Lizenzcode.", "err");
+                })();
+              }}>
+                Aktivieren
+              </Btn>
+            </div>
+          )}
+
+          {/* Kaufen */}
+          {STRIPE_PAYMENT_LINK ? (
+            <a href={STRIPE_PAYMENT_LINK} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 h-8 px-3 w-fit rounded-md border border-amber bg-amber/16 text-amber text-[12.5px] font-semibold hover:bg-amber/26 transition active:scale-[0.98]">
+              <Icon name="zap" size={13} /> Pro kaufen · {PRO_PRICE_HINT}
+            </a>
+          ) : (
+            <div className="text-[10.5px] text-dim leading-relaxed">
+              Verkauf vorbereitet: Stripe Payment Link im Dashboard anlegen und als <code className="num">STRIPE_PAYMENT_LINK</code> in{" "}
+              <code className="num">src/lib/licensing.ts</code> eintragen – dann erscheint hier der Kauf-Button.
+            </div>
+          )}
+        </div>
+      </Panel>
+
       <Panel title="Design & Theme" icon="gear" tone="text-amber">
         <div className="p-3.5 grid sm:grid-cols-3 gap-2.5">
           {THEMES.map((t) => {

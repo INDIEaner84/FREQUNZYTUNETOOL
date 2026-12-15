@@ -6,3 +6,5 @@ dist
 .cache
 # Drive-Original-Artefakt (Quelle liegt im Google Drive, nicht im Repo)
 google_drive/*.zip
+# Lizenz-Private-Key (Niemals committen!)
+google_drive/extracted/.secrets/
