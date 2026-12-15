@@ -19,7 +19,7 @@ import {
   connect as driveConnect, deleteRemote, downloadJam, exportJamJson, getClientId, isConfigured as driveIsConfigured,
   listRemote, parseJamJson, setClientId as driveSetClientId, uploadJam, type DriveRemoteJam,
 } from "@/lib/driveSync";
-import { Btn, Hint, Icon, Panel } from "@/ui/components";
+import { Btn, Hint, Icon, Panel, Segmented } from "@/ui/components";
 
 /* ------------------------------------------------------------------ */
 /* Musiktheorie-Helfer                                                 */
@@ -168,6 +168,9 @@ export default function JamMachine() {
   /* Projekte */
   const [jamName, setJamName] = useState("Mein Jam");
   const [savedJams, setSavedJams] = useState<StoredJam[]>([]);
+
+  /* Tabs: Hauptfunktion sofort sichtbar, Rest je Tab – kein Seiten-Scrollen */
+  const [jamTab, setJamTab] = useState<"jam" | "instrument" | "composer" | "dateien">("jam");
 
   /* ---- Drive / Cloud-Sync ---- */
   const [clientId, setClientIdState] = useState(getClientId());
@@ -431,11 +434,26 @@ export default function JamMachine() {
   );
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
+      {/* Tabs: eine Sicht pro Fokus – Hauptfunktion (JAM) zuerst, kein Seiten-Scrollen */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented small value={jamTab} onChange={setJamTab} options={[
+          { id: "jam", label: "JAM" },
+          { id: "instrument", label: "Instrument" },
+          { id: "composer", label: "Composer" },
+          { id: "dateien", label: "Dateien" },
+        ]} />
+        <span className="num text-[10px] text-mut">
+          {NOTE_LABELS[rootPc]} {SCALE_DEFS[scale].label} · {bpm} BPM{micOn ? " · Mikro AN" : ""}
+        </span>
+      </div>
+
+      {jamTab === "jam" && (
+      <>
       {/* ============================================================ */}
       {/* A. AKKORD-ENGINE + "WELCHE AKKORDE PASSEN?"                  */}
       {/* ============================================================ */}
-      <Panel title={`Akkord-Engine – diatonisch in ${NOTE_LABELS[rootPc]} ${SCALE_DEFS[scale].label} (A4 = ${activeA4.toFixed(1)} Hz)`}
+      <Panel title={`Akkord-Engine · ${NOTE_LABELS[rootPc]} ${SCALE_DEFS[scale].label} · A4 ${activeA4.toFixed(1)} Hz`}
         icon="note" tone="text-amber">
         <div className="p-3.5 grid gap-3">
           {keyControls}
@@ -489,7 +507,7 @@ export default function JamMachine() {
       {/* ============================================================ */}
       {/* B. PROGRESSION (Takt-für-Takt) + JAM-LOOP                    */}
       {/* ============================================================ */}
-      <Panel title="Progression & Jam-Loop (1 Akkord / Takt)" icon="disc" tone="text-teal"
+      <Panel title="Progression & Jam-Loop" icon="disc" tone="text-teal"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => { setMetroOn((m) => { const nm = !m; if (nm) { metronome.setBpm(bpm); metronome.start(); } else metronome.stop(); return nm; })}}
@@ -524,11 +542,14 @@ export default function JamMachine() {
         </div>
       </Panel>
 
-      {/* ============================================================ */}
-      {/* C. GRIFFBRETT (Gitarre) + KLAVIATUR (Piano)                  */}
-      {/* ============================================================ */}
+      </>
+      )}
+
+      {jamTab === "instrument" && (
+      <>
+      {/* C. GRIFFBRETT (Gitarre) + KLAVIATUR (Piano) */}
       <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Griffbrett (Gitarre, Standardstimmung EADGBe)" icon="note" tone="text-blu">
+        <Panel title="Griffbrett · EADGBe" icon="note" tone="text-blu">
           <div className="p-3.5 grid gap-2">
             <div className="flex pl-6">
               {Array.from({ length: FRETS + 1 }, (_, f) => (
@@ -569,7 +590,7 @@ export default function JamMachine() {
           </div>
         </Panel>
 
-        <Panel title="Klaviatur (Piano, 2 Oktaven)" icon="note" tone="text-teal">
+        <Panel title="Klaviatur · 2 Oktaven" icon="note" tone="text-teal">
           <div className="p-3.5 grid gap-3">
             <div className="relative flex w-full h-32 select-none touch-none overflow-hidden rounded-lg border border-line2 bg-bg">
               {whiteNotes.map((midi) => {
@@ -625,10 +646,13 @@ export default function JamMachine() {
         </Panel>
       </div>
 
-      {/* ============================================================ */}
-      {/* D. STEP-COMPOSER (Takt-für-Takt, scale-locked)               */}
-      {/* ============================================================ */}
-      <Panel title="Step-Composer – Takt-für-Takt komponieren (scale-locked)" icon="star" tone="text-amber"
+      </>
+      )}
+
+      {jamTab === "composer" && (
+      <>
+      {/* D. STEP-COMPOSER (Takt-für-Takt, scale-locked) */}
+      <Panel title="Step-Composer · scale-locked" icon="star" tone="text-amber"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Btn kind={seqStep >= 0 ? "danger" : "primary"} onClick={() => (seqStep >= 0 ? stopSeq() : startSeq())}>
@@ -675,10 +699,13 @@ export default function JamMachine() {
         </div>
       </Panel>
 
-      {/* ============================================================ */}
-      {/* E. PROJEKTE (lokal, IndexedDB)                               */}
-      {/* ============================================================ */}
-      <Panel title="Jam-Projekte (lokal gespeichert, keine Cloud)" icon="folder" tone="text-teal">
+      </>
+      )}
+
+      {jamTab === "dateien" && (
+      <>
+      {/* E. PROJEKTE (lokal, IndexedDB) */}
+      <Panel title="Jam-Projekte · lokal" icon="folder" tone="text-teal">
         <div className="p-3.5 grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <input value={jamName} onChange={(e) => setJamName(e.target.value)} placeholder="Name"
@@ -707,7 +734,7 @@ export default function JamMachine() {
       {/* ============================================================ */}
       {/* F. CLOUD-SYNC (Google Drive, KI-frei) + lokaler JSON-Export  */}
       {/* ============================================================ */}
-      <Panel title="Cloud-Sync · Google Drive (KI-frei)" icon="layers" tone="text-blu">
+      <Panel title="Cloud-Sync · Drive" icon="layers" tone="text-blu">
         <div className="p-3.5 grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Btn kind="ghost" onClick={() => exportJamJson(buildJam())}><Icon name="download" size={12} /> JSON exportieren</Btn>
@@ -761,10 +788,15 @@ export default function JamMachine() {
         </div>
       </Panel>
 
+      </>
+      )}
+
+      {jamTab === "jam" && (
       <Hint>
         <strong className="text-amber">So jammst du:</strong> Tonart + Skala wählen → Akkord-Pads anklicken → Stufen zur Progression tippen → <strong className="text-teal">Jammen</strong>.
         Für Gitarre <strong className="text-teal">„Gitarre (Mikro)"</strong> aktivieren: die erkannte Note leuchtet auf Griffbrett & Klaviatur. Patterns baust du Takt-für-Takt im <strong className="text-amber">Step-Composer</strong> und speicherst sie als lokales Projekt. 100 % lokal, regelbasiert, keine KI.
       </Hint>
+      )}
     </div>
   );
 }

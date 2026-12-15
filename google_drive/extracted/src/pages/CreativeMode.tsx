@@ -44,6 +44,8 @@ export default function CreativeMode() {
   const [loopBpm, setLoopBpm] = useState(100);
   const [loopBars, setLoopBars] = useState<1 | 2 | 4>(2);
   const [loopSource, setLoopSource] = useState<LoopSourceKind>("master");
+  /* Transfer-Feinarheit je Slot erst aufklappen */
+  const [transferSlot, setTransferSlot] = useState<number | null>(null);
 
   /* --- Metronom & Rhythmustrainer --- */
   const [metroOn, setMetroOn] = useState(false);
@@ -244,7 +246,7 @@ export default function CreativeMode() {
       {/* ============================================================ */}
       {/* 1. 4-SLOT LIVE LOOP STATION                                  */}
       {/* ============================================================ */}
-      <Panel title="Live Loop Station (4 Slots · taktquantisiert · Master oder Mikrofon)" icon="disc" tone="text-teal" term="loop_station"
+      <Panel title="Live Loop Station · 4 Slots" icon="disc" tone="text-teal" term="loop_station"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Segmented small value={loopSource} onChange={(v) => setLoopSource(v as LoopSourceKind)} options={[
@@ -313,13 +315,24 @@ export default function CreativeMode() {
               </div>
 
               {slot.hasAudio && (
-                <div className="flex gap-1 text-[9.5px]">
-                  <button type="button" onClick={() => transferLoopToPlaylist(slot.id)}
-                    className="px-1.5 py-0.5 rounded border border-line bg-bg text-amber hover:border-amber transition">+ DJ-Set</button>
-                  <button type="button" onClick={() => transferLoopToStudio(slot.id)}
-                    className="px-1.5 py-0.5 rounded border border-line bg-bg text-blu hover:border-blu transition">→ Mastern</button>
-                  <button type="button" onClick={() => exportLoopSlotWav(slot.id)}
-                    className="px-1.5 py-0.5 rounded border border-line bg-bg text-teal hover:border-teal transition ml-auto">WAV</button>
+                <div className="flex flex-wrap gap-1 text-[9.5px] items-center">
+                  <button type="button" onClick={() => setTransferSlot(transferSlot === slot.id ? null : slot.id)}
+                    aria-expanded={transferSlot === slot.id}
+                    className={`px-1.5 py-0.5 rounded border transition ${
+                      transferSlot === slot.id ? "border-amber text-amber bg-[#2e2512]" : "border-line bg-bg text-mut hover:text-ink"
+                    }`}>
+                    ⋯ Übertragen
+                  </button>
+                  {transferSlot === slot.id && (
+                    <>
+                      <button type="button" onClick={() => { transferLoopToPlaylist(slot.id); setTransferSlot(null); }}
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-amber hover:border-amber transition">+ DJ-Set</button>
+                      <button type="button" onClick={() => { transferLoopToStudio(slot.id); setTransferSlot(null); }}
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-blu hover:border-blu transition">→ Mastern</button>
+                      <button type="button" onClick={() => { exportLoopSlotWav(slot.id); setTransferSlot(null); }}
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-teal hover:border-teal transition">WAV</button>
+                    </>
+                  )}
                 </div>
               )}
             </div>

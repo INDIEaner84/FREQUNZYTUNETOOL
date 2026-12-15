@@ -7,7 +7,7 @@
  *  - Globale 3-Ebenen-Hilfe (Beginner · Advanced · Engineering), Help Center & interaktiver Lernmodus
  *  - Volle Unterstützung für prefers-reduced-motion & konfliktfreie Creative-Tastatursteuerung
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { HELP_LEVEL_LABELS } from "./lib/helpRegistry";
 import { qaOverall } from "./lib/audio/rules";
 import type { GlossaryId } from "./lib/glossary";
@@ -115,6 +115,9 @@ export default function App() {
   const app = useApp();
   const mode = app.experienceMode;
   const isPro = mode === "pro";
+  /* Ausklapp-Menüs statt Scrollen: Header-Mehr-Menü (< xl) und Mobile-Pro-Nav (< md) */
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const themeId = app.settings.theme ?? "noir";
   const motionMode = app.settings.motionMode ?? "auto";
   const helpLevel: HelpLevel = app.settings.helpLevel ?? "beginner";
@@ -228,7 +231,7 @@ export default function App() {
       <AmbientBackdrop />
 
       {/* Kopfzeile */}
-      <header className="relative z-20 flex items-center gap-2 sm:gap-3 h-13 px-3 sm:px-4 border-b border-line bg-panel/88 backdrop-blur-md shrink-0 overflow-x-auto">
+      <header className="relative z-20 flex items-center gap-2 sm:gap-3 h-13 px-3 sm:px-4 border-b border-line bg-panel/88 backdrop-blur-md shrink-0 overflow-visible">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber via-amber2 to-teal text-[#12161d] flex items-center justify-center shadow-[0_0_18px_-3px_var(--color-amber)]">
             <Icon name="wave" size={17} />
@@ -250,13 +253,15 @@ export default function App() {
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-label={ws.label}
+                  title={ws.label}
                   onClick={() => setExperienceMode(ws.id)}
-                  className={`flex items-center gap-1.5 px-2.5 h-8 rounded-md border transition-all duration-150 active:scale-[0.97] ${
+                  className={`flex items-center gap-1.5 px-2 sm:px-2.5 h-8 rounded-md border transition-all duration-150 active:scale-[0.97] ${
                     active ? `${ws.activeCls} text-ink` : "border-transparent text-mut hover:text-ink hover:bg-panel2/70"
                   }`}
                 >
                   <Icon name={ws.icon} size={13} className={active ? ws.textCls : ""} />
-                  <span className="text-left leading-none">
+                  <span className="text-left leading-none hidden sm:block">
                     <span className={`block font-display text-[10.5px] font-bold tracking-[0.09em] uppercase ${active ? ws.textCls : ""}`}>
                       {ws.label}
                     </span>
@@ -298,13 +303,13 @@ export default function App() {
           )}
         </div>
 
-        {/* Rechte Werkzeugleiste: Hilfe-Tiefe, Help Center, Theme-Cycler, Engine-Status */}
+        {/* Rechte Werkzeugleiste: Help Center, Theme-Cycler, Engine-Status, Mehr-Ausklappen */}
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <Term id="help_level" underline={false}>
             <button
               type="button"
               onClick={cycleHelpLevel}
-              className="hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber text-[10px] num text-mut hover:text-ink transition"
+              className="hidden xl:inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber text-[10px] num text-mut hover:text-ink transition"
             >
               <span className="text-amber font-semibold">Hilfe:</span>
               <span>{HELP_LEVEL_LABELS[helpLevel].short}</span>
@@ -340,6 +345,52 @@ export default function App() {
             <Led on={!!app.master || somethingPlaying} />
             <span className={`led ${qa === "PASS" ? "on" : qa === "WARNUNG" ? "on amber" : qa === "FAIL" ? "on red" : ""}`} />
           </div>
+
+          {/* Mehr (⋯): Assistent/Lernmodus/Demo/Hilfe-Level erst hier ausgeklappt – statt Header zu überladen */}
+          <div className="relative xl:hidden">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((o) => !o)}
+              aria-expanded={moreOpen}
+              aria-label="Weitere Optionen ausklappen"
+              className={`w-7 h-7 rounded-md border flex items-center justify-center transition ${
+                moreOpen ? "border-amber bg-amber/16 text-amber" : "border-line bg-panel2 text-mut hover:text-ink"
+              }`}
+            >
+              <Icon name="list" size={14} />
+            </button>
+            {moreOpen && (
+              <>
+                <div className="fixed inset-0 z-20" aria-hidden onClick={() => setMoreOpen(false)} />
+                <div className="absolute right-0 top-full mt-1 z-30 w-52 grid gap-1 p-1.5 rounded-lg border border-line2 bg-panel shadow-xl shadow-black/40 toast-in">
+                  <button type="button" onClick={() => { setShowWelcomeAssistant(true); setMoreOpen(false); }}
+                    className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-teal hover:bg-panel2 transition text-left">
+                    <Icon name="info" size={13} /> Assistent
+                  </button>
+                  <button type="button" onClick={() => {
+                      if (app.learningTourStep !== null) setLearningTourStep(null);
+                      else { setLearningTourStep(0); setExperienceMode("pro"); setPage("studio"); }
+                      setMoreOpen(false);
+                    }}
+                    className={`flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] transition text-left ${
+                      app.learningTourStep !== null ? "bg-amber/16 text-amber font-semibold" : "text-mut hover:text-ink hover:bg-panel2"
+                    }`}>
+                    <Icon name="compass" size={13} /> Lernmodus
+                  </button>
+                  {isPro && !app.track && (
+                    <button type="button" onClick={() => { loadDemoTrack(); setMoreOpen(false); }}
+                      className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left">
+                      <Icon name="zap" size={13} className="text-amber" /> Demo-Track
+                    </button>
+                  )}
+                  <button type="button" onClick={() => { cycleHelpLevel(); }}
+                    className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left num">
+                    <span className="text-amber font-semibold">Hilfe:</span> {HELP_LEVEL_LABELS[helpLevel].short}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -373,23 +424,46 @@ export default function App() {
         <main className="flex-1 min-w-0 overflow-y-auto">
           {/* Eigene Mobile-Navigation für Pro-Ansichten auf Smartphones (< md) */}
           {isPro && (
-            <div className="md:hidden sticky top-0 z-20 flex items-center gap-1 overflow-x-auto px-3 py-2 bg-panel/95 backdrop-blur-md border-b border-line" role="navigation" aria-label="Mobile Pro Navigation">
-              {ALL_PRO_NAV.map((n) => {
-                const active = app.page === n.id;
-                return (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => setPage(n.id)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 h-8 rounded-md border text-[11.5px] font-medium transition ${
-                      active ? "bg-panel3 border-amber text-ink font-semibold" : "bg-panel2/60 border-line text-mut"
-                    }`}
-                  >
-                    <Icon name={n.icon} size={13} className={active ? n.tone : ""} />
-                    <span>{n.label}</span>
-                  </button>
-                );
-              })}
+            <div className="md:hidden sticky top-0 z-20 px-3 py-2 bg-panel/95 backdrop-blur-md border-b border-line" role="navigation" aria-label="Mobile Pro Navigation">
+              {/* Aktuelle Seite sichtbar, Rest erst aufklappen – keine wandernde Leiste */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen((o) => !o)}
+                  aria-expanded={mobileNavOpen}
+                  className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-md border text-[11.5px] font-medium transition ${
+                    mobileNavOpen ? "bg-panel3 border-amber text-ink font-semibold" : "bg-panel2/60 border-line text-mut"
+                  }`}
+                >
+                  <Icon name={ALL_PRO_NAV.find((n) => n.id === app.page)?.icon ?? "list"} size={13}
+                    className={ALL_PRO_NAV.find((n) => n.id === app.page)?.tone ?? ""} />
+                  <span className="truncate max-w-[170px]">{ALL_PRO_NAV.find((n) => n.id === app.page)?.label ?? "Navigation"}</span>
+                  <Icon name="chevron" size={11} className={`transition-transform ${mobileNavOpen ? "-rotate-90" : "rotate-90"}`} />
+                </button>
+                {mobileNavOpen && (
+                  <>
+                    <div className="fixed inset-0 z-10" aria-hidden onClick={() => setMobileNavOpen(false)} />
+                    <div className="absolute left-0 top-full mt-1 z-20 w-[min(280px,calc(100vw-2rem))] grid gap-0.5 max-h-[65vh] overflow-y-auto rounded-md border border-line2 bg-panel p-1.5 shadow-xl shadow-black/40 toast-in">
+                      {ALL_PRO_NAV.map((n) => {
+                        const active = app.page === n.id;
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => { setPage(n.id); setMobileNavOpen(false); }}
+                            className={`inline-flex items-center gap-2 px-2.5 h-9 rounded-md border text-[11.5px] font-medium transition text-left ${
+                              active ? "bg-panel3 border-amber text-ink font-semibold" : "bg-panel2/60 border-line text-mut hover:text-ink"
+                            }`}
+                          >
+                            <Icon name={n.icon} size={14} className={active ? n.tone : ""} />
+                            <span>{n.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
 
