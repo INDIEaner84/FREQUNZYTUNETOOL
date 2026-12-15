@@ -1,0 +1,470 @@
+/**
+ * Hochpräzise Frequenz-/Grundton-Analyse (Kammerton A4) und mathematisch exaktes
+ * Umstimmen / Pitch-Shifting (z. B. 440 Hz → 432 Hz, frei einstellbar auf 0,01 Hz).
+ *
+ * Zwei echte, deterministische Verfahren (keine KI):
+ *  1. Vari-Speed via 64-Tap-Blackman-Harris-Windowed-Sinc-Resampling:
+ *     100 % phasenrein, keine Transienten-Verschmierung, mathematisch exaktes Verhältnis.
+ *  2. Tempo-Lock via WSOLA (Waveform Similarity Overlap-Add) + Windowed-Sinc:
+ *     erhält exakte BPM und Trackdauer, ändert ausschließlich die Tonhöhe.
+ */
+import { fft, hannWindow } from "./dsp";
+
+export interface PartialPeak {
+  hz: number;
+  note: string;
+  centsFrom440: number;
+  relDb: number;
+}
+
+export interface TuningAnalysis {
+  detectedA4Hz: number;
+  offsetFrom440Cents: number;
+  confidence: number;           // 0..1 Schärfe des Histogramm-Peaks
+  fundamentalHz: number;
+  fundamentalNote: string;
+  topPartials: PartialPeak[];
+  centHistogram: Float32Array;  // 200 Bins: [-50 .. +50) Cent (0,5-ct-Schritte)
+  peakCount: number;
+}
+
+export interface TuningPreset {
+  id: string;
+  label: string;
+  a4Hz: number;
+  note: string;
+}
+
+export const TUNING_PRESETS: TuningPreset[] = [
+  { id: "432", label: "432 Hz (Natur / Verdi)", a4Hz: 432.0, note: "−31,77 ct vs. 440 Hz" },
+  { id: "440", label: "440 Hz (ISO 16 Standard)", a4Hz: 440.0, note: "0,00 ct Referenz" },
+  { id: "528", label: "443,99 Hz (C5 = 528 Hz)", a4Hz: 443.994, note: "+15,65 ct (528-Hz-C)" },
+  { id: "442", label: "442 Hz (Orchester)", a4Hz: 442.0, note: "+7,85 ct" },
+  { id: "415", label: "415,30 Hz (Barock)", a4Hz: 415.305, note: "−100,00 ct (−1 Halbton)" },
+  { id: "429", label: "429,62 Hz (Schumann-Bezug)", a4Hz: 429.62, note: "−41,33 ct" },
+];
+
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+export function hzToMidi(hz: number, a4Hz = 440): number {
+  return 69 + 12 * Math.log2(Math.max(hz, 1e-6) / a4Hz);
+}
+
+export function midiToHz(midi: number, a4Hz = 440): number {
+  return a4Hz * Math.pow(2, (midi - 69) / 12);
+}
+
+export function hzToNoteName(hz: number, a4Hz = 440): { note: string; midi: number; cents: number } {
+  const exact = hzToMidi(hz, a4Hz);
+  const nearest = Math.round(exact);
+  const cents = (exact - nearest) * 100;
+  const pc = ((nearest % 12) + 12) % 12;
+  const oct = Math.floor(nearest / 12) - 1;
+  return { note: `${NOTE_NAMES[pc]}${oct}`, midi: nearest, cents };
+}
+
+export function centsFromRatio(ratio: number): number {
+  return 1200 * Math.log2(Math.max(ratio, 1e-6));
+}
+
+export function ratioFromCents(cents: number): number {
+  return Math.pow(2, cents / 1200);
+}
+
+/* ---------------- Hochpräzise Kammerton- & Grundton-Analyse ---------------- */
+
+export function analyzeTuning(channels: Float32Array[], sampleRate: number): TuningAnalysis {
+  const n = channels[0].length;
+  const chCount = channels.length;
+  // Große FFT für feine Frequenzauflösung (≤ 2,7 Hz/Bin @ 44,1 kHz, + parabol. Interp.)
+  const nfft = n >= 16384 ? 16384 : n >= 8192 ? 8192 : 4096;
+  const win = hannWindow(nfft);
+  const maxFrames = 48;
+  const step = Math.max(nfft >> 1, Math.floor((n - nfft) / maxFrames));
+  const re = new Float32Array(nfft);
+  const im = new Float32Array(nfft);
+  const avgMag = new Float64Array(nfft / 2 + 1);
+
+  const histBins = 200; // [-50 .. +50) Cent → 0,5 Cent je Bin
+  const hist = new Float64Array(histBins);
+  let frames = 0;
+  let peakCount = 0;
+
+  const minBin = Math.max(2, Math.floor((65 * nfft) / sampleRate));
+  const maxBin = Math.min(nfft / 2 - 2, Math.ceil((3600 * nfft) / sampleRate));
+
+  for (let off = 0; off + nfft <= n && frames < maxFrames; off += Math.max(1, step)) {
+    re.fill(0); im.fill(0);
+    for (let ch = 0; ch < chCount; ch++) {
+      const x = channels[ch];
+      for (let i = 0; i < nfft; i++) re[i] += (x[off + i] * win[i]) / chCount;
+    }
+    fft(re, im);
+
+    const mag = new Float32Array(nfft / 2 + 1);
+    let maxM = 0;
+    for (let b = 0; b <= nfft / 2; b++) {
+      const m = Math.sqrt(re[b] * re[b] + im[b] * im[b]);
+      mag[b] = m;
+      avgMag[b] += m;
+      if (b >= minBin && b <= maxBin && m > maxM) maxM = m;
+    }
+    frames++;
+    if (maxM < 1e-6) continue;
+
+    // Lokale tonale Peaks mit parabolischer Log-Magnituden-Interpolation suchen
+    const floor = maxM * 0.04;
+    for (let b = minBin; b <= maxBin; b++) {
+      const m0 = mag[b];
+      if (m0 < floor) continue;
+      const ml = mag[b - 1], mr = mag[b + 1];
+      if (m0 <= ml || m0 < mr) continue;
+      // Lokale Prominenz gegen ±5 Bins prüfen (filtert Rauschen aus)
+      const bg = (mag[Math.max(1, b - 5)] + mag[Math.min(nfft / 2, b + 5)]) * 0.5;
+      if (m0 < bg * 1.8) continue;
+
+      // Parabolische Interpolation im Log-Raum (sehr genau für Hann-Fenster)
+      const lL = Math.log(Math.max(ml, 1e-12));
+      const l0 = Math.log(Math.max(m0, 1e-12));
+      const lR = Math.log(Math.max(mr, 1e-12));
+      const denom = lL - 2 * l0 + lR;
+      const delta = Math.abs(denom) > 1e-12 ? 0.5 * (lL - lR) / denom : 0;
+      const exactBin = b + Math.max(-0.5, Math.min(0.5, delta));
+      const hz = (exactBin * sampleRate) / nfft;
+
+      // Abweichung relativ zu A4 = 440 Hz in [-50, +50) Cent
+      const midiExact = hzToMidi(hz, 440);
+      let cents = (midiExact - Math.round(midiExact)) * 100;
+      if (cents >= 50) cents -= 100;
+      if (cents < -50) cents += 100;
+
+      const idx = Math.floor(((cents + 50) / 100) * histBins) % histBins;
+      const weight = (m0 / maxM) * Math.min(4, m0 / Math.max(bg, 1e-9));
+      hist[(idx + histBins) % histBins] += weight;
+      peakCount++;
+    }
+  }
+
+  // Zirkuläre Gauß-Glättung des Cent-Histogramms
+  const smooth = new Float32Array(histBins);
+  const sigma = 2.0;
+  let totalH = 0;
+  for (let i = 0; i < histBins; i++) {
+    let s = 0;
+    for (let k = -6; k <= 6; k++) {
+      const w = Math.exp(-(k * k) / (2 * sigma * sigma));
+      s += hist[(i + k + histBins) % histBins] * w;
+    }
+    smooth[i] = s;
+    totalH += s;
+  }
+
+  // Maximum im geglätteten Histogramm (mit parabolischer Verfeinerung)
+  let bestIdx = 100, bestVal = 0;
+  for (let i = 0; i < histBins; i++) {
+    if (smooth[i] > bestVal) { bestVal = smooth[i]; bestIdx = i; }
+  }
+  const prevV = smooth[(bestIdx - 1 + histBins) % histBins];
+  const nextV = smooth[(bestIdx + 1) % histBins];
+  const d2 = prevV - 2 * bestVal + nextV;
+  const subIdx = Math.abs(d2) > 1e-12 ? 0.5 * (prevV - nextV) / d2 : 0;
+  const refinedIdx = bestIdx + Math.max(-0.5, Math.min(0.5, subIdx));
+  const offsetCents = totalH > 1e-9 ? ((refinedIdx + 0.5) / histBins) * 100 - 50 : 0;
+  const detectedA4Hz = 440 * Math.pow(2, offsetCents / 1200);
+
+  // Konfidenz: Verhältnis Peak-Energie im ±3-Cent-Fenster zur Gesamtenergie
+  let nearPeak = 0;
+  for (let k = -6; k <= 6; k++) nearPeak += smooth[(bestIdx + k + histBins) % histBins];
+  const confidence = totalH > 1e-9 && peakCount >= 3
+    ? Math.min(1, Math.max(0, (nearPeak / totalH - 0.13) * 2.2))
+    : 0;
+
+  // Top-Partialtöne aus gemitteltem Spektrum bestimmen
+  const partials: PartialPeak[] = [];
+  let maxAvg = 0;
+  for (let b = minBin; b <= maxBin; b++) if (avgMag[b] > maxAvg) maxAvg = avgMag[b];
+  if (maxAvg > 1e-9) {
+    for (let b = minBin; b <= maxBin; b++) {
+      const m0 = avgMag[b];
+      if (m0 < maxAvg * 0.08) continue;
+      if (m0 <= avgMag[b - 1] || m0 < avgMag[b + 1]) continue;
+      const lL = Math.log(Math.max(avgMag[b - 1], 1e-12));
+      const l0 = Math.log(Math.max(m0, 1e-12));
+      const lR = Math.log(Math.max(avgMag[b + 1], 1e-12));
+      const den = lL - 2 * l0 + lR;
+      const delta = Math.abs(den) > 1e-12 ? 0.5 * (lL - lR) / den : 0;
+      const hz = ((b + Math.max(-0.5, Math.min(0.5, delta))) * sampleRate) / nfft;
+      const info = hzToNoteName(hz, 440);
+      partials.push({
+        hz,
+        note: info.note,
+        centsFrom440: info.cents,
+        relDb: 20 * Math.log10(m0 / maxAvg),
+      });
+    }
+  }
+  partials.sort((a, b) => b.relDb - a.relDb);
+  const topPartials = partials.slice(0, 8);
+
+  // Dominanter Grundton: tiefster prominenter Partialton (≤ 600 Hz, innerhalb −10 dB vom Maximum)
+  const lowCandidates = topPartials.filter((p) => p.hz <= 600 && p.relDb > -10).sort((a, b) => a.hz - b.hz);
+  const lowFundamental = lowCandidates[0] ?? topPartials[0];
+  const fundamentalHz = lowFundamental?.hz ?? 0;
+  const fundamentalNote = lowFundamental ? hzToNoteName(lowFundamental.hz, detectedA4Hz).note : "–";
+
+  return {
+    detectedA4Hz,
+    offsetFrom440Cents: offsetCents,
+    confidence,
+    fundamentalHz,
+    fundamentalNote,
+    topPartials,
+    centHistogram: smooth,
+    peakCount,
+  };
+}
+
+/* ---------------- Verfahren 1: Vari-Speed (64-Tap-Windowed-Sinc) ---------------- */
+
+const SINC_HALF = 32; // 64 Taps gesamt (Blackman-Harris, > 92 dB Sperrdämpfung)
+const LUT_PHASES = 1024;
+const lutCache = new Map<number, Float32Array>();
+
+function buildSincLut(fcKey: number): Float32Array {
+  const cached = lutCache.get(fcKey);
+  if (cached) return cached;
+  const fc = fcKey / 1000;
+  const width = SINC_HALF * 2;
+  const lut = new Float32Array((LUT_PHASES + 1) * width);
+  // 4-Term Blackman-Harris-Fenster
+  const a0 = 0.35875, a1 = 0.48829, a2 = 0.14128, a3 = 0.01168;
+  for (let p = 0; p <= LUT_PHASES; p++) {
+    const frac = p / LUT_PHASES;
+    let sum = 0;
+    const base = p * width;
+    for (let k = -SINC_HALF + 1; k <= SINC_HALF; k++) {
+      const idx = k + SINC_HALF - 1;
+      const x = k - frac;
+      const sinc = Math.abs(x) < 1e-9 ? 1 : Math.sin(Math.PI * fc * x) / (Math.PI * fc * x);
+      const u = (x + SINC_HALF) / width; // ∈ [0, 1]
+      const win = u < 0 || u > 1
+        ? 0
+        : a0 - a1 * Math.cos(2 * Math.PI * u) + a2 * Math.cos(4 * Math.PI * u) - a3 * Math.cos(6 * Math.PI * u);
+      const h = sinc * win;
+      lut[base + idx] = h;
+      sum += h;
+    }
+    if (sum > 1e-9) for (let j = 0; j < width; j++) lut[base + j] /= sum;
+  }
+  if (lutCache.size > 16) lutCache.clear();
+  lutCache.set(fcKey, lut);
+  return lut;
+}
+
+/**
+ * Synchrones Vari-Speed-Resampling mit 64-Tap-Blackman-Harris-Sinc.
+ * ratio = f_target / f_source (z. B. 432/440 = 0,98181818…).
+ * ratio < 1 → tiefer & minimal länger; ratio > 1 → höher & minimal kürzer.
+ */
+export function pitchShiftVariSpeedSync(channels: Float32Array[], ratio: number): Float32Array[] {
+  const r = Math.min(2.0, Math.max(0.5, ratio));
+  if (Math.abs(r - 1) < 1e-6) return channels.map((c) => new Float32Array(c));
+  const n = channels[0].length;
+  const outLen = Math.max(1, Math.round(n / r));
+  const fc = r > 1 ? Math.min(0.96, 0.94 / r) : 1.0;
+  const lut = buildSincLut(Math.round(fc * 1000));
+  const width = SINC_HALF * 2;
+
+  return channels.map((src) => {
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * r;
+      const ipos = Math.floor(pos);
+      const frac = pos - ipos;
+      const phase = Math.min(LUT_PHASES, Math.round(frac * LUT_PHASES));
+      const base = phase * width;
+      let acc = 0;
+      const startK = ipos - SINC_HALF + 1;
+      for (let j = 0; j < width; j++) {
+        let sIdx = startK + j;
+        if (sIdx < 0) sIdx = 0;
+        else if (sIdx >= n) sIdx = n - 1;
+        acc += src[sIdx] * lut[base + j];
+      }
+      out[i] = acc;
+    }
+    return out;
+  });
+}
+
+export async function pitchShiftVariSpeed(
+  channels: Float32Array[], ratio: number,
+  onProgress?: (f: number) => void
+): Promise<Float32Array[]> {
+  const r = Math.min(2.0, Math.max(0.5, ratio));
+  if (Math.abs(r - 1) < 1e-6) return channels.map((c) => new Float32Array(c));
+  const n = channels[0].length;
+  const outLen = Math.max(1, Math.round(n / r));
+  const fc = r > 1 ? Math.min(0.96, 0.94 / r) : 1.0;
+  const lut = buildSincLut(Math.round(fc * 1000));
+  const width = SINC_HALF * 2;
+  const block = 32768;
+
+  const outputs = channels.map(() => new Float32Array(outLen));
+  const totalSteps = Math.ceil(outLen / block) * channels.length;
+  let done = 0;
+
+  for (let ch = 0; ch < channels.length; ch++) {
+    const src = channels[ch], out = outputs[ch];
+    for (let s = 0; s < outLen; s += block) {
+      const e = Math.min(outLen, s + block);
+      for (let i = s; i < e; i++) {
+        const pos = i * r;
+        const ipos = Math.floor(pos);
+        const phase = Math.min(LUT_PHASES, Math.round((pos - ipos) * LUT_PHASES));
+        const base = phase * width;
+        let acc = 0;
+        const startK = ipos - SINC_HALF + 1;
+        for (let j = 0; j < width; j++) {
+          let sIdx = startK + j;
+          if (sIdx < 0) sIdx = 0;
+          else if (sIdx >= n) sIdx = n - 1;
+          acc += src[sIdx] * lut[base + j];
+        }
+        out[i] = acc;
+      }
+      done++;
+      onProgress?.(done / totalSteps);
+      await new Promise((res) => setTimeout(res, 0));
+    }
+  }
+  return outputs;
+}
+
+/* ---------------- Verfahren 2: Tempo-Lock (WSOLA + Windowed-Sinc) ---------------- */
+
+/**
+ * WSOLA-Zeitdehnung um Faktor `stretch` (> 1 = länger, < 1 = kürzer).
+ * Stereo-gekoppelte Korrelationssuche bewahrt das Stereobild (kein L/R-Auseinanderlaufen).
+ */
+export function wsolaTimeStretchSync(channels: Float32Array[], sampleRate: number, stretch: number): Float32Array[] {
+  const s = Math.min(2.0, Math.max(0.5, stretch));
+  const n = channels[0].length;
+  if (Math.abs(s - 1) < 1e-5) return channels.map((c) => new Float32Array(c));
+
+  const winLen = Math.max(512, Math.round(sampleRate * 0.036) & ~1); // ~36 ms gerade
+  const synthHop = winLen >> 1;                                      // 50 % Overlap → konstante Hann-Summe = 1
+  const analHop = synthHop / s;
+  const searchMax = Math.round(sampleRate * 0.01);                   // ±10 ms Suchradius
+  const outLen = Math.max(winLen, Math.round(n * s));
+  const win = hannWindow(winLen);
+
+  // Mono-Referenz für Korrelationssuche (L/R bleiben 100 % phasenstarr gekoppelt)
+  const mono = new Float32Array(n);
+  for (let ch = 0; ch < channels.length; ch++)
+    for (let i = 0; i < n; i++) mono[i] += channels[ch][i] / channels.length;
+
+  const outs = channels.map(() => new Float32Array(outLen + winLen));
+  const norm = new Float32Array(outLen + winLen);
+
+  // Erster Frame direkt kopieren
+  for (let ch = 0; ch < channels.length; ch++) {
+    const src = channels[ch], dst = outs[ch];
+    for (let i = 0; i < winLen && i < n; i++) dst[i] += src[i] * win[i];
+  }
+  for (let i = 0; i < winLen; i++) norm[i] += win[i];
+
+  let prevAnalPos = 0;
+  for (let outPos = synthHop, stepIdx = 1; outPos < outLen; outPos += synthHop, stepIdx++) {
+    const nominal = Math.round(stepIdx * analHop);
+    // Natürliche Fortsetzung des vorherigen Frames als Vergleichs-Template
+    const natural = prevAnalPos + synthHop;
+
+    let bestOff = 0;
+    let bestCorr = -Infinity;
+    const minOff = Math.max(-searchMax, -nominal);
+    const maxOff = Math.min(searchMax, n - winLen - nominal - 1);
+
+    if (natural + synthHop < n && minOff <= maxOff) {
+      // Grobe Suche in 2er-Schritten + Feinjustierung ±1
+      const stride = 2;
+      for (let off = minOff; off <= maxOff; off += stride) {
+        let dot = 0, ea = 0, eb = 0;
+        const cand = nominal + off;
+        for (let i = 0; i < synthHop; i += 2) {
+          const a = mono[natural + i];
+          const b = mono[cand + i];
+          dot += a * b; ea += a * a; eb += b * b;
+        }
+        const corr = ea > 1e-12 && eb > 1e-12 ? dot / Math.sqrt(ea * eb) : 0;
+        if (corr > bestCorr) { bestCorr = corr; bestOff = off; }
+      }
+    }
+
+    const analPos = Math.max(0, Math.min(n - winLen, nominal + bestOff));
+    for (let ch = 0; ch < channels.length; ch++) {
+      const src = channels[ch], dst = outs[ch];
+      for (let i = 0; i < winLen && analPos + i < n; i++) {
+        dst[outPos + i] += src[analPos + i] * win[i];
+      }
+    }
+    for (let i = 0; i < winLen; i++) norm[outPos + i] += win[i];
+    prevAnalPos = analPos;
+  }
+
+  return outs.map((dst) => {
+    const trimmed = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      trimmed[i] = norm[i] > 1e-5 ? dst[i] / norm[i] : 0;
+    }
+    return trimmed;
+  });
+}
+
+/**
+ * Tempo-erhaltendes Pitch-Shifting: streckt um Faktor `ratio` via WSOLA
+ * und resampelt dann mit 64-Tap-Sinc um `ratio` zurück auf Originallänge.
+ */
+export function pitchShiftTempoLockSync(channels: Float32Array[], sampleRate: number, ratio: number): Float32Array[] {
+  const r = Math.min(2.0, Math.max(0.5, ratio));
+  if (Math.abs(r - 1) < 1e-5) return channels.map((c) => new Float32Array(c));
+  const origLen = channels[0].length;
+  const stretched = wsolaTimeStretchSync(channels, sampleRate, r);
+  const shifted = pitchShiftVariSpeedSync(stretched, r);
+  // Exakt auf Originallänge zuschneiden/auffüllen
+  return shifted.map((c) => {
+    if (c.length === origLen) return c;
+    const out = new Float32Array(origLen);
+    out.set(c.subarray(0, Math.min(origLen, c.length)));
+    return out;
+  });
+}
+
+export async function pitchShiftTempoLock(
+  channels: Float32Array[], sampleRate: number, ratio: number,
+  onProgress?: (f: number) => void
+): Promise<Float32Array[]> {
+  onProgress?.(0.15);
+  await new Promise((r) => setTimeout(r, 0));
+  const stretched = wsolaTimeStretchSync(channels, sampleRate, ratio);
+  onProgress?.(0.5);
+  const shifted = await pitchShiftVariSpeed(stretched, ratio, (f) => onProgress?.(0.5 + f * 0.5));
+  const origLen = channels[0].length;
+  return shifted.map((c) => {
+    if (c.length === origLen) return c;
+    const out = new Float32Array(origLen);
+    out.set(c.subarray(0, Math.min(origLen, c.length)));
+    return out;
+  });
+}
+
+export type PitchMode = "varispeed" | "tempolock";
+
+export async function applyPrecisionTuning(
+  channels: Float32Array[], sampleRate: number, ratio: number, mode: PitchMode,
+  onProgress?: (f: number) => void
+): Promise<Float32Array[]> {
+  return mode === "varispeed"
+    ? pitchShiftVariSpeed(channels, ratio, onProgress)
+    : pitchShiftTempoLock(channels, sampleRate, ratio, onProgress);
+}

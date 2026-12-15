@@ -1,0 +1,2072 @@
+/**
+ * Zentraler App-Store (useSyncExternalStore) + Orchestrierung des Datenflusses:
+ * Import → Dekodierung → Analyse → Befunde → Regel-Engine → DSP → Re-Analyse → QA → Export.
+ */
+import { useCallback, useSyncExternalStore } from "react";
+import { analyzeAudio, computeWavePeaks, type Analysis } from "./audio/analysis";
+import { BRAINWAVE_PRESETS, mixBrainwaveIntoTrack, synthesizeBrainwave, type BrainwaveLayer } from "./audio/brainwave";
+import { generateDemoTrack, type DemoVariant } from "./audio/demo";
+import { creativeSynth, loopStation, type LoopSlotSnapshot } from "./audio/creative";
+import {
+  DEFAULT_MIX_CONFIG, ensureStereo, pickRandomTransitions, renderPlaylistMix,
+  renderTransitionSegment, sortPlaylistHarmonic, toCamelot,
+  type MixRenderResult, type PlaylistMixConfig, type PlaylistTrack,
+} from "./audio/djmix";
+import {
+  analyzeTransitionPair, arrangeByDramaturgy, deriveTrackProfile, FEEL_CONTROLS,
+  findDuplicateTracks, getMixPersonality, loadUserMixPrefs, parseBasicMetadata,
+  recordUserMixPref, resetUserMixPrefs, type DramaturgyArcId, type MixPersonalityId,
+  type ParsedMeta, type UserMixPreferences,
+} from "./audio/intelligence";
+import { LiveDjPlayer, type DeckEqState, type DeckId, type LiveDjSnapshot, type RepeatMode } from "./audio/liveDj";
+import { masterBus, type PartySafeState, type RecordedSession } from "./audio/masterBus";
+import { analyzeMusic, type MusicAnalysis } from "./audio/music";
+import {
+  detectSilenceBounds, getPlatformPreset, trimSilenceChannels, type PlatformId,
+} from "./audio/platforms";
+import { playground, type PlaygroundParams } from "./audio/playground";
+import {
+  buildReferenceCorrections, DEFAULT_RACK_ORDER, mixDiagnostics, normalizeRackOrder, qaChecks, qaOverall,
+  RACK_STAGE_LABELS, runDecisionEngine,
+  type ChainSettings, type Decision, type Finding, type ProfileId, type QaCheck, type RackStageId, type RefMatchOptions,
+} from "./audio/rules";
+import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
+import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
+import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
+import { encodeWav } from "./audio/wav";
+import {
+  idb, loadPresets, loadSettings, savePresets, saveSettings,
+  type AppSettings, type PresetEntry, type StoredAudio, type StoredPartySession, type StoredProject,
+} from "./storage";
+
+export interface TrackState {
+  name: string; fileSize: number; container: string; bitDepth: number | null;
+  channels: Float32Array[]; sampleRate: number; duration: number;
+  rawOriginalChannels: Float32Array[]; // absolut unveränderte Import-Kopie
+  processingTags: string[];            // z. B. ["432,00 Hz (Vari-Speed)", "Isochron Alpha −18 dB"]
+  peaks: { min: Float32Array; max: Float32Array };
+  analysis: Analysis | null;
+  music: MusicAnalysis | null;
+  tuning: TuningAnalysis | null;
+  findings: Finding[];
+}
+
+export interface MasterState {
+  channels: Float32Array[]; sampleRate: number; duration: number;
+  peaks: { min: Float32Array; max: Float32Array };
+  analysis: Analysis;
+  tuning: TuningAnalysis | null;
+  platformId: PlatformId;
+  qa: QaCheck[];
+  grCurveComp: Float32Array; grCurveLim: Float32Array; grStep: number;
+  decisions: Decision[];
+  renderedAt: number;
+}
+
+export type MasterTuningMode = "original" | "432" | "440" | "528" | "custom";
+
+export interface RefState {
+  name: string; channels: Float32Array[]; sampleRate: number;
+  peaks: { min: Float32Array; max: Float32Array };
+  analysis: Analysis;
+}
+
+export interface Toast { id: number; msg: string; kind: "ok" | "warn" | "err" }
+
+export type ExperienceMode = "party" | "creative" | "dj" | "pro" | "jam";
+export type PartyLevel = "easy" | "dj" | "creative";
+
+export interface MasterVersion {
+  id: string;
+  label: string;
+  createdAt: number;
+  platformId: PlatformId;
+  profile: ProfileId;
+  targetHz: number | null;
+  lufs: number;
+  truePeakDb: number;
+  qaStatus: "PASS" | "WARNUNG" | "FAIL";
+  snapshot: MasterState;
+}
+
+export interface OneClickImproveState {
+  open: boolean;
+  running: boolean;
+  trackName: string;
+  findingsSummary: string[];
+  actionsSummary: string[];
+  beforeLufs: number;
+  afterLufs: number;
+  beforeTp: number;
+  afterTp: number;
+  qaStatus: "PASS" | "WARNUNG" | "FAIL";
+}
+
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe";
+
+export interface AppState {
+  experienceMode: ExperienceMode;
+  partyLevel: PartyLevel;
+  showWelcomeAssistant: boolean;
+  learningTourStep: number | null;
+  feelCounts: Record<string, number>;
+  contextBanner: string | null;
+  activeSceneId: SceneId;
+  sceneBypass: boolean;
+  masterFx: MasterFxParams;
+  partySafe: PartySafeState;
+  mixPersonality: MixPersonalityId;
+  dramaturgyArc: DramaturgyArcId;
+  userMixPrefs: UserMixPreferences;
+  canUndoPlaylist: boolean;
+  canRedoPlaylist: boolean;
+  sleepTimerEndsAt: number | null;
+  loopSlots: LoopSlotSnapshot[];
+  playgroundRunning: boolean;
+  playgroundParams: PlaygroundParams;
+  recording: boolean;
+  lastRecording: RecordedSession | null;
+  partySessions: StoredPartySession[];
+  improveFlow: OneClickImproveState | null;
+  masterVersions: MasterVersion[];
+  activeMasterVersionId: string | null;
+  page: PageId;
+  track: TrackState | null;
+  analyzing: boolean;
+  master: MasterState | null;
+  reference: RefState | null;
+  refAnalyzing: boolean;
+  platformId: PlatformId;
+  masterTuningMode: MasterTuningMode;
+  masterTargetHz: number;
+  masterPitchMode: PitchMode;
+  masterTrimSilence: boolean;
+  profile: ProfileId;
+  intensity: number;
+  chain: ChainSettings;
+  refOptions: RefMatchOptions;
+  brainwaveLayers: BrainwaveLayer[];
+  brainwaveMixDb: number;
+  brainwaveFadeSec: number;
+  brainwavePreviewPeaks: { min: Float32Array; max: Float32Array } | null;
+  brainwavePreviewDur: number;
+  playlist: PlaylistTrack[];
+  mixConfig: PlaylistMixConfig;
+  mixResult: (MixRenderResult & { peaks: { min: Float32Array; max: Float32Array } }) | null;
+  dj: LiveDjSnapshot;
+  busy: { active: boolean; label: string; fraction: number };
+  settings: AppSettings;
+  presets: PresetEntry[];
+  projects: StoredProject[];
+  toasts: Toast[];
+  playing: boolean;
+  variant: VariantId;
+  matchLoudness: boolean;
+  monoMonitor: boolean;
+  masterVolume: number;
+  selectedSection: number;
+}
+
+export const player = new Player();
+export const liveDj = new LiveDjPlayer();
+
+let toastId = 1;
+let playlistUndoStack: PlaylistTrack[][] = [];
+let playlistRedoStack: PlaylistTrack[][] = [];
+let sleepInterval: number | null = null;
+
+let state: AppState = {
+  experienceMode: "party",
+  partyLevel: "easy",
+  showWelcomeAssistant: false,
+  learningTourStep: null,
+  feelCounts: {},
+  contextBanner: null,
+  activeSceneId: "neutral",
+  sceneBypass: false,
+  masterFx: { ...NEUTRAL_FX },
+  partySafe: masterBus.getPartySafe(),
+  mixPersonality: "hypnotic_journey",
+  dramaturgyArc: "journey",
+  userMixPrefs: loadUserMixPrefs(),
+  canUndoPlaylist: false,
+  canRedoPlaylist: false,
+  sleepTimerEndsAt: null,
+  loopSlots: loopStation.getSnapshots(),
+  playgroundRunning: false,
+  playgroundParams: playground.getParams(),
+  recording: false,
+  lastRecording: null,
+  partySessions: [],
+  improveFlow: null,
+  masterVersions: [],
+  activeMasterVersionId: null,
+  page: "studio",
+  track: null, analyzing: false,
+  master: null,
+  reference: null, refAnalyzing: false,
+  platformId: "spotify",
+  masterTuningMode: "original",
+  masterTargetHz: 432.0,
+  masterPitchMode: "varispeed",
+  masterTrimSilence: false,
+  profile: "neutral", intensity: 70,
+  chain: runDecisionEngine("neutral", 70, emptyCtx()).settings,
+  refOptions: { matchFreq: true, matchLoudness: false, matchStereo: false, maxEqDb: 3, maxGainDb: 6 },
+  brainwaveLayers: JSON.parse(JSON.stringify(BRAINWAVE_PRESETS[0].layers)),
+  brainwaveMixDb: -18,
+  brainwaveFadeSec: 3,
+  brainwavePreviewPeaks: null,
+  brainwavePreviewDur: 0,
+  playlist: [],
+  mixConfig: { ...DEFAULT_MIX_CONFIG },
+  mixResult: null,
+  dj: liveDj.getSnapshot(),
+  busy: { active: false, label: "", fraction: 0 },
+  settings: loadSettings(),
+  presets: loadPresets(),
+  projects: [],
+  toasts: [],
+  playing: false, variant: "original", matchLoudness: true,
+  monoMonitor: false, masterVolume: 0.9,
+  selectedSection: -1,
+};
+
+function emptyCtx() {
+  return { analysis: nullAnalysis(), music: null, targetLufs: -14, ceilingDb: -1, maxEqDb: 3, maxGainDb: 6 };
+}
+function nullAnalysis(): Analysis {
+  return {
+    sampleRate: 44100, channelCount: 2, samples: 0, duration: 0,
+    samplePeak: 0, samplePeakDb: -240, truePeak: 0, truePeakDb: -240, rms: 0, rmsDb: -240,
+    crestDb: 0, integratedLufs: -240, shortTermMaxLufs: -240, momentaryMaxLufs: -240, lra: 0,
+    dcOffset: [0, 0], clippingSamples: 0, hardClipSamples: 0,
+    bands: [], spectralCentroid: 0, spectralFlatnessDb: -100,
+    balanceDb: 0, corrMean: 1, corrMin: 1, msRatioDb: -200, widthEstimate: 0,
+    loudnessMomentary: new Float32Array(0), momentaryStep: 0.1,
+    loudnessShort: new Float32Array(0), shortStep: 0.8,
+    energyCurve: new Float32Array(0), energyStep: 0.05,
+    corrCurve: new Float32Array(0), corrStep: 0.1,
+    spectrumDb: new Float32Array(0), spectrumBins: 0, spectrumNyquist: 22050,
+    pumpingScore: 0, silent: true, nanFree: true,
+  };
+}
+
+const listeners = new Set<() => void>();
+function emit(): void { listeners.forEach((l) => l()); }
+export function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+export const getState = (): AppState => state;
+function set(patch: Partial<AppState>): void {
+  state = { ...state, ...patch };
+  emit();
+}
+
+player.onWillPlay = () => {
+  if (liveDj.getSnapshot().playing) liveDj.togglePlay();
+};
+player.onChange = () => {
+  state = { ...state, playing: player.playing, variant: player.variant, matchLoudness: player.matchLoudness };
+  emit();
+};
+liveDj.setCallbacks(
+  () => {
+    state = { ...state, dj: liveDj.getSnapshot() };
+    emit();
+  },
+  () => {
+    if (player.playing) player.pause();
+  }
+);
+masterBus.setOnChange(() => {
+  state = {
+    ...state,
+    masterFx: masterBus.getFx(),
+    partySafe: masterBus.getPartySafe(),
+    recording: masterBus.isRecording(),
+  };
+  emit();
+});
+playground.setOnChange(() => {
+  state = {
+    ...state,
+    playgroundRunning: playground.isRunning(),
+    playgroundParams: playground.getParams(),
+  };
+  emit();
+});
+loopStation.setOnChange(() => {
+  state = { ...state, loopSlots: loopStation.getSnapshots() };
+  emit();
+});
+
+let lastProgress = 0;
+function progress(label: string, fraction: number): void {
+  const now = performance.now();
+  if (fraction >= 1 || now - lastProgress > 90) {
+    lastProgress = now;
+    set({ busy: { active: fraction < 1, label, fraction } });
+  }
+}
+
+export function toast(msg: string, kind: Toast["kind"] = "ok"): void {
+  const id = toastId++;
+  set({ toasts: [...state.toasts, { id, msg, kind }] });
+  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), 4200);
+}
+
+/* ---------------- Navigation ---------------- */
+export const setPage = (page: PageId): void => set({ page });
+
+/* ---------------- Import & Analyse ---------------- */
+
+export async function importFile(file: File): Promise<void> {
+  try {
+    set({ busy: { active: true, label: "Dekodierung …", fraction: 0.05 } });
+    const src = await decodeAudioFile(file);
+    if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
+    adoptSource(file.name, file.size, src.container, src.bitDepth, src.channels, src.sampleRate);
+    toast(`„${file.name}“ importiert – Original bleibt unverändert.`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Import fehlgeschlagen: ${e instanceof Error ? e.message : "unbekannter Fehler"}`, "err");
+  }
+}
+
+export function loadDemoTrack(): void {
+  const demo = generateDemoTrack(44100);
+  adoptSource(demo.name, 0, "WAV 32-bit Float (synthetisch)", 32, demo.channels, demo.sampleRate, demo.description);
+  toast("Demo-Track erzeugt (100 BPM, A-Moll, deterministisch synthetisiert).");
+}
+
+function adoptSource(name: string, fileSize: number, container: string, bitDepth: number | null, channels: Float32Array[], sampleRate: number, note?: string): void {
+  player.stop();
+  player.setVariantData("original", null, sampleRate, -240);
+  player.setVariantData("master", null, sampleRate, -240);
+  const track: TrackState = {
+    name, fileSize, container, bitDepth, channels, sampleRate,
+    rawOriginalChannels: channels.map((c) => new Float32Array(c)),
+    processingTags: [],
+    duration: channels[0].length / sampleRate,
+    peaks: computeWavePeaks(channels, 1600),
+    analysis: null, music: null, tuning: null, findings: [],
+  };
+  set({ track, master: null, masterVersions: [], activeMasterVersionId: null, analyzing: true, page: "studio", selectedSection: -1 });
+  player.setVariantData("original", channels, sampleRate, -240);
+  void analyzeCurrent(track, note);
+}
+
+async function analyzeCurrent(track: TrackState, note?: string): Promise<void> {
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    progress("Lautheit & Pegel (BS.1770)", 0.15);
+    const analysis = analyzeAudio(track.channels, track.sampleRate);
+    set({ track: { ...state.track!, analysis }, analyzing: false });
+    progress("Kammerton- & Grundton-Analyse", 0.4);
+    await new Promise((r) => setTimeout(r, 10));
+    let tuning: TuningAnalysis | null = null;
+    try { tuning = analyzeTuning(track.channels, track.sampleRate); } catch { tuning = null; }
+    progress("Musik-Intelligenz (MICA)", 0.65);
+    await new Promise((r) => setTimeout(r, 10));
+    let music: MusicAnalysis | null = null;
+    try {
+      music = analyzeMusic(track.channels, track.sampleRate);
+    } catch {
+      music = null; // Musikanalyse optional – App bleibt voll funktionsfähig
+    }
+    const findings = mixDiagnostics(analysis, music);
+    set({ track: { ...state.track!, music, tuning, findings }, analyzing: false });
+    player.setVariantData("original", track.channels, track.sampleRate, analysis.integratedLufs);
+    if (note) toast(note);
+    const pitchNote = tuning && tuning.confidence > 0.25 ? `, A4 ≈ ${tuning.detectedA4Hz.toFixed(2)} Hz` : "";
+    toast(`Analyse fertig: ${analysis.integratedLufs.toFixed(1)} LUFS${pitchNote}, ${findings.length} Befund(e).`);
+  } catch (e) {
+    set({ analyzing: false });
+    toast(`Analyse fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+  set({ busy: { active: false, label: "", fraction: 1 } });
+}
+
+/* ---------------- Mastering ---------------- */
+
+export function setProfile(p: Exclude<ProfileId, "custom">, intensity?: number): void {
+  const inten = intensity ?? state.intensity;
+  if (!state.track?.analysis) {
+    set({ profile: p, intensity: inten, chain: runDecisionEngine(p, inten, emptyCtx()).settings });
+    return;
+  }
+  const ctx = {
+    analysis: state.track.analysis, music: state.track.music,
+    targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
+    maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+  };
+  const { settings, decisions } = runDecisionEngine(p, inten, ctx);
+  set({ profile: p, intensity: inten, chain: settings, master: null });
+  void decisions; // Regeln werden beim Rendern erneut dokumentiert
+}
+
+export function setIntensity(v: number): void {
+  set({ intensity: v });
+  if (state.profile !== "custom") setProfile(state.profile as Exclude<ProfileId, "custom">, v);
+}
+
+export function setChain(chain: ChainSettings): void {
+  set({ chain, profile: "custom", master: null });
+}
+
+/** Teiländerung der Kette; markCustom=false behält das Profil bei (z. B. Modul-Reset). */
+export function patchChain(patch: Partial<ChainSettings>, markCustom: boolean): void {
+  set({ chain: { ...state.chain, ...patch }, profile: markCustom ? "custom" : state.profile, master: null });
+}
+
+/** Modular Processing Rack: verschiebt eine DSP-Stufe in der echten Render-Reihenfolge. */
+export function moveRackStage(stage: RackStageId, dir: -1 | 1): void {
+  const order = normalizeRackOrder(state.chain.rackOrder);
+  const idx = order.indexOf(stage);
+  const target = idx + dir;
+  if (target < 0 || target >= order.length) return;
+  const next = [...order];
+  [next[idx], next[target]] = [next[target], next[idx]];
+  set({ chain: { ...state.chain, rackOrder: next }, master: null });
+  toast(`Rack-Reihenfolge geändert: ${next.map((id) => RACK_STAGE_LABELS[id]).join(" → ")}${next[next.length - 1] !== "limiter" ? " (Achtung: Limiter nicht letzte Stufe!)" : ""}`);
+}
+
+export function resetRackOrder(): void {
+  set({ chain: { ...state.chain, rackOrder: [...DEFAULT_RACK_ORDER] }, master: null });
+  toast("Rack-Reihenfolge auf Standard zurückgesetzt (EQ → Compressor → Transient → Stereo → Limiter).");
+}
+
+export function setPlatform(id: PlatformId): void {
+  const preset = getPlatformPreset(id);
+  if (id === "custom") {
+    set({ platformId: "custom", master: null });
+    return;
+  }
+  const nextSettings: AppSettings = {
+    ...state.settings,
+    targetLufs: preset.targetLufs,
+    ceilingDb: preset.ceilingDb,
+    defaultSampleRate: preset.sampleRate,
+    defaultBitDepth: preset.bitDepth,
+  };
+  saveSettings(nextSettings);
+  set({ platformId: id, settings: nextSettings, master: null });
+  if (state.profile !== "custom") {
+    setProfile(preset.recommendedProfile, state.intensity);
+  }
+  toast(`Plattform-Ziel: ${preset.name} (${preset.targetLufs.toFixed(1)} LUFS · ${preset.ceilingDb.toFixed(1)} dBTP).`);
+}
+
+export function setMasterTuning(mode: MasterTuningMode, customHz?: number, pitchMode?: PitchMode): void {
+  const targetHz = mode === "432" ? 432.0
+    : mode === "440" ? 440.0
+    : mode === "528" ? 443.994
+    : customHz !== undefined ? Math.min(480, Math.max(380, customHz)) : state.masterTargetHz;
+  set({
+    masterTuningMode: mode,
+    masterTargetHz: targetHz,
+    masterPitchMode: pitchMode ?? state.masterPitchMode,
+    master: null,
+  });
+}
+
+export function setMasterTrimSilence(on: boolean): void {
+  set({ masterTrimSilence: on, master: null });
+}
+
+export async function startMastering(): Promise<void> {
+  const t = state.track;
+  if (!t?.analysis || state.busy.active) return;
+  const plat = getPlatformPreset(state.platformId);
+  const ctx = {
+    analysis: t.analysis, music: t.music,
+    targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
+    maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+  };
+  // Regel-Engine (frisch, mit aktueller Intensität) – außer bei manueller Kette
+  let chain = state.chain;
+  let decisions: Decision[] = [];
+  if (state.profile !== "custom") {
+    const r = runDecisionEngine(state.profile as Exclude<ProfileId, "custom">, state.intensity, ctx);
+    chain = r.settings; decisions = r.decisions;
+    set({ chain });
+  } else {
+    decisions = [{
+      ruleId: "MANUAL", title: "Manuelle Kette", priority: 100, certainty: "sicher",
+      rationale: "Nutzer hat Parameter manuell gesetzt – Regel-Engine umgangen.",
+      action: "Manuelle Einstellungen werden 1:1 gerendert.",
+    }];
+  }
+  if (state.platformId !== "custom") {
+    decisions.unshift({
+      ruleId: "PLAT-01", title: `Plattform-Profil: ${plat.name}`, priority: 100, certainty: "sicher",
+      rationale: plat.summary,
+      action: `Ziel ${state.settings.targetLufs.toFixed(1)} LUFS, Ceiling ${state.settings.ceilingDb.toFixed(1)} dBTP.`,
+    });
+  }
+
+  set({ busy: { active: true, label: "Mastering wird vorbereitet …", fraction: 0.02 } });
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    let sourceChannels = t.channels;
+
+    // Optional: Stille am Track-Anfang/-Ende sauber abschneiden
+    if (state.masterTrimSilence) {
+      const bounds = detectSilenceBounds(sourceChannels, t.sampleRate, -50, 40);
+      if (bounds.trimmedStartSec > 0.1 || bounds.trimmedEndSec > 0.1) {
+        sourceChannels = trimSilenceChannels(sourceChannels, bounds, t.sampleRate);
+        decisions.push({
+          ruleId: "TRIM-01", title: "Auto-Silence-Trim (−50 dBFS)", priority: 96, certainty: "sicher",
+          rationale: `Tote Stille erkannt: Intro ${bounds.trimmedStartSec.toFixed(2)} s, Outro ${bounds.trimmedEndSec.toFixed(2)} s.`,
+          action: "Anfang/Ende sauber mit 15-ms-Mikro-Fade getrimmt.",
+        });
+      }
+    }
+
+    // Optional: Präzisions-Umstimmung (z. B. 432 Hz) vor der DSP-Kette!
+    let tunedTargetHz: number | null = null;
+    if (state.masterTuningMode !== "original") {
+      const srcA4 = t.tuning && t.tuning.confidence >= 0.2 ? t.tuning.detectedA4Hz : 440.0;
+      const targetHz = state.masterTargetHz;
+      const ratio = targetHz / srcA4;
+      if (Math.abs(ratio - 1) > 0.0002) {
+        progress(`Präzisions-Tuning → ${targetHz.toFixed(2)} Hz`, 0.08);
+        sourceChannels = await applyPrecisionTuning(sourceChannels, t.sampleRate, ratio, state.masterPitchMode, (f) =>
+          progress(`Präzisions-Tuning (${state.masterPitchMode === "varispeed" ? "64-Tap Sinc" : "WSOLA"})`, 0.08 + f * 0.22)
+        );
+        tunedTargetHz = targetHz;
+        const ct = centsFromRatio(ratio);
+        decisions.push({
+          ruleId: "TUNE-01", title: `Zielstimmung A4 = ${targetHz.toFixed(2)} Hz`, priority: 97, certainty: "sicher",
+          rationale: `Gemessener Ist-Kammerton ${srcA4.toFixed(2)} Hz → Ziel ${targetHz.toFixed(2)} Hz (${ct >= 0 ? "+" : ""}${ct.toFixed(2)} ct, Faktor ${ratio.toFixed(6)}×).`,
+          action: state.masterPitchMode === "varispeed"
+            ? "64-Tap-Blackman-Harris-Sinc Vari-Speed (phasen- & transientenrein) vor DSP angewendet."
+            : "Tempo-Lock WSOLA + Sinc Pitch-Shift (BPM bleibt exakt erhalten) vor DSP angewendet.",
+        });
+      }
+    }
+
+    const rendered = await runMastering(sourceChannels, t.sampleRate, chain, (p) => progress(p.phase, 0.3 + p.fraction * 0.42));
+    progress("Re-Analyse des Masters (BS.1770)", 0.76);
+    await new Promise((r) => setTimeout(r, 10));
+    const analysis = analyzeAudio(rendered.channels, rendered.sampleRate);
+
+    // Auto-Normalisierung: 2. Durchlauf mit Output-Gain-Korrektur
+    let final = rendered, finalAnalysis = analysis, finalChain = chain;
+    const diff = state.settings.targetLufs - analysis.integratedLufs;
+    if (state.settings.autoNormalize && Math.abs(diff) > 0.75) {
+      const margin = state.settings.ceilingDb - analysis.truePeakDb;
+      const g = Math.max(-12, Math.min(12, Math.min(diff, margin)));
+      if (Math.abs(g) > 0.3) {
+        finalChain = { ...chain, outputGainDb: chain.outputGainDb + g };
+        decisions = [...decisions, {
+          ruleId: "NORM-01", title: "Loudness-Normalisierung (2. Durchlauf)", priority: 92, certainty: "sicher",
+          rationale: `Erster Durchlauf: ${analysis.integratedLufs.toFixed(1)} LUFS, Ziel ${state.settings.targetLufs.toFixed(1)} LUFS (Δ ${diff.toFixed(1)} LU), True-Peak-Reserve ${margin.toFixed(1)} dB.`,
+          action: `Output-Gain ${g >= 0 ? "+" : ""}${g.toFixed(2)} dB, erneutes Rendering.`,
+        }];
+        set({ chain: finalChain });
+        progress("Auto-Normalisierung: 2. Render-Durchlauf", 0.82);
+        const r2 = await runMastering(sourceChannels, t.sampleRate, finalChain, (p) => progress("2. Durchlauf", 0.82 + p.fraction * 0.1));
+        final = r2;
+        finalAnalysis = analyzeAudio(r2.channels, r2.sampleRate);
+      }
+    }
+
+    let masterTuning: TuningAnalysis | null = null;
+    try { masterTuning = analyzeTuning(final.channels, final.sampleRate); } catch { masterTuning = null; }
+    const qa = qaChecks(finalAnalysis, finalChain, state.settings.targetLufs);
+    if (tunedTargetHz !== null && masterTuning && masterTuning.confidence >= 0.2) {
+      const hzErr = Math.abs(masterTuning.detectedA4Hz - tunedTargetHz);
+      qa.push({
+        id: "QA-TUNE",
+        name: `Zielstimmung A4 ≈ ${tunedTargetHz.toFixed(2)} Hz`,
+        status: hzErr <= 0.8 ? "PASS" : hzErr <= 2.0 ? "WARNUNG" : "FAIL",
+        value: `${masterTuning.detectedA4Hz.toFixed(2)} Hz (Δ ${hzErr.toFixed(2)} Hz)`,
+        detail: hzErr <= 0.8 ? "Zielstimmung nach Post-Render-Messung exakt erreicht." : "Abweichung durch stark perkussives/atonales Material möglich.",
+      });
+    }
+
+    const master: MasterState = {
+      channels: final.channels, sampleRate: final.sampleRate,
+      duration: final.channels[0].length / final.sampleRate,
+      peaks: computeWavePeaks(final.channels, 1600),
+      analysis: finalAnalysis,
+      tuning: masterTuning,
+      platformId: state.platformId,
+      qa,
+      grCurveComp: final.grCurveComp, grCurveLim: final.grCurveLim, grStep: final.grStep,
+      decisions, renderedAt: Date.now(),
+    };
+    const verId = `mv_${Date.now()}`;
+    const qaSt = qaOverall(qa);
+    const ver: MasterVersion = {
+      id: verId,
+      label: `${plat.short} · ${state.profile}${tunedTargetHz !== null ? ` · ${tunedTargetHz.toFixed(0)} Hz` : ""}`,
+      createdAt: Date.now(),
+      platformId: state.platformId,
+      profile: state.profile,
+      targetHz: tunedTargetHz,
+      lufs: finalAnalysis.integratedLufs,
+      truePeakDb: finalAnalysis.truePeakDb,
+      qaStatus: qaSt,
+      snapshot: master,
+    };
+    const nextVersions = [ver, ...state.masterVersions].slice(0, 6);
+    player.setVariantData("master", final.channels, final.sampleRate, finalAnalysis.integratedLufs);
+    set({
+      master,
+      masterVersions: nextVersions,
+      activeMasterVersionId: verId,
+      busy: { active: false, label: "", fraction: 1 },
+    });
+    const tuneMsg = tunedTargetHz !== null && masterTuning ? ` · A4 ${masterTuning.detectedA4Hz.toFixed(1)} Hz` : "";
+    toast(`Mastering fertig (${plat.short}) – QA: ${qaOverall(qa)} · ${finalAnalysis.integratedLufs.toFixed(1)} LUFS · ${finalAnalysis.truePeakDb.toFixed(2)} dBTP${tuneMsg}.`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Mastering fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+/* ---------------- Referenz ---------------- */
+
+export async function importReference(file: File): Promise<void> {
+  try {
+    set({ refAnalyzing: true, busy: { active: true, label: "Referenz wird analysiert …", fraction: 0.1 } });
+    const src = await decodeAudioFile(file);
+    progress("Referenz-Analyse", 0.5);
+    await new Promise((r) => setTimeout(r, 10));
+    const analysis = analyzeAudio(src.channels, src.sampleRate);
+    const reference: RefState = {
+      name: file.name, channels: src.channels, sampleRate: src.sampleRate,
+      peaks: computeWavePeaks(src.channels, 1600), analysis,
+    };
+    player.setVariantData("reference", src.channels, src.sampleRate, analysis.integratedLufs);
+    set({ reference, refAnalyzing: false, busy: { active: false, label: "", fraction: 1 } });
+    toast(`Referenz „${file.name}“ analysiert (${analysis.integratedLufs.toFixed(1)} LUFS).`);
+  } catch (e) {
+    set({ refAnalyzing: false, busy: { active: false, label: "", fraction: 1 } });
+    toast(`Referenz-Import fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+export function setRefOptions(o: RefMatchOptions): void { set({ refOptions: o }); }
+
+export function applyReferenceMatching(): void {
+  const { track, reference, refOptions } = state;
+  if (!track?.analysis || !reference) return;
+  const corr = buildReferenceCorrections(track.analysis, reference.analysis, refOptions);
+  const chain = JSON.parse(JSON.stringify(state.chain)) as ChainSettings;
+  corr.applyTo(chain);
+  set({ chain, profile: "custom", master: null });
+  toast(`${corr.decisions.length} Referenz-Korrektur(en) auf die Mastering-Kette angewendet.`);
+}
+
+/* ---------------- Export ---------------- */
+
+export async function exportMaster(opts: ExportOptions): Promise<void> {
+  if (!state.master || state.busy.active) return;
+  set({ busy: { active: true, label: "Export wird vorbereitet …", fraction: 0 } });
+  try {
+    const res = await renderExport(
+      state.master.channels, state.master.sampleRate,
+      { ...opts, targetLufs: state.settings.autoNormalize ? null : opts.targetLufs }, // Master ist bereits normalisiert
+      (p) => progress(p.phase, p.fraction)
+    );
+    const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
+    const fname = `${base}_master_${state.profile}_${opts.bitDepth === 32 ? "f32" : opts.bitDepth}bit_${opts.sampleRate / 1000}k.wav`;
+    downloadBlob(fname, res.blob);
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}.`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Export fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+/* ---------------- Player ---------------- */
+
+export const selectSection = (idx: number): void => set({ selectedSection: idx });
+export const togglePlay = (): void => { void (player.playing ? player.pause() : player.play()); };
+export const stopPlayback = (): void => player.stop();
+export const seekTo = (t: number): void => player.seek(t);
+export const setVariant = (v: VariantId): void => player.setVariant(v);
+export const setMatchLoudness = (m: boolean): void => player.setMatch(m);
+
+/* ---------------- Projekte ---------------- */
+
+export async function refreshProjects(): Promise<void> {
+  try { set({ projects: await idb.listProjects() }); } catch { /* IndexedDB nicht verfügbar */ }
+}
+
+function serialize(obj: unknown): string {
+  return JSON.stringify(obj, (_k, v) => {
+    if (v instanceof Float32Array) return { __f32: Array.from(v) };
+    return v;
+  });
+}
+function revive<T>(json: string): T {
+  return JSON.parse(json, (_k, v) => {
+    if (v && typeof v === "object" && "__f32" in v) return Float32Array.from((v as { __f32: number[] }).__f32);
+    return v;
+  }) as T;
+}
+
+export async function saveProject(includeAudio: boolean): Promise<void> {
+  const t = state.track;
+  if (!t) { toast("Kein Track geladen.", "warn"); return; }
+  const id = `p_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const proj: StoredProject = {
+    id, name: t.name, createdAt: Date.now(), updatedAt: Date.now(),
+    trackName: t.name, durationSec: t.duration, sampleRate: t.sampleRate,
+    profile: state.profile, intensity: state.intensity,
+    settingsJson: serialize(state.chain),
+    analysisJson: serialize({ analysis: t.analysis, music: t.music, findings: t.findings }),
+    hasAudio: includeAudio,
+  };
+  try {
+    await idb.putProject(proj);
+    if (includeAudio) {
+      const audio: StoredAudio = { id, sampleRate: t.sampleRate, channels: t.channels };
+      await idb.putAudio(audio);
+    }
+    await refreshProjects();
+    toast(includeAudio ? "Projekt gespeichert (inkl. Audiodaten, lokal in IndexedDB)." : "Projekt gespeichert (nur Metadaten & Einstellungen).");
+  } catch {
+    toast("Speichern fehlgeschlagen (IndexedDB nicht verfügbar).", "err");
+  }
+}
+
+export async function openProject(id: string): Promise<void> {
+  try {
+    const proj = await idb.getProject(id);
+    if (!proj) { toast("Projekt nicht gefunden.", "err"); return; }
+    const audio = proj.hasAudio ? await idb.getAudio(id) : undefined;
+    if (!audio) {
+      toast("Zu diesem Projekt wurden keine Audiodaten gespeichert – nur Einstellungen verfügbar.", "warn");
+      set({ chain: revive<ChainSettings>(proj.settingsJson), profile: proj.profile as ProfileId, intensity: proj.intensity, page: "mastering" });
+      return;
+    }
+    const analysis = revive<{ analysis: Analysis | null; music: MusicAnalysis | null; findings: Finding[] }>(proj.analysisJson);
+    player.stop();
+    player.setVariantData("original", null, audio.sampleRate, -240);
+    player.setVariantData("master", null, audio.sampleRate, -240);
+    let tuning: TuningAnalysis | null = null;
+    try { tuning = analyzeTuning(audio.channels, audio.sampleRate); } catch { tuning = null; }
+    const track: TrackState = {
+      name: proj.trackName, fileSize: 0, container: "Projekt (IndexedDB)", bitDepth: null,
+      channels: audio.channels, sampleRate: audio.sampleRate,
+      rawOriginalChannels: audio.channels.map((c) => new Float32Array(c)),
+      processingTags: [],
+      duration: audio.channels[0].length / audio.sampleRate,
+      peaks: computeWavePeaks(audio.channels, 1600),
+      analysis: analysis.analysis, music: analysis.music, tuning, findings: analysis.findings ?? [],
+    };
+    player.setVariantData("original", audio.channels, audio.sampleRate, analysis.analysis?.integratedLufs ?? -240);
+    set({
+      track, master: null, page: "studio",
+      chain: revive<ChainSettings>(proj.settingsJson),
+      profile: proj.profile as ProfileId, intensity: proj.intensity, selectedSection: -1,
+    });
+    toast(`Projekt „${proj.name}“ wiederhergestellt.`);
+  } catch {
+    toast("Projekt konnte nicht geöffnet werden.", "err");
+  }
+}
+
+export async function deleteProject(id: string): Promise<void> {
+  await idb.deleteProject(id);
+  await refreshProjects();
+  toast("Projekt gelöscht.");
+}
+
+/* ---------------- Presets ---------------- */
+
+export function savePreset(name: string): void {
+  const presets = [...state.presets, {
+    name, profile: state.profile, intensity: state.intensity,
+    settingsJson: JSON.stringify(state.chain), savedAt: Date.now(),
+  }];
+  savePresets(presets);
+  set({ presets });
+  toast(`Preset „${name}“ gespeichert.`);
+}
+export function loadPreset(name: string): void {
+  const p = state.presets.find((x) => x.name === name);
+  if (!p) return;
+  set({ chain: JSON.parse(p.settingsJson) as ChainSettings, profile: p.profile as ProfileId, intensity: p.intensity, master: null });
+  toast(`Preset „${name}“ geladen.`);
+}
+export function deletePreset(name: string): void {
+  const presets = state.presets.filter((x) => x.name !== name);
+  savePresets(presets);
+  set({ presets });
+}
+
+export function exportPresetsJson(): void {
+  downloadText(
+    `Indieaner_Presets_${new Date().toISOString().slice(0, 10)}.json`,
+    JSON.stringify({ app: "Indieaner Mastering Studio", version: 1, exportedAt: new Date().toISOString(), presets: state.presets }, null, 2)
+  );
+  toast(`${state.presets.length} Preset(s) als JSON exportiert.`);
+}
+
+export function importPresetsJson(text: string): void {
+  try {
+    const parsed = JSON.parse(text) as { presets?: PresetEntry[] } | PresetEntry[];
+    const incoming = Array.isArray(parsed) ? parsed : parsed.presets ?? [];
+    const valid = incoming.filter((p) => p && typeof p.name === "string" && typeof p.settingsJson === "string");
+    if (valid.length === 0) { toast("Keine gültigen Presets in der Datei gefunden.", "warn"); return; }
+    const merged = [...state.presets.filter((p) => !valid.some((v) => v.name === p.name)), ...valid];
+    savePresets(merged);
+    set({ presets: merged });
+    toast(`${valid.length} Preset(s) importiert.`);
+  } catch {
+    toast("Preset-Import fehlgeschlagen: ungültiges JSON.", "err");
+  }
+}
+
+/** Manuelle Korrektur der MICA-Songstruktur (Abschnittsbezeichnungen). */
+export function renameSection(index: number, label: string): void {
+  const t = state.track;
+  if (!t?.music) return;
+  const clean = label.trim().slice(0, 48) || `Abschnitt ${String.fromCharCode(65 + (index % 8))}`;
+  const sections = t.music.sections.map((s, i) => (i === index ? { ...s, label: clean } : s));
+  set({ track: { ...t, music: { ...t.music, sections } } });
+  toast(`Abschnitt ${index + 1} manuell als „${clean}“ benannt.`);
+}
+
+/**
+ * Profilvergleich: rendert Neutral, Warm und Powerful mit identischen Ausgangsdaten,
+ * identischen Plattform-Zielen und identischer Intensität; speichert alle Ergebnisse
+ * in der Master-Versionshistorie und aktiviert das erste Ergebnis für A/B.
+ */
+export async function renderProfileComparison(profiles: Exclude<ProfileId, "custom">[] = ["neutral", "warm", "powerful"]): Promise<void> {
+  const t = state.track;
+  if (!t?.analysis || state.busy.active) return;
+  const ctx = {
+    analysis: t.analysis, music: t.music,
+    targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
+    maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+  };
+  player.stop();
+  set({ busy: { active: true, label: "Profilvergleich: Rendering läuft …", fraction: 0.02 } });
+  await new Promise((r) => setTimeout(r, 20));
+  const created: MasterVersion[] = [];
+  let firstMaster: MasterState | null = null;
+  try {
+    for (let i = 0; i < profiles.length; i++) {
+      const p = profiles[i];
+      const base = `${profiles.length} Profile (${Math.round((i / profiles.length) * 100)} %)`;
+      progress(`${base}: ${p}`, 0.04 + (i / profiles.length) * 0.9);
+      const { settings, decisions } = runDecisionEngine(p, state.intensity, ctx);
+      const rendered = await runMastering(t.channels, t.sampleRate, settings);
+      const analysis = analyzeAudio(rendered.channels, rendered.sampleRate);
+      const qa = qaChecks(analysis, settings, state.settings.targetLufs);
+      let tuning: TuningAnalysis | null = null;
+      try { tuning = analyzeTuning(rendered.channels, rendered.sampleRate); } catch { tuning = null; }
+      const master: MasterState = {
+        channels: rendered.channels,
+        sampleRate: rendered.sampleRate,
+        duration: rendered.channels[0].length / rendered.sampleRate,
+        peaks: computeWavePeaks(rendered.channels, 1600),
+        analysis, tuning,
+        platformId: state.platformId,
+        qa,
+        grCurveComp: rendered.grCurveComp, grCurveLim: rendered.grCurveLim, grStep: rendered.grStep,
+        decisions: [
+          {
+            ruleId: "CMP-01", title: `Profilvergleich – ${p}`, priority: 100, certainty: "sicher",
+            rationale: `Identische Ausgangsdaten, Plattform-Ziel (${state.settings.targetLufs} LUFS / ${state.settings.ceilingDb} dBTP) und Intensität (${state.intensity} %).`,
+            action: `Profil ${p} gerendert und als Master-Version gespeichert.`,
+          },
+          ...decisions,
+        ],
+        renderedAt: Date.now(),
+      };
+      created.push({
+        id: `cmp_${p}_${Date.now()}_${i}`,
+        label: `Vergleich · ${p}`,
+        createdAt: Date.now() + i,
+        platformId: state.platformId,
+        profile: p,
+        targetHz: null,
+        lufs: analysis.integratedLufs,
+        truePeakDb: analysis.truePeakDb,
+        qaStatus: qaOverall(qa),
+        snapshot: master,
+      });
+      if (p === "neutral") firstMaster = master;
+    }
+    const nextVersions = [...created, ...state.masterVersions].slice(0, 8);
+    const activeVer = created.find((v) => v.profile === "neutral") ?? created[0];
+    const activeMaster = activeVer.snapshot;
+    player.setVariantData("master", activeMaster.channels, activeMaster.sampleRate, activeMaster.analysis.integratedLufs);
+    player.setMatch(true);
+    player.setVariant("master");
+    set({
+      master: activeMaster,
+      masterVersions: nextVersions,
+      activeMasterVersionId: activeVer.id,
+      busy: { active: false, label: "", fraction: 1 },
+    });
+    void firstMaster;
+    toast(`Profilvergleich fertig: ${created.map((v) => `${v.profile} ${v.lufs.toFixed(1)} LUFS`).join(" · ")}. A/B über die Master-Versionen.`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Profilvergleich fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+/* ---------------- Einstellungen ---------------- */
+
+export function updateSettings(patch: Partial<AppSettings>): void {
+  const settings = { ...state.settings, ...patch };
+  saveSettings(settings);
+  set({ settings });
+}
+
+export function cycleTheme(): void {
+  const order: AppSettings["theme"][] = ["noir", "graphite", "midnight", "aurora", "vinyl", "light"];
+  const next = order[(order.indexOf(state.settings.theme ?? "noir") + 1) % order.length];
+  updateSettings({ theme: next });
+  const names: Record<AppSettings["theme"], string> = {
+    noir: "Studio Noir",
+    graphite: "Graphite Pro",
+    midnight: "Midnight Neon",
+    aurora: "Aurora Studio",
+    vinyl: "Analog Warm",
+    light: "Precision Light",
+  };
+  toast(`Theme gewechselt: ${names[next]}.`);
+}
+
+export function setHelpLevel(helpLevel: AppSettings["helpLevel"]): void {
+  updateSettings({ helpLevel });
+}
+
+export function setMotionMode(motionMode: AppSettings["motionMode"]): void {
+  updateSettings({ motionMode });
+}
+
+export function setLearningTourStep(step: number | null): void {
+  set({ learningTourStep: step });
+}
+
+/* ---------------- Berichte ---------------- */
+
+export function exportMusicReport(): void {
+  const t = state.track;
+  if (!t?.analysis) { toast("Kein analysierter Track geladen.", "warn"); return; }
+  const a = t.analysis, m = t.music;
+  const L: string[] = [];
+  L.push(`# Indieaner Analysebericht – ${t.name}`, "");
+  L.push(`Erstellt: ${new Date().toLocaleString("de-DE")} · 100 % lokal, ohne KI`);
+  L.push("", "## A. Track-Informationen", "");
+  L.push(`| Eigenschaft | Wert |`, `|---|---|`);
+  L.push(`| Dauer | ${fmtTime(t.duration)} |`);
+  L.push(`| Sample-Rate | ${t.sampleRate} Hz |`);
+  L.push(`| Kanäle | ${a.channelCount === 1 ? "Mono" : "Stereo"} |`);
+  L.push(`| Container | ${t.container} |`);
+  L.push(`| Dateigröße | ${t.fileSize ? (t.fileSize / 1e6).toFixed(2) + " MB" : "–"} |`);
+  L.push("", "## B. Musikalische Eigenschaften (algorithmische Schätzungen)", "");
+  if (m) {
+    L.push(`- **Tempo:** ${m.bpm} BPM (Kandidaten: ${m.bpmCandidates.map((c) => `${c.bpm} @ ${(c.score * 100).toFixed(0)} %`).join(", ")})`);
+    L.push(`- **Rhythmische Regelmäßigkeit:** ${(m.regularity * 100).toFixed(0)} % · ${m.assumedMeter}`);
+    L.push(`- **Tonart:** ${m.keyName} ${m.keyMode} (Konfidenz ${(m.keyConfidence * 100).toFixed(0)} %, Alternative: ${m.keyRunnerUp})`);
+    L.push(`- **Akkordfolge (erste 16 Takte):** ${m.chords.slice(0, 16).map((c) => c.label).join(" – ")}`);
+    L.push(`- **Abschnitte:** ${m.sections.map((s) => `${s.label} ${fmtTime(s.start)}–${fmtTime(s.end)} (${s.occurrences}×)`).join(" · ")}`);
+  } else L.push("- Musikanalyse nicht verfügbar.");
+  L.push("", "## C. Klangcharakter (Messwerte)", "");
+  L.push(`- Integrated Loudness: **${a.integratedLufs.toFixed(2)} LUFS**, LRA ${a.lra.toFixed(2)} LU, Crest ${a.crestDb.toFixed(2)} dB`);
+  L.push(`- True Peak: **${a.truePeakDb.toFixed(2)} dBTP**, Sample Peak ${a.samplePeakDb.toFixed(2)} dBFS`);
+  L.push(`- Spektraler Zentroid: ${a.spectralCentroid.toFixed(0)} Hz`);
+  if (m) {
+    L.push(`- Charakterachsen: ${m.character.map((c) => `${c.low} ↔ ${c.high}: ${(c.value * 100).toFixed(0)} (${c.measure})`).join("; ")}`);
+    L.push(`- Klangquellen-Hypothesen: ${m.instruments.map((i) => `${i.name} ${(i.confidence * 100).toFixed(0)} %`).join("; ")}`);
+    L.push(`- ${m.emotionHeuristic}`);
+  }
+  L.push("", "## D. Mix-Qualität (Befunde)", "");
+  if (t.findings.length === 0) L.push("- Keine Auffälligkeiten erkannt.");
+  for (const f of t.findings)
+    L.push(`- **[${f.severity.toUpperCase()}] ${f.title}** (${f.category}, ${f.certainty}) – ${f.measure} im Bereich ${f.range}. Ursache: ${f.cause} Vorschlag: ${f.suggestion} ${f.fixableInMastering ? "Im Mastering korrigierbar." : "Erfordert Mix-Revision."}`);
+  L.push("", "## E. Mastering-Empfehlung", "");
+  const profile = a.crestDb < 8 ? "Neutral (Material ist bereits verdichtet)" : a.lra > 9 ? "Warm (Dynamik erhalten)" : "Powerful (kontrollierte Verdichtung möglich)";
+  L.push(`- Empfohlenes Profil: **${profile}**`);
+  L.push(`- Ziellautheit ${state.settings.targetLufs} LUFS bei Ceiling ${state.settings.ceilingDb} dBTP.`);
+  L.push("", "## F. Vertrauenswürdigkeit", "");
+  L.push("- Loudness/True Peak: Messung nach ITU-R BS.1770 (4x-Oversampling) – **Fakt**.");
+  L.push("- Tempo/Tonart/Akkorde/Struktur: algorithmische Schätzungen mit ausgewiesener Konfidenz – **Schätzung**.");
+  L.push("- Emotionale Wirkung: einfache Heuristik – **Interpretation**, keine Messung.");
+  downloadText(`${t.name.replace(/\.[^.]+$/, "")}_Analysebericht.md`, L.join("\n"));
+  toast("Analysebericht (.md) exportiert.");
+}
+
+export const fmtTime = (s: number): string => {
+  const m = Math.floor(s / 60), r = s - m * 60;
+  return `${m}:${r.toFixed(1).padStart(4, "0")}`;
+};
+export const fmtTimeShort = (s: number): string => {
+  const m = Math.floor(s / 60), r = Math.floor(s - m * 60);
+  return `${m}:${String(r).padStart(2, "0")}`;
+};
+
+/* ---------------- Präzisions-Tuning (432 Hz etc.) & Brainwave ---------------- */
+
+export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, mode: PitchMode): Promise<void> {
+  const t = state.track;
+  if (!t || state.busy.active) return;
+  const ratio = targetA4Hz / sourceA4Hz;
+  if (Math.abs(ratio - 1) < 1e-5) { toast("Ziel- und Ausgangsfrequenz sind identisch.", "warn"); return; }
+  player.stop();
+  set({ busy: { active: true, label: `Präzisions-Pitching (${mode === "varispeed" ? "64-Tap Sinc" : "WSOLA Tempo-Lock"}) …`, fraction: 0.05 } });
+  await new Promise((r) => setTimeout(r, 20));
+  try {
+    // Immer ausgehend von der aktuellen Verarbeitungskopie bzw. vom Original?
+    // Ausgehend von rawOriginalChannels verhindert Qualitätsverlust durch mehrfaches Resampling!
+    const shifted = await applyPrecisionTuning(t.rawOriginalChannels, t.sampleRate, ratio, mode, (f) =>
+      progress(`Präzisions-Pitching → ${targetA4Hz.toFixed(2)} Hz`, f * 0.8)
+    );
+    progress("Re-Analyse nach Tuning …", 0.85);
+    const analysis = analyzeAudio(shifted, t.sampleRate);
+    const tuning = analyzeTuning(shifted, t.sampleRate);
+    let music: MusicAnalysis | null = t.music;
+    try { music = analyzeMusic(shifted, t.sampleRate); } catch { /* optional */ }
+    const findings = mixDiagnostics(analysis, music);
+    const tag = `${targetA4Hz.toFixed(2)} Hz (${mode === "varispeed" ? "Vari-Speed" : "Tempo-Lock"})`;
+    const otherTags = t.processingTags.filter((x) => !x.includes("Hz ("));
+    const updated: TrackState = {
+      ...t,
+      channels: shifted,
+      duration: shifted[0].length / t.sampleRate,
+      peaks: computeWavePeaks(shifted, 1600),
+      processingTags: [...otherTags, tag],
+      analysis, music, tuning, findings,
+    };
+    player.setVariantData("original", shifted, t.sampleRate, analysis.integratedLufs);
+    player.setVariantData("master", null, t.sampleRate, -240);
+    set({ track: updated, master: null, busy: { active: false, label: "", fraction: 1 } });
+    toast(`Track umgestimmt auf ${targetA4Hz.toFixed(2)} Hz (gemessen: ${tuning.detectedA4Hz.toFixed(2)} Hz). Original bleibt wiederherstellbar.`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Umstimmen fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+export async function resetTrackToOriginal(): Promise<void> {
+  const t = state.track;
+  if (!t || t.processingTags.length === 0) return;
+  player.stop();
+  const restored = t.rawOriginalChannels.map((c) => new Float32Array(c));
+  const analysis = analyzeAudio(restored, t.sampleRate);
+  const tuning = analyzeTuning(restored, t.sampleRate);
+  let music: MusicAnalysis | null = null;
+  try { music = analyzeMusic(restored, t.sampleRate); } catch { music = null; }
+  const findings = mixDiagnostics(analysis, music);
+  const updated: TrackState = {
+    ...t,
+    channels: restored,
+    duration: restored[0].length / t.sampleRate,
+    peaks: computeWavePeaks(restored, 1600),
+    processingTags: [],
+    analysis, music, tuning, findings,
+  };
+  player.setVariantData("original", restored, t.sampleRate, analysis.integratedLufs);
+  player.setVariantData("master", null, t.sampleRate, -240);
+  set({ track: updated, master: null });
+  toast("Unverändertes Original wiederhergestellt.");
+}
+
+export function setBrainwaveLayers(layers: BrainwaveLayer[]): void { set({ brainwaveLayers: layers }); }
+export function setBrainwaveMix(mixDb: number, fadeSec: number): void {
+  set({ brainwaveMixDb: mixDb, brainwaveFadeSec: fadeSec });
+}
+
+export function previewBrainwave(durationSec: number): void {
+  const sr = state.track?.sampleRate ?? 44100;
+  const dur = Math.min(180, Math.max(5, durationSec));
+  const [L, R] = synthesizeBrainwave(state.brainwaveLayers, dur, sr, Math.min(2, dur * 0.15));
+  const a = analyzeAudio([L, R], sr);
+  player.setVariantData("brainwave", [L, R], sr, a.integratedLufs);
+  set({ brainwavePreviewPeaks: computeWavePeaks([L, R], 800), brainwavePreviewDur: dur });
+  player.setVariant("brainwave");
+  void player.play(0);
+  toast(`Brainwave-Vorschau (${dur} s) gestartet.`);
+}
+
+export function exportBrainwaveWav(durationSec: number, bitDepth: 16 | 24 | 32): void {
+  const sr = state.track?.sampleRate ?? 44100;
+  const dur = Math.min(1800, Math.max(5, durationSec));
+  const [L, R] = synthesizeBrainwave(state.brainwaveLayers, dur, sr, Math.min(4, dur * 0.1));
+  const blob = encodeWav([L, R], sr, bitDepth, bitDepth !== 32);
+  downloadBlob(`Indieaner_Brainwave_${dur}s_${bitDepth}bit.wav`, blob);
+  toast(`Eigenständige Brainwave-WAV (${dur} s) exportiert.`);
+}
+
+export async function applyBrainwaveToTrack(): Promise<void> {
+  const t = state.track;
+  if (!t || state.busy.active) return;
+  const active = state.brainwaveLayers.filter((l) => l.on);
+  if (active.length === 0) { toast("Mindestens eine Ebene aktivieren.", "warn"); return; }
+  player.stop();
+  set({ busy: { active: true, label: "Brainwave-Ebenen werden eingemischt …", fraction: 0.3 } });
+  await new Promise((r) => setTimeout(r, 20));
+  try {
+    const mixed = mixBrainwaveIntoTrack(t.channels, t.sampleRate, state.brainwaveLayers, state.brainwaveMixDb, state.brainwaveFadeSec);
+    progress("Re-Analyse nach Integration …", 0.75);
+    const analysis = analyzeAudio(mixed, t.sampleRate);
+    const findings = mixDiagnostics(analysis, t.music);
+    const label = active.map((l) => l.kind === "binaural" ? "Binaural" : l.kind === "isochronic" ? "Isochron" : l.kind === "pink" ? "Pink" : "Brown").join("+");
+    const tag = `${label} (${state.brainwaveMixDb.toFixed(0)} dB)`;
+    const updated: TrackState = {
+      ...t,
+      channels: mixed,
+      peaks: computeWavePeaks(mixed, 1600),
+      processingTags: [...t.processingTags, tag],
+      analysis, findings,
+    };
+    player.setVariantData("original", mixed, t.sampleRate, analysis.integratedLufs);
+    player.setVariantData("master", null, t.sampleRate, -240);
+    set({ track: updated, master: null, busy: { active: false, label: "", fraction: 1 } });
+    toast(`Ebenen in Verarbeitungskopie eingemischt (${state.brainwaveMixDb} dB). Jetzt im Studio/Mastering weiterverarbeiten oder exportieren.`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Einmischen fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+/* ---------------- Playlist & DJ-Mix ---------------- */
+
+function setPlaylistSynced(playlist: PlaylistTrack[], extra?: Partial<AppState>, recordUndo = false): void {
+  if (recordUndo && state.playlist.length > 0) {
+    playlistUndoStack = [...playlistUndoStack.slice(-19), state.playlist.map((t) => ({ ...t }))];
+    playlistRedoStack = [];
+  }
+  liveDj.setPlaylist(playlist);
+  set({
+    playlist,
+    mixResult: null,
+    dj: liveDj.getSnapshot(),
+    canUndoPlaylist: playlistUndoStack.length > 0,
+    canRedoPlaylist: playlistRedoStack.length > 0,
+    ...extra,
+  });
+}
+
+function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: number, meta?: ParsedMeta): PlaylistTrack {
+  const analysis = analyzeAudio(channels, sampleRate);
+  const tuning = analyzeTuning(channels, sampleRate);
+  const bounds = detectSilenceBounds(channels, sampleRate, -50, 40);
+  let bpm = 120, keyPc = 9, keyName = "A", keyMode: "Dur" | "Moll" = "Moll";
+  let music: MusicAnalysis | null = null;
+  let cuePoints: { label: string; timeSec: number }[] = [{ label: "Start", timeSec: bounds.startSec }];
+  try {
+    music = analyzeMusic(channels, sampleRate);
+    bpm = music.bpm; keyPc = music.keyPc; keyName = music.keyName; keyMode = music.keyMode;
+    if (music.sections.length > 0) {
+      cuePoints = music.sections.slice(0, 4).map((s, idx) => ({
+        label: idx === 0 ? "Intro" : s.label.replace("Abschnitt ", "Part "),
+        timeSec: Math.max(bounds.startSec, s.start),
+      }));
+    }
+  } catch { /* Fallback */ }
+  const prof = deriveTrackProfile(analysis, music);
+  const parsed = meta ?? parseBasicMetadata(null, name);
+  // 7-Band-Energie normalisiert für generative Cover-Art (aus echter Analyse)
+  const bandDb = analysis.bands.map((b) => b.db);
+  const bMax = Math.max(...bandDb, -40), bMin = Math.min(...bandDb, -80);
+  const spectrumBands = bandDb.map((db) => (db - bMin) / Math.max(1e-6, bMax - bMin));
+  return {
+    id: `pl_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
+    name,
+    artist: parsed.artist,
+    album: parsed.album,
+    genre: parsed.genre,
+    year: parsed.year,
+    energy: prof.energy,
+    brightness: prof.brightness,
+    spectrumBands,
+    vocalScore: prof.vocalScore,
+    mood: prof.mood,
+    tags: prof.autoTags,
+    rating: 0,
+    playCount: 0,
+    channels,
+    sampleRate,
+    duration: channels[0].length / sampleRate,
+    bpm,
+    keyPc,
+    keyName,
+    keyMode,
+    camelot: toCamelot(keyPc, keyMode),
+    integratedLufs: analysis.integratedLufs,
+    detectedA4Hz: tuning.detectedA4Hz,
+    tuningConfidence: tuning.confidence,
+    transitionOut: "equal_power",
+    transitionSec: state.mixConfig.defaultTransitionSec,
+    favorite: false,
+    audibleStartSec: bounds.startSec,
+    audibleEndSec: bounds.endSec,
+    cuePoints,
+  };
+}
+
+export async function addFilesToPlaylist(files: FileList | File[]): Promise<void> {
+  // Nur Audiodateien aus Ordner- oder Mehrfachauswahl filtern
+  const arr = Array.from(files).filter((f) =>
+    f.type.startsWith("audio/") || /\.(wav|wave|flac|mp3|ogg|oga|m4a|aac|aif|aiff)$/i.test(f.name)
+  );
+  if (arr.length === 0) { toast("Keine unterstützten Audiodateien gefunden.", "warn"); return; }
+  set({ busy: { active: true, label: `Importiere ${arr.length} Track(s) in Bibliothek …`, fraction: 0.05 } });
+  const added: PlaylistTrack[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    progress(`Analysiere ${arr[i].name} (${i + 1}/${arr.length})`, (i + 0.5) / arr.length);
+    await new Promise((r) => setTimeout(r, 15));
+    try {
+      let headerBuf: ArrayBuffer | null = null;
+      if (arr[i].name.toLowerCase().endsWith(".mp3")) {
+        try { headerBuf = await arr[i].slice(0, 131072).arrayBuffer(); } catch { headerBuf = null; }
+      }
+      const meta = parseBasicMetadata(headerBuf, arr[i].name);
+      const src = await decodeAudioFile(arr[i]);
+      if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
+      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta));
+    } catch {
+      toast(`Übersprungen: „${arr[i].name}“ konnte nicht dekodiert werden.`, "warn");
+    }
+  }
+  const nextList = [...state.playlist, ...added];
+  setPlaylistSynced(nextList, { busy: { active: false, label: "", fraction: 1 } });
+  if (added.length) toast(`${added.length} Track(s) in die Musikbibliothek geladen (inkl. BPM, Camelot, Hot-Cues & A4).`);
+}
+
+export function addCurrentTrackToPlaylist(): void {
+  const t = state.track;
+  if (!t) { toast("Kein Track im Studio geladen.", "warn"); return; }
+  const a = t.analysis ?? analyzeAudio(t.channels, t.sampleRate);
+  const tu = t.tuning ?? analyzeTuning(t.channels, t.sampleRate);
+  const bounds = detectSilenceBounds(t.channels, t.sampleRate, -50, 40);
+  const m = t.music;
+  const cuePoints = m && m.sections.length > 0
+    ? m.sections.slice(0, 4).map((s, idx) => ({ label: idx === 0 ? "Intro" : s.label.replace("Abschnitt ", "Part "), timeSec: Math.max(bounds.startSec, s.start) }))
+    : [{ label: "Start", timeSec: bounds.startSec }];
+  const item: PlaylistTrack = {
+    id: `pl_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
+    name: t.name,
+    channels: t.channels.map((c) => new Float32Array(c)),
+    sampleRate: t.sampleRate,
+    duration: t.duration,
+    bpm: m?.bpm ?? 120,
+    keyPc: m?.keyPc ?? 9,
+    keyName: m?.keyName ?? "A",
+    keyMode: m?.keyMode ?? "Moll",
+    camelot: toCamelot(m?.keyPc ?? 9, m?.keyMode ?? "Moll"),
+    integratedLufs: a.integratedLufs,
+    detectedA4Hz: tu.detectedA4Hz,
+    tuningConfidence: tu.confidence,
+    transitionOut: "equal_power",
+    transitionSec: state.mixConfig.defaultTransitionSec,
+    favorite: false,
+    audibleStartSec: bounds.startSec,
+    audibleEndSec: bounds.endSec,
+    cuePoints,
+  };
+  setPlaylistSynced([...state.playlist, item]);
+  toast(`„${t.name}“ zur Musikbibliothek hinzugefügt.`);
+}
+
+export async function addDemoSetToPlaylist(): Promise<void> {
+  set({ busy: { active: true, label: "Erzeuge 3-Track-Demo-Set …", fraction: 0.1 } });
+  await new Promise((r) => setTimeout(r, 20));
+  const variants: DemoVariant[] = ["dm92", "am100", "em122"];
+  const added: PlaylistTrack[] = [];
+  for (let i = 0; i < variants.length; i++) {
+    progress(`Synthetisiere & analysiere Demo ${i + 1}/3`, (i + 0.5) / 3);
+    await new Promise((r) => setTimeout(r, 15));
+    const d = generateDemoTrack(44100, variants[i]);
+    // auf ~22 s kürzen für schnelle Demo-Übergänge
+    const short = d.channels.map((c) => c.slice(0, Math.min(c.length, 44100 * 22)));
+    added.push(makePlaylistTrack(d.name, short, d.sampleRate));
+  }
+  const nextList = [...state.playlist, ...added];
+  const rand = pickRandomTransitions(nextList, state.mixConfig.enabledRandomPool, state.mixConfig.bpmAwareRandom);
+  const withTrans = nextList.map((tr, i) => ({ ...tr, transitionOut: rand[i] }));
+  setPlaylistSynced(withTrans, { busy: { active: false, label: "", fraction: 1 } });
+  toast("3 Demo-Tracks (92 / 100 / 122 BPM · 7A/8A/9A · 440/442 Hz) geladen & Übergänge gewürfelt – bereit für Live-DJ!");
+}
+
+export function removePlaylistTrack(id: string): void {
+  setPlaylistSynced(state.playlist.filter((t) => t.id !== id), undefined, true);
+}
+
+export function movePlaylistTrack(idx: number, dir: -1 | 1): void {
+  const list = [...state.playlist];
+  const target = idx + dir;
+  if (target < 0 || target >= list.length) return;
+  [list[idx], list[target]] = [list[target], list[idx]];
+  setPlaylistSynced(list, undefined, true);
+}
+
+export function updatePlaylistTrack(id: string, patch: Partial<PlaylistTrack>): void {
+  const prev = state.playlist.find((t) => t.id === id);
+  let nextPrefs = state.userMixPrefs;
+  if (prev && (patch.transitionOut !== undefined || patch.transitionSec !== undefined)) {
+    nextPrefs = recordUserMixPref(patch.transitionOut ?? prev.transitionOut, patch.transitionSec ?? prev.transitionSec);
+  }
+  setPlaylistSynced(
+    state.playlist.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    { userMixPrefs: nextPrefs },
+    true
+  );
+}
+
+export function toggleTrackTag(id: string, tag: string): void {
+  const list = state.playlist.map((t) => {
+    if (t.id !== id) return t;
+    const cur = t.tags ?? [];
+    return { ...t, tags: cur.includes(tag) ? cur.filter((x) => x !== tag) : [...cur, tag] };
+  });
+  setPlaylistSynced(list);
+}
+
+export function setTrackRating(id: string, rating: number): void {
+  const r = Math.min(5, Math.max(0, Math.round(rating)));
+  setPlaylistSynced(state.playlist.map((t) => (t.id === id ? { ...t, rating: r, favorite: r >= 4 ? true : t.favorite } : t)));
+}
+
+export function undoPlaylist(): void {
+  const prev = playlistUndoStack.pop();
+  if (!prev) return;
+  playlistRedoStack.push(state.playlist.map((t) => ({ ...t })));
+  setPlaylistSynced(prev);
+  toast("Letzte Playlist-Änderung rückgängig gemacht.");
+}
+
+export function redoPlaylist(): void {
+  const next = playlistRedoStack.pop();
+  if (!next) return;
+  playlistUndoStack.push(state.playlist.map((t) => ({ ...t })));
+  setPlaylistSynced(next);
+  toast("Playlist-Änderung wiederhergestellt.");
+}
+
+export function applyMixPersonality(id: MixPersonalityId): void {
+  const pers = getMixPersonality(id);
+  const nextCfg: PlaylistMixConfig = {
+    ...state.mixConfig,
+    defaultTransitionSec: pers.defaultSec,
+    enabledRandomPool: [...pers.preferredPool],
+  };
+  const updated = state.playlist.map((tr, i, arr) => {
+    if (i >= arr.length - 1) return tr;
+    const info = analyzeTransitionPair(tr, arr[i + 1], id, state.userMixPrefs);
+    return { ...tr, transitionOut: info.recommendedType, transitionSec: info.recommendedSec };
+  });
+  setPlaylistSynced(updated, { mixPersonality: id, dramaturgyArc: pers.defaultArc, mixConfig: nextCfg }, true);
+  toast(`Mix-Persönlichkeit „${pers.name}“ angewendet (${pers.tagline}).`);
+}
+
+export function applyDramaturgy(arcId: DramaturgyArcId): void {
+  const ordered = arrangeByDramaturgy(state.playlist, arcId, state.mixPersonality);
+  const withTransitions = ordered.map((tr, i, arr) => {
+    if (i >= arr.length - 1) return tr;
+    const info = analyzeTransitionPair(tr, arr[i + 1], state.mixPersonality, state.userMixPrefs);
+    return { ...tr, transitionOut: info.recommendedType, transitionSec: info.recommendedSec };
+  });
+  setPlaylistSynced(withTransitions, { dramaturgyArc: arcId }, true);
+  toast("Playlist entlang der gewählten Dramaturgie optimiert & alle Übergänge erklärt berechnet.");
+}
+
+/** Berechnet beim Tausch eines Tracks nur die direkt angrenzenden Übergänge neu (stabiler Mix!). */
+export function recalculateTransitionAt(index: number): void {
+  const arr = state.playlist;
+  if (index < 0 || index >= arr.length - 1) return;
+  const info = analyzeTransitionPair(arr[index], arr[index + 1], state.mixPersonality, state.userMixPrefs);
+  const next = arr.map((tr, i) =>
+    i === index ? { ...tr, transitionOut: info.recommendedType, transitionSec: info.recommendedSec } : tr
+  );
+  setPlaylistSynced(next, undefined, true);
+  toast(`Übergang ${index + 1} → ${index + 2} neu berechnet: ${info.category} (${info.recommendedType}, ${info.recommendedSec} s).`);
+}
+
+export function applyOrderedIds(ids: string[]): void {
+  const byId = new Map(state.playlist.map((t) => [t.id, t]));
+  const ordered = ids.map((id) => byId.get(id)).filter((x): x is PlaylistTrack => !!x);
+  const rest = state.playlist.filter((t) => !ids.includes(t.id));
+  const combined = [...ordered, ...rest];
+  setPlaylistSynced(combined, undefined, true);
+  toast(`${ordered.length} gefundene Track(s) an den Anfang der Queue sortiert.`);
+}
+
+export function mergeDuplicateTracksAction(): void {
+  const groups = findDuplicateTracks(state.playlist);
+  if (groups.length === 0) { toast("Keine Duplikate in der Bibliothek gefunden."); return; }
+  const drop = new Set<string>();
+  for (const g of groups) g.ids.slice(1).forEach((id) => drop.add(id));
+  setPlaylistSynced(state.playlist.filter((t) => !drop.has(t.id)), undefined, true);
+  toast(`${drop.size} Duplikat(e) entfernt (jeweils erste Version behalten).`);
+}
+
+export function resetLearnedMixProfile(): void {
+  set({ userMixPrefs: resetUserMixPrefs() });
+  toast("Gelerntes lokales Mixprofil zurückgesetzt.");
+}
+
+export function exportSingleTransitionWav(index: number): void {
+  const a = state.playlist[index];
+  const b = state.playlist[index + 1];
+  if (!a || !b) return;
+  const sr = a.sampleRate;
+  const ov = Math.min(Math.round(a.transitionSec * sr), Math.floor(Math.min(a.channels[0].length, b.channels[0].length) * 0.45));
+  const sA = ensureStereo(a.channels);
+  const sB = ensureStereo(b.channels);
+  const [L, R] = renderTransitionSegment(
+    [sA[0].subarray(sA[0].length - ov), sA[1].subarray(sA[1].length - ov)],
+    [sB[0].subarray(0, ov), sB[1].subarray(0, ov)],
+    a.transitionOut, sr, a.bpm, b.bpm
+  );
+  const blob = encodeWav([L, R], sr, 24, true);
+  downloadBlob(`MUSCAL_Transition_${index + 1}to${index + 2}_${a.transitionOut}.wav`, blob);
+  toast(`Übergang ${index + 1} → ${index + 2} (${a.transitionOut}) separat als 24-bit WAV exportiert.`);
+}
+
+export function exportSingleLibraryTrackWav(id: string): void {
+  const tr = state.playlist.find((t) => t.id === id);
+  if (!tr) return;
+  const blob = encodeWav(tr.channels, tr.sampleRate, 24, true);
+  downloadBlob(`${tr.name.replace(/\.[^.]+$/, "")}_export_24bit.wav`, blob);
+  toast(`„${tr.name}“ als 24-bit WAV exportiert.`);
+}
+
+export function activateMasterVersion(id: string): void {
+  const ver = state.masterVersions.find((v) => v.id === id);
+  if (!ver) return;
+  player.setVariantData("master", ver.snapshot.channels, ver.snapshot.sampleRate, ver.snapshot.analysis.integratedLufs);
+  set({ master: ver.snapshot, activeMasterVersionId: ver.id });
+  toast(`Master-Version „${ver.label}“ aktiviert – sofort über A/B vergleichbar.`);
+}
+
+export function applyFeelControl(feelId: string): void {
+  const feel = FEEL_CONTROLS.find((f) => f.id === feelId);
+  if (!feel) return;
+  const cur = masterBus.getFx();
+  const patch: Partial<MasterFxParams> = {};
+  for (const [k, delta] of Object.entries(feel.fxDelta) as [keyof MasterFxParams, number][]) {
+    patch[k] = cur[k] + delta;
+  }
+  masterBus.setFx(patch);
+  masterBus.setPartySafe({ fxBypass: false });
+  if (feel.transitionSecDelta) {
+    const nextSec = Math.min(20, Math.max(2, state.mixConfig.defaultTransitionSec + feel.transitionSecDelta));
+    setMixConfig({ defaultTransitionSec: nextSec });
+  }
+  const nextCount = (state.feelCounts[feelId] ?? 0) + 1;
+  set({
+    masterFx: masterBus.getFx(),
+    sceneBypass: false,
+    feelCounts: { ...state.feelCounts, [feelId]: nextCount },
+  });
+  toast(`Feel „${feel.label}“ (×${nextCount}): ${feel.explanation}.`);
+}
+
+export function setSleepTimer(minutes: number): void {
+  if (sleepInterval !== null) { window.clearInterval(sleepInterval); sleepInterval = null; }
+  if (minutes <= 0) {
+    set({ sleepTimerEndsAt: null });
+    toast("Sleep-Timer deaktiviert.");
+    return;
+  }
+  const endsAt = Date.now() + minutes * 60 * 1000;
+  set({ sleepTimerEndsAt: endsAt });
+  sleepInterval = window.setInterval(() => {
+    const left = endsAt - Date.now();
+    if (left <= 0) {
+      if (sleepInterval !== null) { window.clearInterval(sleepInterval); sleepInterval = null; }
+      player.pause();
+      if (liveDj.getSnapshot().playing) liveDj.togglePlay();
+      set({ sleepTimerEndsAt: null });
+      toast("Sleep-Timer abgelaufen – Wiedergabe pausiert.");
+    }
+  }, 1000);
+  toast(`Sleep-Timer gestellt: Wiedergabe stoppt in ${minutes} Min.`);
+}
+
+export function setShowWelcomeAssistant(open: boolean): void {
+  set({ showWelcomeAssistant: open });
+}
+
+export function transferLoopToPlaylist(slotId: number): void {
+  const audio = loopStation.getSlotAudio(slotId);
+  if (!audio) { toast("Loop-Slot ist leer.", "warn"); return; }
+  const tr = makePlaylistTrack(`MUSCAL_${audio.label}_${Date.now().toString().slice(-4)}.wav`, audio.channels, audio.sampleRate);
+  setPlaylistSynced([...state.playlist, tr], undefined, true);
+  toast(`„${audio.label}“ in die gemeinsame Musikbibliothek & DJ-Queue übernommen.`);
+}
+
+export function transferLoopToStudio(slotId: number): void {
+  const audio = loopStation.getSlotAudio(slotId);
+  if (!audio) { toast("Loop-Slot ist leer.", "warn"); return; }
+  adoptSource(`MUSCAL_${audio.label}.wav`, 0, "Loop Station (32-bit Float)", 32, audio.channels, audio.sampleRate);
+  set({ experienceMode: "pro", page: "studio" });
+  toast(`„${audio.label}“ direkt ins Pro Mastering Studio übernommen.`);
+}
+
+export function exportLoopSlotWav(slotId: number): void {
+  const audio = loopStation.getSlotAudio(slotId);
+  if (!audio) return;
+  const blob = encodeWav(audio.channels, audio.sampleRate, 24, true);
+  downloadBlob(`MUSCAL_${audio.label.replace(/\s+/g, "_")}_24bit.wav`, blob);
+  toast(`„${audio.label}“ als 24-bit WAV exportiert.`);
+}
+
+export function toggleFavoriteTrack(id: string): void {
+  setPlaylistSynced(state.playlist.map((t) => (t.id === id ? { ...t, favorite: !t.favorite } : t)));
+}
+
+export function loadLibraryTrackIntoStudio(id: string): void {
+  const tr = state.playlist.find((x) => x.id === id);
+  if (!tr) return;
+  adoptSource(tr.name, 0, "Bibliothek (32-bit Float)", 32, tr.channels.map((c) => new Float32Array(c)), tr.sampleRate);
+  set({ experienceMode: "pro", page: "studio" });
+  toast(`„${tr.name}“ im Studio / Pro geöffnet – bereit zum Mastern.`);
+}
+
+export function setMixConfig(patch: Partial<PlaylistMixConfig>): void {
+  const next = { ...state.mixConfig, ...patch };
+  let playlist = state.playlist;
+  if (patch.defaultTransitionSec !== undefined) {
+    playlist = playlist.map((t) => ({ ...t, transitionSec: patch.defaultTransitionSec! }));
+  }
+  if (patch.normalizeLufs !== undefined || patch.targetLufs !== undefined) {
+    liveDj.setNormalize(next.normalizeLufs, next.targetLufs);
+  }
+  if (patch.targetA4Hz !== undefined && state.dj.liveTuneEnabled) {
+    liveDj.setLiveTuning(true, next.targetA4Hz);
+  }
+  setPlaylistSynced(playlist, { mixConfig: next });
+}
+
+export function randomizePlaylistTransitions(seed?: number): void {
+  if (state.playlist.length < 2) { toast("Mindestens 2 Tracks in der Playlist nötig.", "warn"); return; }
+  const picked = pickRandomTransitions(
+    state.playlist,
+    state.mixConfig.enabledRandomPool,
+    state.mixConfig.bpmAwareRandom,
+    seed
+  );
+  setPlaylistSynced(state.playlist.map((t, i) => ({ ...t, transitionOut: picked[i] })));
+  toast("Übergänge regelgestützt zufällig neu ausgewählt.");
+}
+
+export function sortPlaylistBy(mode: "harmonic" | "bpm_asc" | "bpm_desc"): void {
+  const list = mode === "harmonic"
+    ? sortPlaylistHarmonic(state.playlist)
+    : [...state.playlist].sort((a, b) => (mode === "bpm_asc" ? a.bpm - b.bpm : b.bpm - a.bpm));
+  setPlaylistSynced(list);
+  toast(mode === "harmonic" ? "Playlist harmonisch nach Camelot Wheel & BPM sortiert." : "Playlist nach BPM sortiert.");
+}
+
+/* ---------------- Live-DJ & Global-Player-Steuerung ---------------- */
+
+export function djPlayTrack(index: number, startSec?: number): void {
+  const tr = state.playlist[index];
+  if (tr) {
+    const updated = state.playlist.map((item, i) =>
+      i === index ? { ...item, playCount: (item.playCount ?? 0) + 1, lastPlayedAt: Date.now() } : item
+    );
+    liveDj.setPlaylist(updated);
+    set({ playlist: updated });
+  }
+  liveDj.playTrack(index, startSec);
+}
+
+/** Startet eine Queue (z. B. einen Auto-Mix oder „Weiter hören“) an Position 0. */
+export function playQueue(ids: string[], startIndex = 0): void {
+  const byId = new Map(state.playlist.map((t) => [t.id, t]));
+  const queue = ids.map((id) => byId.get(id)).filter((x): x is PlaylistTrack => !!x);
+  if (queue.length === 0) return;
+  // Reihenfolge der Bibliothek = Queue; übrige Tracks hinten an
+  const rest = state.playlist.filter((t) => !ids.includes(t.id));
+  const next = [...queue, ...rest];
+  liveDj.setPlaylist(next);
+  set({ playlist: next, mixResult: null, experienceMode: "party", partyLevel: "easy", dj: liveDj.getSnapshot() });
+  djPlayTrack(Math.min(queue.length - 1, Math.max(0, startIndex)));
+}
+
+export function toggleHomeFavorite(id: string): void {
+  setPlaylistSynced(state.playlist.map((t) => (t.id === id ? { ...t, favorite: !t.favorite } : t)));
+}
+
+/** Lädt die Demo-Bibliothek (3 Tracks) und startet sofort die Wiedergabe. */
+export async function startInstantDemoPlayback(): Promise<void> {
+  if (state.playlist.length === 0) {
+    await addDemoSetToPlaylist();
+  }
+  const first = state.playlist.findIndex((t) => t.id !== liveDj.getSnapshot().deckA.trackId);
+  djPlayTrack(first >= 0 ? first : 0);
+  set({ experienceMode: "party", partyLevel: "easy" });
+}
+export function djTogglePlay(): void { liveDj.togglePlay(); }
+export function djStop(): void { liveDj.stopAll(); }
+export function djNext(): void { liveDj.next(); }
+export function djPrev(): void { liveDj.prev(); }
+export function djSeek(sec: number): void { liveDj.seekActive(sec); }
+export function djTriggerTransitionNow(): void { liveDj.triggerTransitionNow(); }
+export function djSetCrossfader(v: number): void { liveDj.setCrossfader(v); }
+export function djSetAutoDj(on: boolean): void { liveDj.setAutoDj(on); }
+export function djSetShuffle(on: boolean): void { liveDj.setShuffle(on); }
+export function djSetRepeat(mode: RepeatMode): void { liveDj.setRepeat(mode); }
+export function djSetLive432(on: boolean, hz?: number): void {
+  liveDj.setLiveTuning(on, hz ?? state.mixConfig.targetA4Hz);
+  toast(on ? `Live-Wiedergabe auf ${(hz ?? state.mixConfig.targetA4Hz).toFixed(2)} Hz umgestellt (Echtzeit).` : "Live-Stimmung zurück auf Original.");
+}
+export function djSetDeckEq(id: DeckId, patch: Partial<DeckEqState>): void { liveDj.setDeckEq(id, patch); }
+
+export function setGlobalVolume(v: number): void {
+  const clamped = Math.min(1, Math.max(0, v));
+  player.setVolume(clamped);
+  liveDj.setVolume(clamped);
+  set({ masterVolume: clamped });
+}
+
+export function setGlobalMono(on: boolean): void {
+  player.setMono(on);
+  liveDj.setMono(on);
+  set({ monoMonitor: on });
+}
+
+export function djLoadToDeck(id: DeckId, index: number, autoplay = true): void {
+  liveDj.loadTrackToDeck(id, index, autoplay);
+}
+export function djToggleDeckPlay(id: DeckId): void { liveDj.toggleDeckPlay(id); }
+export function djSeekDeck(id: DeckId, sec: number): void { liveDj.seekDeck(id, sec); }
+export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); }
+
+/* ---------------- Dual Experience Layer (Party / Pro · Scenes · Master Control) ---------------- */
+
+/**
+ * ExperienceModeManager: Wechselt ausschließlich die sichtbare Bedienoberfläche.
+ * Wiedergabe, aktive Audio-Engine, Tuning, EQ, Szenen & Session bleiben 100 % unterbrechungsfrei erhalten!
+ */
+let bannerTimer: number | null = null;
+export function setExperienceMode(mode: ExperienceMode): void {
+  if (state.experienceMode === mode) return;
+  const audioLive = state.playing || state.dj.playing || state.playgroundRunning;
+  const tuneNote = state.masterTuningMode !== "original" ? ` · ${state.masterTargetHz.toFixed(0)} Hz aktiv` : "";
+  const banner = audioLive
+    ? `1 Engine aktiv · Audio läuft nahtlos weiter${tuneNote}`
+    : `1 Engine synchron${tuneNote}`;
+  set({ experienceMode: mode, contextBanner: banner });
+  if (typeof window !== "undefined") {
+    if (bannerTimer) window.clearTimeout(bannerTimer);
+    bannerTimer = window.setTimeout(() => set({ contextBanner: null }), 2600);
+  }
+}
+
+export function setPartyLevel(level: PartyLevel): void {
+  set({ partyLevel: level });
+}
+
+/**
+ * ScenePresetEngine: Lädt ein dokumentiertes Klang-Szenen-Preset in die gemeinsame Audio-Engine.
+ * Aktualisiert konsistent Master FX, ggf. 432-Hz-Stimmung und das korrespondierende Pro-Profil.
+ */
+export function applySoundScene(id: SceneId): void {
+  if (id === "neutral") {
+    masterBus.setFx({ ...NEUTRAL_FX });
+    masterBus.setPartySafe({ fxBypass: false });
+    set({ activeSceneId: "neutral", sceneBypass: false, masterFx: masterBus.getFx(), feelCounts: {} });
+    toast("Klang-Szene & Feel-Controls zurückgesetzt (Neutral – linearer Durchgang).");
+    return;
+  }
+  const scene = getScenePreset(id);
+  if (!scene) return;
+  masterBus.setFx({ ...scene.fx });
+  masterBus.setPartySafe({ fxBypass: false });
+  if (scene.suggestedTuningHz !== null) {
+    setUnifiedTuning("432", scene.suggestedTuningHz);
+  }
+  // Pro-Profil synchron vormerken (ohne bestehende manuelle Kette zu zerstören)
+  if (state.profile !== "custom") {
+    setProfile(scene.proProfile, scene.proIntensity);
+  }
+  set({ activeSceneId: id, sceneBypass: false, masterFx: masterBus.getFx() });
+  toast(`Klang-Szene „${scene.name}“ aktiviert (${scene.tagline}).`);
+}
+
+export function toggleSceneBypass(): void {
+  const next = !state.partySafe.fxBypass;
+  masterBus.setPartySafe({ fxBypass: next });
+  set({ sceneBypass: next, partySafe: masterBus.getPartySafe() });
+  toast(next ? "Master FX & Klang-Szene auf Bypass (Originalsignal)." : "Master FX & Klang-Szene wieder aktiv.");
+}
+
+export function updateMasterFx(patch: Partial<MasterFxParams>): void {
+  masterBus.setFx(patch);
+  set({ masterFx: masterBus.getFx() });
+}
+
+export function updatePartySafe(patch: Partial<PartySafeState>): void {
+  masterBus.setPartySafe(patch);
+  set({ partySafe: masterBus.getPartySafe() });
+}
+
+/**
+ * Einheitliche Klangstimmung (Master Control): synchronisiert Party Live-DJ,
+ * Playlist Auto-Tuning und Pro Mastering Zielstimmung ohne doppelte Zustände!
+ */
+export function setUnifiedTuning(mode: MasterTuningMode, customHz?: number): void {
+  const hz = mode === "432" ? 432.0
+    : mode === "440" ? 440.0
+    : mode === "528" ? 443.994
+    : customHz !== undefined ? Math.min(480, Math.max(380, customHz)) : state.masterTargetHz;
+  const enabled = mode !== "original";
+  liveDj.setLiveTuning(enabled, hz);
+  creativeSynth.setA4(enabled ? hz : 440.0);
+  set({
+    masterTuningMode: mode,
+    masterTargetHz: hz,
+    mixConfig: { ...state.mixConfig, autoTuneEnabled: enabled, targetA4Hz: hz },
+    dj: liveDj.getSnapshot(),
+  });
+}
+
+/* ---------------- Frequency Playground ---------------- */
+
+export function togglePlayground(): void {
+  if (playground.isRunning()) {
+    playground.stop();
+  } else {
+    playground.start();
+  }
+}
+export function updatePlayground(patch: Partial<PlaygroundParams>): void {
+  playground.setParams(patch);
+}
+export function triggerPlaygroundSweep(): void {
+  if (!playground.isRunning()) playground.start();
+  playground.triggerFilterSweep(160, 7400, 4.0);
+  toast("Resonanz-Filter-Sweep gestartet (160 Hz → 7,4 kHz).");
+}
+
+/* ---------------- Ein-Klick-Workflow: „Mach den Sound besser“ ---------------- */
+
+export async function runOneClickImprove(): Promise<void> {
+  if (state.busy.active) return;
+
+  // Quelle finden: Entweder geladener Studio-Track, oder aktiv spielendes DJ-Deck, oder 1. Playlist-Track!
+  let targetTrack = state.track;
+  if (!targetTrack && state.playlist.length > 0) {
+    const snap = liveDj.getSnapshot();
+    const deck = snap.activeDeck === "A" ? snap.deckA : snap.deckB;
+    const idx = deck.trackIndex >= 0 ? deck.trackIndex : 0;
+    const tr = state.playlist[idx];
+    if (tr) {
+      // Direkt synchron als Studio-Verarbeitungskopie übernehmen, damit Analyse + Mastering sauber laufen
+      const analysis = analyzeAudio(tr.channels, tr.sampleRate);
+      const tuning = analyzeTuning(tr.channels, tr.sampleRate);
+      let music: MusicAnalysis | null = null;
+      try { music = analyzeMusic(tr.channels, tr.sampleRate); } catch { music = null; }
+      const findings = mixDiagnostics(analysis, music);
+      targetTrack = {
+        name: tr.name, fileSize: 0, container: "Bibliothek (32-bit Float)", bitDepth: 32,
+        channels: tr.channels.map((c) => new Float32Array(c)),
+        rawOriginalChannels: tr.channels.map((c) => new Float32Array(c)),
+        processingTags: [],
+        sampleRate: tr.sampleRate, duration: tr.duration,
+        peaks: computeWavePeaks(tr.channels, 1600),
+        analysis, music, tuning, findings,
+      };
+      player.setVariantData("original", targetTrack.channels, targetTrack.sampleRate, analysis.integratedLufs);
+      set({ track: targetTrack });
+    }
+  }
+
+  if (!targetTrack) {
+    toast("Bitte zuerst einen Song oder das Demo-Set laden.", "warn");
+    return;
+  }
+
+  set({
+    improveFlow: {
+      open: true, running: true, trackName: targetTrack.name,
+      findingsSummary: [], actionsSummary: [],
+      beforeLufs: targetTrack.analysis?.integratedLufs ?? -20, afterLufs: -14,
+      beforeTp: targetTrack.analysis?.truePeakDb ?? -1, afterTp: -1,
+      qaStatus: "PASS",
+    },
+  });
+
+  // Sicherstellen, dass Analyse vorliegt
+  if (!targetTrack.analysis) {
+    const a = analyzeAudio(targetTrack.channels, targetTrack.sampleRate);
+    const findings = mixDiagnostics(a, targetTrack.music);
+    targetTrack = { ...targetTrack, analysis: a, findings };
+    set({ track: targetTrack });
+  }
+
+  // Konservatives Profil anhand der gemessenen Dynamik wählen (regelbasiert, keine KI)
+  const a0 = targetTrack.analysis!;
+  const chosenProfile: Exclude<ProfileId, "custom"> = a0.crestDb < 8 ? "neutral" : a0.lra > 9 ? "warm" : "powerful";
+  setProfile(chosenProfile, 72);
+
+  await startMastering();
+  const m = state.master;
+  if (!m) {
+    set({ improveFlow: null });
+    return;
+  }
+
+  // Lautheitsangepassten A/B-Vergleich vorbereiten & Vorschau starten
+  player.setMatch(true);
+  player.setVariant("master");
+  if (liveDj.getSnapshot().playing) liveDj.togglePlay();
+  void player.play(0);
+
+  set({
+    improveFlow: {
+      open: true,
+      running: false,
+      trackName: targetTrack.name,
+      findingsSummary: targetTrack.findings.length > 0
+        ? targetTrack.findings.slice(0, 4).map((f) => `${f.title} (${f.measure})`)
+        : ["Kein kritischer Mix-Fehler – sanfte Pegel- & Klangoptimierung vorgeschlagen."],
+      actionsSummary: m.decisions.slice(0, 5).map((d) => `${d.title}: ${d.action}`),
+      beforeLufs: a0.integratedLufs,
+      afterLufs: m.analysis.integratedLufs,
+      beforeTp: a0.truePeakDb,
+      afterTp: m.analysis.truePeakDb,
+      qaStatus: qaOverall(m.qa),
+    },
+  });
+}
+
+export function acceptOneClickImprove(): void {
+  const m = state.master;
+  const t = state.track;
+  if (m && t) {
+    // Master-Ergebnis auch in der passenden Bibliotheksspur aktualisieren, falls vorhanden
+    const idx = state.playlist.findIndex((p) => p.name === t.name);
+    if (idx >= 0) {
+      const updated = state.playlist.map((p, i) =>
+        i === idx
+          ? {
+            ...p,
+            channels: m.channels.map((c) => new Float32Array(c)),
+            duration: m.duration,
+            integratedLufs: m.analysis.integratedLufs,
+          }
+          : p
+      );
+      setPlaylistSynced(updated);
+    }
+    toast("Verbesserung übernommen – Master steht im Player, DJ-Set & Export bereit.");
+  }
+  set({ improveFlow: null });
+}
+
+export function openImproveInPro(): void {
+  set({ improveFlow: null, experienceMode: "pro", page: "mastering" });
+  toast("In die Pro Extension gewechselt – alle DSP-Parameter & das Entscheidungsprotokoll sind geladen.");
+}
+
+export function dismissOneClickImprove(): void {
+  if (player.playing) player.pause();
+  set({ improveFlow: null });
+}
+
+/* ---------------- Party-Session: Live-Aufnahme & Lokale Persistenz ---------------- */
+
+export function toggleLiveRecording(): void {
+  const ctx = getAudioContext();
+  if (masterBus.isRecording()) {
+    const rec = masterBus.stopRecording();
+    set({ recording: false, lastRecording: rec });
+    if (rec) {
+      toast(`Live-Mix aufgenommen (${fmtTime(rec.durationSec)} · 24-bit WAV bereit zum Download oder Mastern).`);
+    }
+  } else {
+    masterBus.startRecording(ctx);
+    set({ recording: true });
+    toast("Live-Aufnahme gestartet – der gesamte Master-Ausgang wird verlustfrei mitgeschnitten.");
+  }
+}
+
+export function downloadLastRecording(): void {
+  const rec = state.lastRecording;
+  if (!rec) return;
+  downloadBlob(`Indieaner_PartySession_${Math.round(rec.durationSec)}s_24bit.wav`, rec.blob);
+  toast("Aufgenommener Live-Mix als 24-bit WAV heruntergeladen.");
+}
+
+export function loadRecordingIntoStudio(): void {
+  const rec = state.lastRecording;
+  if (!rec) return;
+  adoptSource(
+    `PartySession_${Math.round(rec.durationSec)}s.wav`,
+    rec.blob.size,
+    "Live-Aufnahme (24-bit WAV)",
+    24,
+    rec.channels.map((c) => new Float32Array(c)),
+    rec.sampleRate
+  );
+  set({ experienceMode: "pro", page: "studio" });
+  toast("Live-Aufnahme im Pro Studio geöffnet – bereit für Analyse, Mastering & Export.");
+}
+
+export async function refreshPartySessions(): Promise<void> {
+  try {
+    const list = await idb.listSessions();
+    list.sort((a, b) => b.savedAt - a.savedAt);
+    set({ partySessions: list });
+  } catch { /* IndexedDB optional */ }
+}
+
+export async function saveCurrentPartySession(customName?: string): Promise<void> {
+  if (state.playlist.length === 0) {
+    toast("Keine Tracks in der Party-Session vorhanden.", "warn");
+    return;
+  }
+  const snap = liveDj.getSnapshot();
+  const activeDeck = snap.activeDeck === "A" ? snap.deckA : snap.deckB;
+  const totalDur = state.playlist.reduce((s, tr) => s + tr.duration, 0);
+  const ses: StoredPartySession = {
+    id: `ses_${Date.now()}`,
+    name: customName?.trim() || `Party-Session ${new Date().toLocaleDateString("de-DE")} ${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`,
+    savedAt: Date.now(),
+    trackCount: state.playlist.length,
+    totalDurationSec: totalDur,
+    activeDeck: snap.activeDeck,
+    activeTrackIndex: Math.max(0, activeDeck.trackIndex),
+    positionSec: activeDeck.position,
+    crossfader: snap.crossfader,
+    activeSceneId: state.activeSceneId,
+    sceneBypass: state.partySafe.fxBypass,
+    masterFxJson: JSON.stringify(state.masterFx),
+    liveTuneEnabled: snap.liveTuneEnabled,
+    targetA4Hz: snap.liveTargetA4Hz,
+    partyLevel: state.partyLevel,
+    mixConfigJson: JSON.stringify(state.mixConfig),
+    tracks: state.playlist.map((tr) => ({
+      id: tr.id, name: tr.name, sampleRate: tr.sampleRate, channels: tr.channels,
+      bpm: tr.bpm, keyPc: tr.keyPc, keyName: tr.keyName, keyMode: tr.keyMode,
+      integratedLufs: tr.integratedLufs, detectedA4Hz: tr.detectedA4Hz,
+      tuningConfidence: tr.tuningConfidence, transitionOut: tr.transitionOut,
+      transitionSec: tr.transitionSec, favorite: tr.favorite,
+      audibleStartSec: tr.audibleStartSec, audibleEndSec: tr.audibleEndSec,
+      cuePoints: tr.cuePoints,
+    })),
+  };
+  try {
+    await idb.putSession(ses);
+    await refreshPartySessions();
+    toast(`Party-Session „${ses.name}“ gespeichert (exakte Position ${fmtTimeShort(ses.positionSec)}).`);
+  } catch {
+    toast("Session konnte nicht gespeichert werden (Speicher voll oder IndexedDB gesperrt).", "err");
+  }
+}
+
+export async function resumePartySession(id: string): Promise<void> {
+  try {
+    const ses = await idb.getSession(id);
+    if (!ses) { toast("Session nicht gefunden.", "err"); return; }
+    const tracks: PlaylistTrack[] = ses.tracks.map((t) => ({
+      id: t.id, name: t.name, channels: t.channels, sampleRate: t.sampleRate,
+      duration: t.channels[0].length / t.sampleRate,
+      bpm: t.bpm, keyPc: t.keyPc, keyName: t.keyName, keyMode: t.keyMode,
+      camelot: toCamelot(t.keyPc, t.keyMode),
+      integratedLufs: t.integratedLufs, detectedA4Hz: t.detectedA4Hz,
+      tuningConfidence: t.tuningConfidence,
+      transitionOut: t.transitionOut as PlaylistTrack["transitionOut"],
+      transitionSec: t.transitionSec,
+      favorite: t.favorite, audibleStartSec: t.audibleStartSec,
+      audibleEndSec: t.audibleEndSec, cuePoints: t.cuePoints,
+    }));
+    const fx = JSON.parse(ses.masterFxJson) as MasterFxParams;
+    const mixCfg = JSON.parse(ses.mixConfigJson) as PlaylistMixConfig;
+    masterBus.setFx(fx);
+    masterBus.setPartySafe({ fxBypass: ses.sceneBypass });
+    liveDj.setPlaylist(tracks);
+    liveDj.setLiveTuning(ses.liveTuneEnabled, ses.targetA4Hz);
+    liveDj.restoreSessionState(ses.activeDeck, ses.activeTrackIndex, ses.positionSec, ses.crossfader, true);
+    set({
+      playlist: tracks,
+      mixConfig: mixCfg,
+      activeSceneId: ses.activeSceneId as SceneId,
+      sceneBypass: ses.sceneBypass,
+      masterFx: masterBus.getFx(),
+      partySafe: masterBus.getPartySafe(),
+      partyLevel: ses.partyLevel,
+      experienceMode: "party",
+      dj: liveDj.getSnapshot(),
+    });
+    toast(`Session „${ses.name}“ exakt bei ${fmtTimeShort(ses.positionSec)} fortgesetzt.`);
+  } catch {
+    toast("Session konnte nicht wiederhergestellt werden.", "err");
+  }
+}
+
+export async function deletePartySession(id: string): Promise<void> {
+  await idb.deleteSession(id);
+  await refreshPartySessions();
+  toast("Party-Session gelöscht.");
+}
+
+export async function renderPlaylistMixAction(): Promise<void> {
+  if (state.playlist.length === 0 || state.busy.active) return;
+  player.stop();
+  set({ busy: { active: true, label: "Playlist-Mixdown startet …", fraction: 0.02 } });
+  await new Promise((r) => setTimeout(r, 20));
+  try {
+    const res = await renderPlaylistMix(state.playlist, state.mixConfig, (lbl, f) => progress(lbl, f));
+    const a = analyzeAudio(res.channels, res.sampleRate);
+    player.setVariantData("mix", res.channels, res.sampleRate, a.integratedLufs);
+    set({
+      mixResult: { ...res, peaks: computeWavePeaks(res.channels, 1600) },
+      busy: { active: false, label: "", fraction: 1 },
+    });
+    player.setVariant("mix");
+    toast(`DJ-Mix fertig (${fmtTime(res.duration)} · ${a.integratedLufs.toFixed(1)} LUFS · ${a.truePeakDb.toFixed(2)} dBTP).`);
+  } catch (e) {
+    set({ busy: { active: false, label: "", fraction: 1 } });
+    toast(`Mix-Rendering fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
+export function exportPlaylistMixWav(bitDepth: 16 | 24 | 32): void {
+  const m = state.mixResult;
+  if (!m) { toast("Zuerst den Playlist-Mix rendern.", "warn"); return; }
+  const blob = encodeWav(m.channels, m.sampleRate, bitDepth, bitDepth !== 32);
+  const hzTag = state.mixConfig.autoTuneEnabled ? `_${Math.round(state.mixConfig.targetA4Hz)}Hz` : "";
+  downloadBlob(`Indieaner_DJMix${hzTag}_${bitDepth}bit.wav`, blob);
+  toast(`DJ-Mix als WAV (${bitDepth}-bit) exportiert.`);
+}
+
+export function exportMixCueSheet(): void {
+  const m = state.mixResult;
+  if (!m) return;
+  const lines = [
+    `# Indieaner DJ-Mix Cue-Sheet`,
+    `Erstellt: ${new Date().toLocaleString("de-DE")} · Auto-Tuning: ${state.mixConfig.autoTuneEnabled ? `${state.mixConfig.targetA4Hz.toFixed(2)} Hz (${state.mixConfig.pitchMode})` : "Aus"}`,
+    "",
+    "| # | Start | Track | Gemessen A4 | Ziel A4 | Faktor | Übergang danach |",
+    "|---|---|---|---|---|---|---|",
+    ...m.cues.map((c) => `| ${c.index} | ${fmtTime(c.startSec)} | ${c.name} | ${c.sourceA4Hz.toFixed(2)} Hz | ${c.targetA4Hz.toFixed(2)} Hz | ${c.tuningRatio.toFixed(6)} | ${c.transitionOut ?? "Ende"} |`),
+  ];
+  downloadText("Indieaner_DJMix_CueSheet.md", lines.join("\n"));
+  toast("Cue-Sheet (.md) exportiert.");
+}
+
+/* ---------------- Hook ---------------- */
+
+export function useApp(): AppState {
+  return useSyncExternalStore(subscribe, getState);
+}
+
+/** rAF-basierter Positions-Hook für flüssige Playheads. */
+export function usePlayPosition(): number {
+  const cb = useCallback(() => player.currentTime(), []);
+  void cb;
+  return player.currentTime();
+}

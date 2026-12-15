@@ -1,0 +1,354 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ */
+/* MUSCAL · Indieaner Studio Generation 3 – Design- & Theme-System     */
+/* ------------------------------------------------------------------ */
+@theme {
+  --font-display: "Unbounded", "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Instrument Sans", "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+
+  /* 1. Studio Noir (Default) */
+  --color-bg: #0b0e14;
+  --color-panel: #121722;
+  --color-panel2: #171e2c;
+  --color-panel3: #1e2738;
+  --color-line: #263147;
+  --color-line2: #34435e;
+  --color-ink: #ebf0f8;
+  --color-mut: #9ba7bd;
+  --color-dim: #68758f;
+  --color-amber: #ffb454;
+  --color-amber2: #e0923a;
+  --color-grn: #46d68c;
+  --color-rd: #ff6161;
+  --color-blu: #5aa7ff;
+  --color-teal: #3bd6c6;
+}
+
+/* 2. Graphite Pro (Tactile Hardware / Brushed Aluminum) */
+html[data-theme="graphite"] {
+  --color-bg: #111316;
+  --color-panel: #181b20;
+  --color-panel2: #1f2329;
+  --color-panel3: #272c34;
+  --color-line: #313741;
+  --color-line2: #424a57;
+  --color-ink: #f1f3f6;
+  --color-mut: #a3abb8;
+  --color-dim: #737b89;
+  --color-amber: #ff9f2e;
+  --color-amber2: #de8115;
+  --color-grn: #4ade80;
+  --color-rd: #f87171;
+  --color-blu: #7dd3fc;
+  --color-teal: #5eead4;
+}
+
+/* 3. Midnight Neon (Cyber-Telemetry) */
+html[data-theme="midnight"] {
+  --color-bg: #070b12;
+  --color-panel: #0d1420;
+  --color-panel2: #121b2b;
+  --color-panel3: #182338;
+  --color-line: #1f2c45;
+  --color-line2: #2c3e60;
+  --color-ink: #e8f0ff;
+  --color-mut: #95a9c9;
+  --color-dim: #637799;
+  --color-amber: #ffd166;
+  --color-amber2: #f0b63f;
+  --color-grn: #57e6a8;
+  --color-rd: #ff5d8f;
+  --color-blu: #66a3ff;
+  --color-teal: #4ff0d2;
+}
+
+/* 4. Aurora Studio (Deep Polar Emerald & Ice) */
+html[data-theme="aurora"] {
+  --color-bg: #081215;
+  --color-panel: #0e1c21;
+  --color-panel2: #13252c;
+  --color-panel3: #1a3039;
+  --color-line: #233f4a;
+  --color-line2: #315463;
+  --color-ink: #e8f7f5;
+  --color-mut: #94bab6;
+  --color-dim: #628884;
+  --color-amber: #ffc46b;
+  --color-amber2: #e39f3b;
+  --color-grn: #46e6b0;
+  --color-rd: #ff6b7a;
+  --color-blu: #68b5ff;
+  --color-teal: #3fe0d0;
+}
+
+/* 5. Analog Warm (Tube & Vinyl Espresso) */
+html[data-theme="vinyl"] {
+  --color-bg: #15100a;
+  --color-panel: #1e1610;
+  --color-panel2: #261c13;
+  --color-panel3: #302318;
+  --color-line: #3b2c1c;
+  --color-line2: #4f3b25;
+  --color-ink: #f4e9d8;
+  --color-mut: #bba88e;
+  --color-dim: #887860;
+  --color-amber: #ffab5e;
+  --color-amber2: #e08a38;
+  --color-grn: #a8d97c;
+  --color-rd: #ff7a6b;
+  --color-blu: #82b7ec;
+  --color-teal: #8fd0b8;
+}
+
+/* 6. Precision Light (High-Contrast Laboratory Daylight) */
+html[data-theme="light"] {
+  --color-bg: #eef2f8;
+  --color-panel: #ffffff;
+  --color-panel2: #f5f8fc;
+  --color-panel3: #e7edf6;
+  --color-line: #d0dae8;
+  --color-line2: #b4c3d8;
+  --color-ink: #121824;
+  --color-mut: #465368;
+  --color-dim: #66758c;
+  --color-amber: #c96a08;
+  --color-amber2: #a85503;
+  --color-grn: #12804a;
+  --color-rd: #c92a3e;
+  --color-blu: #1862c4;
+  --color-teal: #0b7a6e;
+}
+
+html, body, #root { height: 100%; }
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+::selection { background: color-mix(in oklab, var(--color-amber) 30%, transparent); }
+
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--color-line2) 80%, transparent);
+  border-radius: 6px;
+  border: 2px solid var(--color-bg);
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--color-line2); }
+
+:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; border-radius: 4px; }
+
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+canvas { display: block; }
+
+/* ------------------------------------------------------------------ */
+/* Ambient Background                                                  */
+/* ------------------------------------------------------------------ */
+.orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  will-change: transform;
+}
+.orb-a {
+  width: 44rem; height: 44rem;
+  top: -14rem; left: -10rem;
+  background: radial-gradient(circle, color-mix(in oklab, var(--color-amber) 12%, transparent), transparent 65%);
+  animation: driftA 32s ease-in-out infinite alternate;
+}
+.orb-b {
+  width: 38rem; height: 38rem;
+  bottom: -16rem; right: -8rem;
+  background: radial-gradient(circle, color-mix(in oklab, var(--color-teal) 11%, transparent), transparent 65%);
+  animation: driftB 40s ease-in-out infinite alternate;
+}
+.orb-c {
+  width: 26rem; height: 26rem;
+  top: 30%; left: 55%;
+  background: radial-gradient(circle, color-mix(in oklab, var(--color-blu) 8%, transparent), transparent 65%);
+  animation: driftA 48s ease-in-out infinite alternate-reverse;
+}
+@keyframes driftA {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(6rem, 3.5rem, 0) scale(1.14); }
+}
+@keyframes driftB {
+  from { transform: translate3d(0, 0, 0) scale(1.08); }
+  to { transform: translate3d(-5rem, -4rem, 0) scale(0.95); }
+}
+.noise-layer {
+  position: absolute; inset: 0;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.vignette {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 60%, rgba(0, 0, 0, 0.28));
+}
+html[data-theme="light"] .vignette {
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 70%, rgba(18, 24, 36, 0.05));
+}
+
+/* ------------------------------------------------------------------ */
+/* Motion: Seiten-, Panel-, Drawer- & Signalfluss-Animationen          */
+/* ------------------------------------------------------------------ */
+@keyframes pageIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-enter { animation: pageIn 0.18s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.panel-in { animation: riseIn 0.26s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+
+/* Weiches Auf-/Zuklappen von Schubladen ohne Layout-Sprung */
+.drawer-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+.drawer-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.drawer-inner {
+  overflow: hidden;
+}
+
+@keyframes toastIn {
+  from { transform: translateY(8px) scale(0.98); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+.toast-in { animation: toastIn 0.18s cubic-bezier(0.22, 0.9, 0.3, 1); }
+
+@keyframes pulseRing {
+  0% { transform: scale(0.96); opacity: 0.9; }
+  70% { transform: scale(1.05); opacity: 0.25; }
+  100% { transform: scale(0.96); opacity: 0.9; }
+}
+.pulse-ring { animation: pulseRing 2.6s ease-in-out infinite; }
+
+@keyframes meterSweep {
+  from { background-position: 0 0; }
+  to { background-position: 56px 0; }
+}
+.busy-stripes {
+  background-image: repeating-linear-gradient(-45deg, var(--color-amber) 0 10px, var(--color-amber2) 10px 20px);
+  background-size: 56px 100%;
+  animation: meterSweep 0.9s linear infinite;
+}
+
+@keyframes signalFlowPulse {
+  0% { stroke-dashoffset: 24; }
+  100% { stroke-dashoffset: 0; }
+}
+.signal-flow-edge {
+  stroke-dasharray: 5 4;
+  animation: signalFlowPulse 1.1s linear infinite;
+}
+
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.25); }
+  50% { transform: scaleY(1); }
+}
+.eq-bar {
+  width: 2.5px;
+  border-radius: 2px;
+  background: linear-gradient(to top, var(--color-amber2), var(--color-amber));
+  transform-origin: bottom;
+  animation: eqBounce 0.9s ease-in-out infinite;
+}
+.eq-paused .eq-bar { animation-play-state: paused; transform: scaleY(0.25); }
+
+/* ------------------------------------------------------------------ */
+/* Reduced Motion (OS prefers-reduced-motion ODER Nutzer-Modus)        */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .orb { animation: none !important; }
+  .signal-flow-edge { animation: none !important; }
+}
+
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="reduced"] .orb,
+html[data-motion="reduced"] .signal-flow-edge {
+  animation: none !important;
+}
+
+/* ------------------------------------------------------------------ */
+/* Konsolen-Fader & LEDs                                               */
+/* ------------------------------------------------------------------ */
+input[type="range"].fader {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  cursor: ew-resize;
+}
+input[type="range"].fader::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: var(--color-line);
+}
+input[type="range"].fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px; height: 20px; margin-top: -8px;
+  border-radius: 3px;
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--color-ink) 92%, white), color-mix(in oklab, var(--color-mut) 80%, black));
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), inset 0 -6px 0 rgba(0, 0, 0, 0.16);
+  transition: box-shadow 0.15s ease, transform 0.1s ease;
+}
+input[type="range"].fader:hover::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-amber) 24%, transparent), 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+input[type="range"].fader::-moz-range-track { height: 4px; border-radius: 2px; background: var(--color-line); }
+input[type="range"].fader::-moz-range-thumb {
+  width: 13px; height: 20px; border-radius: 3px;
+  background: linear-gradient(to bottom, var(--color-ink), var(--color-mut));
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+input[type="range"].fader:disabled { opacity: 0.4; cursor: not-allowed; }
+input[type="range"].fader.amber::-webkit-slider-thumb { background: linear-gradient(to bottom, color-mix(in oklab, var(--color-amber) 55%, white), var(--color-amber2)); }
+input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(to bottom, var(--color-amber), var(--color-amber2)); }
+
+.led {
+  width: 8px; height: 8px; border-radius: 999px;
+  background: color-mix(in oklab, var(--color-line2) 70%, black);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.led.on { background: var(--color-grn); box-shadow: 0 0 8px color-mix(in oklab, var(--color-grn) 70%, transparent); }
+.led.amber { background: var(--color-amber); box-shadow: 0 0 8px color-mix(in oklab, var(--color-amber) 70%, transparent); }
+.led.red { background: var(--color-rd); box-shadow: 0 0 8px color-mix(in oklab, var(--color-rd) 70%, transparent); }
+.led.blue { background: var(--color-blu); box-shadow: 0 0 8px color-mix(in oklab, var(--color-blu) 70%, transparent); }
+
+.panel-sheen { position: relative; }
+.panel-sheen::before {
+  content: "";
+  position: absolute; top: 0; left: 8%; right: 8%; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-ink) 14%, transparent), transparent);
+  pointer-events: none;
+}
