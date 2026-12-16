@@ -352,3 +352,225 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
   background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-ink) 14%, transparent), transparent);
   pointer-events: none;
 }
+
+/* ------------------------------------------------------------------ */
+/* VST-Retro-Player · Design-Template (Theme-Template)                */
+/* Metallpanel, LCD mit Scanlines, Schrauben, LED-Knöpfe.             */
+/* Als Designauslage für spätere Themes: die --vst-* Variablen pro    */
+/* Theme neu einfärben (dunkle Themes: Vorgaben lassen, helle:        */
+/* --vst-panel-a/b heller, --vst-lcd-fg dunkelgrün halten).           */
+/* ------------------------------------------------------------------ */
+:root {
+  --vst-panel-a: #2c2f36;
+  --vst-panel-b: #17191d;
+  --vst-edge: #3c414a;
+  --vst-edge-hi: rgba(255, 255, 255, 0.07);
+  --vst-screw-a: #767d89;
+  --vst-screw-b: #26292f;
+  --vst-lcd-bg: #0a120b;
+  --vst-lcd-fg: #83ff9d;
+  --vst-lcd-dim: #417a50;
+  --vst-led-on: #7dff9a;
+  --vst-amber: #ffb454;
+}
+
+.vst-shell {
+  position: relative;
+  background: linear-gradient(180deg, var(--vst-panel-a), var(--vst-panel-b));
+  border: 1px solid var(--vst-edge);
+  box-shadow:
+    inset 0 1px 0 var(--vst-edge-hi),
+    inset 0 -22px 38px -26px #000,
+    0 16px 36px -20px rgba(0, 0, 0, 0.85);
+}
+
+.vst-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.55);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 70%);
+  box-shadow: inset 0 1px 0 var(--vst-edge-hi);
+}
+
+.vst-brand {
+  font-family: var(--font-display, sans-serif);
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: #99a1ad;
+  text-shadow: 0 1px 0 #000;
+  white-space: nowrap;
+}
+
+/* Eingefräste Schraube in den Panel-Ecken */
+.vst-screw {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  background: radial-gradient(circle at 34% 30%, var(--vst-screw-a), var(--vst-screw-b) 72%);
+  box-shadow: 0 1px 2px #000, inset 0 0 0 1px rgba(0, 0, 0, 0.65);
+  position: relative;
+}
+.vst-screw::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 44%, rgba(0, 0, 0, 0.72) 44%, rgba(0, 0, 0, 0.72) 56%, transparent 56%),
+    linear-gradient(0deg, transparent 44%, rgba(0, 0, 0, 0.72) 44%, rgba(0, 0, 0, 0.72) 56%, transparent 56%);
+  border-radius: 50%;
+  transform: rotate(28deg);
+}
+
+/* Grün leuchtendes Dot-Matrix-Display mit Scanlines */
+.vst-lcd {
+  position: relative;
+  background: var(--vst-lcd-bg);
+  border: 1px solid #000;
+  border-radius: 6px;
+  color: var(--vst-lcd-fg);
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.9), 0 0 0 3px #101318, 0 0 18px -6px var(--vst-lcd-fg);
+  overflow: hidden;
+  text-shadow: 0 0 7px color-mix(in srgb, var(--vst-lcd-fg) 55%, transparent);
+}
+.vst-lcd::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.3) 2px 3px);
+}
+.vst-lcd-dim { color: var(--vst-lcd-dim); text-shadow: none; }
+
+.vst-progress {
+  height: 7px;
+  border-radius: 3px;
+  background: #050805;
+  box-shadow: inset 0 1px 3px #000;
+  overflow: hidden;
+}
+.vst-progress > div {
+  height: 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--vst-lcd-fg) 55%, #000), var(--vst-lcd-fg));
+  box-shadow: 0 0 8px var(--vst-lcd-fg);
+  transition: width 0.15s linear;
+}
+
+/* Transport-Rundknöpfe (gebürstetes Metall + LED) */
+.vst-tbtn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #d7dbe2;
+  background: radial-gradient(circle at 34% 28%, #4a4f59, #22252b 74%);
+  border: 1px solid #101216;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 0.08s ease, box-shadow 0.12s ease, color 0.12s ease;
+}
+.vst-tbtn:hover { color: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 12px -4px var(--vst-amber); }
+.vst-tbtn:active { transform: translateY(1px) scale(0.97); }
+.vst-tbtn.primary {
+  width: 52px;
+  height: 52px;
+  color: #1b1206;
+  background: radial-gradient(circle at 34% 28%, #ffd28f, var(--vst-amber) 62%, #c97f1e);
+  border-color: #7a4d10;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 18px -6px var(--vst-amber);
+}
+.vst-tbtn.on { color: var(--vst-led-on); text-shadow: 0 0 8px var(--vst-led-on); }
+
+/* Status-LED */
+.vst-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #31353c;
+  box-shadow: inset 0 1px 2px #000;
+  flex: none;
+}
+.vst-led.on {
+  background: var(--vst-led-on);
+  box-shadow: 0 0 8px var(--vst-led-on), inset 0 0 2px #fff;
+}
+.vst-led.amber.on {
+  background: var(--vst-amber);
+  box-shadow: 0 0 8px var(--vst-amber), inset 0 0 2px #fff;
+}
+
+/* Kippschalter-Reiter (Playlist / Queue) */
+.vst-tab {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 5px;
+  font-family: var(--font-display, sans-serif);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8d95a1;
+  background: linear-gradient(180deg, #1d1f24, #101216);
+  border: 1px solid #0c0d10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.5);
+  transition: color 0.12s ease, box-shadow 0.12s ease;
+}
+.vst-tab:hover { color: #d7dbe2; }
+.vst-tab.on {
+  color: var(--vst-amber);
+  background: linear-gradient(180deg, #2a2416, #171208);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 12px -5px var(--vst-amber), inset 0 0 10px -6px var(--vst-amber);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--vst-amber) 60%, transparent);
+}
+
+/* Fader (Volume) */
+.vst-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 110px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #0e1013, #2b2f36);
+  box-shadow: inset 0 1px 3px #000;
+  outline: none;
+}
+.vst-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #d9dde4, #8d939d 48%, #565b63);
+  border: 1px solid #14161a;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7), inset 0 1px 0 #fff8;
+  cursor: pointer;
+}
+.vst-fader::-moz-range-thumb {
+  width: 14px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #d9dde4, #8d939d 48%, #565b63);
+  border: 1px solid #14161a;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7);
+  cursor: pointer;
+}
+
+/* Geteilte Playlist/Bibliothekszeile im Panel */
+.vst-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.vst-row:hover { background: rgba(255, 255, 255, 0.045); border-color: rgba(255, 255, 255, 0.07); }
+.vst-row.playing {
+  background: color-mix(in srgb, var(--vst-amber) 12%, transparent);
+  border-color: color-mix(in srgb, var(--vst-amber) 45%, transparent);
+}
