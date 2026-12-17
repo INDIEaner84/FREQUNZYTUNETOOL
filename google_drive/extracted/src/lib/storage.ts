@@ -2,6 +2,10 @@
  * Lokale Speicherung: IndexedDB (Projekte + optional Audiodaten),
  * localStorage (Presets, Einstellungen). Keine Cloud, kein Upload.
  */
+import { THEMES } from "@/ui/theme";
+
+/** Gültige Theme-IDs (Theme Engine) – für Fallback bei ungültigen Werten. */
+const VALID_THEMES = new Set<string>(THEMES.map((t) => t.id));
 
 export interface StoredProject {
   id: string;
@@ -159,7 +163,8 @@ export interface AppSettings {
   defaultBitDepth: 16 | 24 | 32;
   autoNormalize: boolean;
   saveAudioWithProject: boolean;
-  theme: "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
+  theme: "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
+    | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
   helpLevel: "beginner" | "advanced" | "engineering";
   motionMode: "auto" | "full" | "reduced";
 }
@@ -173,7 +178,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultBitDepth: 24,
   autoNormalize: true,
   saveAudioWithProject: true,
-  theme: "noir",
+  theme: "retro-lcd",
   helpLevel: "beginner",
   motionMode: "auto",
 };
@@ -184,7 +189,12 @@ export function loadSettings(): AppSettings {
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       if (parsed.theme === "club") parsed.theme = "midnight";
-      return { ...DEFAULT_SETTINGS, ...(parsed as Partial<AppSettings>) };
+      const merged = { ...DEFAULT_SETTINGS, ...(parsed as Partial<AppSettings>) };
+      /* Fallback bei ungültiger Theme-Einstellung (gelöschte/unsichtbare ID) */
+      if (typeof merged.theme !== "string" || !VALID_THEMES.has(merged.theme)) {
+        merged.theme = DEFAULT_SETTINGS.theme;
+      }
+      return merged;
     }
   } catch { /* korrumpiert → Defaults */ }
   return { ...DEFAULT_SETTINGS };

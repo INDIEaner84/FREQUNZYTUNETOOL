@@ -159,16 +159,30 @@ export default function Settings() {
       <Panel title="Design & Theme" icon="gear" tone="text-amber">
         <div className="p-3.5 grid sm:grid-cols-3 gap-2.5">
           {THEMES.map((t) => {
-            const active = (app.settings.theme ?? "noir") === t.id;
+            const active = (app.settings.theme ?? "retro-lcd") === t.id;
             return (
               <button key={t.id} type="button" onClick={() => { updateSettings({ theme: t.id }); toast(`Theme „${t.name}“ aktiviert.`); }}
                 className={`text-left rounded-lg border p-3 transition-all duration-200 group hover:-translate-y-0.5 ${
                   active ? "border-amber bg-panel3 shadow-[0_6px_24px_-8px_var(--color-amber)]" : "border-line bg-panel2 hover:border-line2"
                 }`}>
-                <div className="h-12 rounded-md border border-black/30 mb-2.5 relative overflow-hidden"
-                  style={{ background: t.swatch[0] }}>
-                  <div className="absolute inset-x-3 top-3 h-1.5 rounded-full opacity-90" style={{ background: `linear-gradient(90deg, ${t.swatch[1]}, transparent)` }} />
-                  <div className="absolute inset-x-3 bottom-3 h-1.5 rounded-full opacity-90" style={{ background: `linear-gradient(90deg, ${t.swatch[2]}, transparent)` }} />
+                {/* Miniaturvorschau: echte Theme-Tokens via data-theme-Scope
+                    (LCD, Knopf, LED und Panel-Farben des jeweiligen Themes) */}
+                <div data-theme={t.id} className="h-16 rounded-md border border-black/40 mb-2.5 relative overflow-hidden"
+                  style={{ background: "var(--color-panel)" }}>
+                  <div className="absolute left-2 top-2 right-9 h-9 rounded-sm px-1.5 py-1 overflow-hidden"
+                    style={{ background: "var(--vst-lcd-bg)", boxShadow: "inset 0 0 8px rgba(0,0,0,0.85)" }}>
+                    <div className="num text-[7px] leading-none truncate" style={{ color: "var(--vst-lcd-fg)" }}>
+                      124 BPM · 8A Moll
+                    </div>
+                    <div className="h-[3px] mt-1 rounded-full" style={{ background: "var(--vst-lcd-dim)", width: "64%" }} />
+                    <div className="h-[3px] mt-[3px] rounded-full" style={{ background: "var(--vst-lcd-fg)", width: "42%", opacity: 0.85 }} />
+                  </div>
+                  <span className="absolute right-2 top-2.5 w-4 h-4 rounded-full border border-black/50"
+                    style={{ background: "radial-gradient(circle at 35% 30%, var(--hw-btn-a), var(--hw-btn-b))" }} />
+                  <span className="absolute right-[11px] bottom-2.5 w-1.5 h-1.5 rounded-full"
+                    style={{ background: "var(--hw-led-on)", boxShadow: "0 0 5px var(--hw-led-on)" }} />
+                  <div className="absolute left-2 right-11 bottom-2.5 h-1 rounded-full"
+                    style={{ background: `linear-gradient(90deg, var(--color-amber), transparent)` }} />
                   {active && (
                     <span className="absolute right-1.5 top-1.5 w-4 h-4 rounded-full bg-amber text-[#1a1206] flex items-center justify-center">
                       <Icon name="check" size={10} />

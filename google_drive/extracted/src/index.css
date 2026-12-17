@@ -1,7 +1,11 @@
 @import "tailwindcss";
+@import "./theme-tokens.css";
 
 /* ------------------------------------------------------------------ */
 /* MUSCAL · Indieaner Studio Generation 3 – Design- & Theme-System     */
+/* Globale Theme Engine: Farb-/Hardware-Tokens in theme-tokens.css.    */
+/* :root = neutrale Defaults (Referenz Retro LCD); Themes überschreiben */
+/* per html[data-theme].                                                */
 /* ------------------------------------------------------------------ */
 @theme {
   --font-display: "Unbounded", "Space Grotesk", system-ui, sans-serif;
@@ -27,7 +31,7 @@
 }
 
 /* 2. Graphite Pro (Tactile Hardware / Brushed Aluminum) */
-html[data-theme="graphite"] {
+[data-theme="graphite"] {
   --color-bg: #111316;
   --color-panel: #181b20;
   --color-panel2: #1f2329;
@@ -46,7 +50,7 @@ html[data-theme="graphite"] {
 }
 
 /* 3. Midnight Neon (Cyber-Telemetry) */
-html[data-theme="midnight"] {
+[data-theme="midnight"] {
   --color-bg: #070b12;
   --color-panel: #0d1420;
   --color-panel2: #121b2b;
@@ -65,7 +69,7 @@ html[data-theme="midnight"] {
 }
 
 /* 4. Aurora Studio (Deep Polar Emerald & Ice) */
-html[data-theme="aurora"] {
+[data-theme="aurora"] {
   --color-bg: #081215;
   --color-panel: #0e1c21;
   --color-panel2: #13252c;
@@ -84,7 +88,7 @@ html[data-theme="aurora"] {
 }
 
 /* 5. Analog Warm (Tube & Vinyl Espresso) */
-html[data-theme="vinyl"] {
+[data-theme="vinyl"] {
   --color-bg: #15100a;
   --color-panel: #1e1610;
   --color-panel2: #261c13;
@@ -103,7 +107,7 @@ html[data-theme="vinyl"] {
 }
 
 /* 6. Precision Light (High-Contrast Laboratory Daylight) */
-html[data-theme="light"] {
+[data-theme="light"] {
   --color-bg: #eef2f8;
   --color-panel: #ffffff;
   --color-panel2: #f5f8fc;
@@ -192,7 +196,7 @@ canvas { display: block; }
   position: absolute; inset: 0;
   background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 60%, rgba(0, 0, 0, 0.28));
 }
-html[data-theme="light"] .vignette {
+[data-theme="light"] .vignette {
   background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 70%, rgba(18, 24, 36, 0.05));
 }
 
@@ -372,16 +376,40 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
   --vst-lcd-dim: #417a50;
   --vst-led-on: #7dff9a;
   --vst-amber: #ffb454;
+
+  /* Hardware-Tokens (Defaults = Referenz Retro LCD; jedes Theme kann sie
+     in theme-tokens.css überschreiben – Klassik-Themes erben diese Werte) */
+  --hw-btn-a: #4a4f59;
+  --hw-btn-b: #22252b;
+  --hw-btn-fg: #d7dbe2;
+  --hw-btn-primary-a: #ffd28f;
+  --hw-btn-primary-b: #ffb454;
+  --hw-btn-primary-fg: #1b1206;
+  --hw-btn-hover-glow: rgba(255, 180, 84, 0.45);
+  --hw-fader-track: #14161a;
+  --hw-fader-thumb-a: #d9dde4;
+  --hw-fader-thumb-b: #565b63;
+  --hw-led-on: #7dff9a;
+  --hw-led-off: #31353c;
+  --hw-radius-panel: 12px;
+  --hw-radius-sm: 6px;
+  --hw-shadow-panel: 0 16px 36px -20px rgba(0, 0, 0, 0.85);
+  --hw-disabled-bg: #23262b;
+  --hw-disabled-fg: #6b737d;
+  --hw-disabled-border: #2e3238;
+  --hw-focus: rgba(255, 180, 84, 0.55);
+  --hw-transition: 120ms;
 }
 
 .vst-shell {
   position: relative;
+  border-radius: var(--hw-radius-panel);
   background: linear-gradient(180deg, var(--vst-panel-a), var(--vst-panel-b));
   border: 1px solid var(--vst-edge);
   box-shadow:
     inset 0 1px 0 var(--vst-edge-hi),
     inset 0 -22px 38px -26px #000,
-    0 16px 36px -20px rgba(0, 0, 0, 0.85);
+    var(--hw-shadow-panel);
 }
 
 .vst-topbar {
@@ -460,7 +488,7 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
   transition: width 0.15s linear;
 }
 
-/* Transport-Rundknöpfe (gebürstetes Metall + LED) */
+/* Transport-Rundknöpfe (gebürstetes Metall + LED) – Tokens: --hw-* */
 .vst-tbtn {
   width: 40px;
   height: 40px;
@@ -468,83 +496,91 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #d7dbe2;
-  background: radial-gradient(circle at 34% 28%, #4a4f59, #22252b 74%);
+  color: var(--hw-btn-fg);
+  background: radial-gradient(circle at 34% 28%, var(--hw-btn-a), var(--hw-btn-b) 74%);
   border: 1px solid #101216;
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: transform 0.08s ease, box-shadow 0.12s ease, color 0.12s ease;
+  transition: transform 0.08s ease, box-shadow var(--hw-transition) ease, color var(--hw-transition) ease;
 }
-.vst-tbtn:hover { color: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 12px -4px var(--vst-amber); }
-.vst-tbtn:active { transform: translateY(1px) scale(0.97); }
+.vst-tbtn:hover:not(:disabled) { color: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 12px -4px var(--hw-btn-hover-glow); }
+.vst-tbtn:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
+.vst-tbtn:disabled {
+  background: var(--hw-disabled-bg);
+  color: var(--hw-disabled-fg);
+  border-color: var(--hw-disabled-border);
+  box-shadow: none;
+  cursor: not-allowed;
+}
 .vst-tbtn.primary {
   width: 52px;
   height: 52px;
-  color: #1b1206;
-  background: radial-gradient(circle at 34% 28%, #ffd28f, var(--vst-amber) 62%, #c97f1e);
+  color: var(--hw-btn-primary-fg);
+  background: radial-gradient(circle at 34% 28%, var(--hw-btn-primary-a), var(--hw-btn-primary-b) 62%, var(--hw-btn-primary-b));
   border-color: #7a4d10;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 18px -6px var(--vst-amber);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 18px -6px var(--hw-btn-primary-b);
 }
-.vst-tbtn.on { color: var(--vst-led-on); text-shadow: 0 0 8px var(--vst-led-on); }
+.vst-tbtn.on { color: var(--hw-led-on); text-shadow: 0 0 8px var(--hw-led-on); }
 
-/* Status-LED */
+/* Status-LED – Tokens: --hw-led-on/off, --vst-amber */
 .vst-led {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #31353c;
+  background: var(--hw-led-off);
   box-shadow: inset 0 1px 2px #000;
   flex: none;
 }
 .vst-led.on {
-  background: var(--vst-led-on);
-  box-shadow: 0 0 8px var(--vst-led-on), inset 0 0 2px #fff;
+  background: var(--hw-led-on);
+  box-shadow: 0 0 8px var(--hw-led-on), inset 0 0 2px #fff;
 }
 .vst-led.amber.on {
   background: var(--vst-amber);
   box-shadow: 0 0 8px var(--vst-amber), inset 0 0 2px #fff;
 }
 
-/* Kippschalter-Reiter (Playlist / Queue) */
+/* Kippschalter-Reiter (Playlist / Queue) – Tokens: --hw-* */
 .vst-tab {
   height: 26px;
   padding: 0 12px;
-  border-radius: 5px;
+  border-radius: var(--hw-radius-sm);
   font-family: var(--font-display, sans-serif);
   font-weight: 700;
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #8d95a1;
-  background: linear-gradient(180deg, #1d1f24, #101216);
+  color: var(--hw-disabled-fg);
+  background: linear-gradient(180deg, var(--hw-btn-b), var(--hw-fader-track));
   border: 1px solid #0c0d10;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.5);
-  transition: color 0.12s ease, box-shadow 0.12s ease;
+  transition: color var(--hw-transition) ease, box-shadow var(--hw-transition) ease;
 }
-.vst-tab:hover { color: #d7dbe2; }
+.vst-tab:hover { color: var(--hw-btn-fg); }
 .vst-tab.on {
   color: var(--vst-amber);
-  background: linear-gradient(180deg, #2a2416, #171208);
+  background: linear-gradient(180deg, var(--hw-btn-a), var(--hw-btn-b));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 12px -5px var(--vst-amber), inset 0 0 10px -6px var(--vst-amber);
   text-shadow: 0 0 8px color-mix(in srgb, var(--vst-amber) 60%, transparent);
 }
 
-/* Fader (Volume) */
+/* Fader (Volume) – Tokens: --hw-fader-* */
 .vst-fader {
   -webkit-appearance: none;
   appearance: none;
   width: 110px;
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(90deg, #0e1013, #2b2f36);
+  background: linear-gradient(90deg, var(--hw-fader-track), var(--hw-btn-b));
   box-shadow: inset 0 1px 3px #000;
   outline: none;
 }
+.vst-fader:focus-visible { outline: 2px solid var(--hw-focus); outline-offset: 3px; }
 .vst-fader::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 14px;
   height: 22px;
   border-radius: 3px;
-  background: linear-gradient(180deg, #d9dde4, #8d939d 48%, #565b63);
+  background: linear-gradient(180deg, var(--hw-fader-thumb-a), var(--hw-fader-thumb-b) 48%, var(--hw-fader-thumb-b));
   border: 1px solid #14161a;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7), inset 0 1px 0 #fff8;
   cursor: pointer;
@@ -553,7 +589,7 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
   width: 14px;
   height: 22px;
   border-radius: 3px;
-  background: linear-gradient(180deg, #d9dde4, #8d939d 48%, #565b63);
+  background: linear-gradient(180deg, var(--hw-fader-thumb-a), var(--hw-fader-thumb-b));
   border: 1px solid #14161a;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7);
   cursor: pointer;
@@ -573,4 +609,31 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
 .vst-row.playing {
   background: color-mix(in srgb, var(--vst-amber) 12%, transparent);
   border-color: color-mix(in srgb, var(--vst-amber) 45%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   Motion-Abschaltung (Theme-Engine): LCD-Scanlines, Fortschritt, Knöpfe
+   und LED-Pulse respektieren data-motion="reduced" (Einstellungen) sowie
+   prefers-reduced-motion des Systems. Animationen bleiben abschaltbar,
+   ohne dass Layout oder Farben kippen.
+   -------------------------------------------------------------------------- */
+html[data-motion="reduced"] .vst-progress > div,
+html[data-motion="reduced"] .vst-tbtn,
+html[data-motion="reduced"] .vst-tab,
+html[data-motion="reduced"] .vst-row,
+html[data-motion="reduced"] .vst-lcd,
+html[data-motion="reduced"] .vst-lcd::after {
+  transition: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html .vst-progress > div,
+  html .vst-tbtn,
+  html .vst-tab,
+  html .vst-row,
+  html .vst-lcd,
+  html .vst-lcd::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

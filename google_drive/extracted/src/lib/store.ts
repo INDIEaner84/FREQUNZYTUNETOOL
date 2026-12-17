@@ -928,10 +928,19 @@ export function updateSettings(patch: Partial<AppSettings>): void {
 }
 
 export function cycleTheme(): void {
-  const order: AppSettings["theme"][] = ["noir", "graphite", "midnight", "aurora", "vinyl", "light"];
-  const next = order[(order.indexOf(state.settings.theme ?? "noir") + 1) % order.length];
+  const order: AppSettings["theme"][] = [
+    "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
+    "noir", "graphite", "midnight", "aurora", "vinyl", "light",
+  ];
+  const next = order[(order.indexOf(state.settings.theme ?? "retro-lcd") + 1) % order.length];
   updateSettings({ theme: next });
   const names: Record<AppSettings["theme"], string> = {
+    "retro-lcd": "Retro LCD Green",
+    "amber-studio": "Amber Studio",
+    "cyber-synth": "Cyber Synth",
+    "analog-pro": "Analog Pro",
+    "vintage-hifi": "Vintage Hi-Fi",
+    "minimal-oled": "Minimal OLED",
     noir: "Studio Noir",
     graphite: "Graphite Pro",
     midnight: "Midnight Neon",

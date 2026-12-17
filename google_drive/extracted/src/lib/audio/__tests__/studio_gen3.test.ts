@@ -108,8 +108,11 @@ describe("Universal Contextual Tooltip & Help Registry (3 Ebenen + Coverage)", (
 });
 
 describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interaktionen", () => {
-  it("unterstützt alle 6 Studio-Themes (inkl. Precision Light) ohne Fehler beim Durchschalten", () => {
-    expect(THEMES.map((t) => t.id)).toEqual(["noir", "graphite", "midnight", "aurora", "vinyl", "light"]);
+  it("unterstützt alle 12 Themes (6 globale Engine-Themes + 6 Studio-Klassik) ohne Fehler beim Durchschalten", () => {
+    expect(THEMES.map((t) => t.id)).toEqual([
+      "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
+      "noir", "graphite", "midnight", "aurora", "vinyl", "light",
+    ]);
     expect(THEMES.find((t) => t.id === "light")?.isLight).toBe(true);
 
     const visited = new Set<string>();
@@ -117,7 +120,7 @@ describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interakti
       cycleTheme();
       visited.add(getState().settings.theme);
     }
-    expect(visited.size).toBe(6);
+    expect(visited.size).toBe(12);
   });
 
   it("steuert Hilfe-Tiefe, Reduced Motion und Feel-Control-Zähler konsistent im Store", () => {

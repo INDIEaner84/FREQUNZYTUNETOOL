@@ -40,7 +40,11 @@ export function tcolor(name: string): string {
   return cache[name] ?? VAR_MAP[name] ?? "#888888";
 }
 
-export type ThemeId = "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
+export type ThemeId =
+  /* Globale Theme Engine (Design-Tokens: --color-*, --vst-*, --hw-*) */
+  | "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
+  /* Klassische Studio-Themes (weiterhin voll unterstützt) */
+  | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
 export type MotionMode = "auto" | "full" | "reduced";
 export type HelpLevel = "beginner" | "advanced" | "engineering";
 
@@ -53,6 +57,14 @@ export interface ThemeDefinition {
 }
 
 export const THEMES: ThemeDefinition[] = [
+  /* --- Globale Theme Engine (Referenz-Design zuerst) --- */
+  { id: "retro-lcd", name: "Retro LCD Green", tagline: "Referenz · Dot-Matrix-Grün & Metallpanel", swatch: ["#17191d", "#83ff9d", "#ffb454"] },
+  { id: "amber-studio", name: "Amber Studio", tagline: "Bernstein-LCD · Warmes Studio-Hardware", swatch: ["#191410", "#ffb454", "#ffd27d"] },
+  { id: "cyber-synth", name: "Cyber Synth", tagline: "Neon-Cyan & Magenta · Futuristisch", swatch: ["#0a0714", "#4ff0ff", "#ff4fd8"] },
+  { id: "analog-pro", name: "Analog Pro", tagline: "Mischpult-Grau · Signal-Orange", swatch: ["#1a1c20", "#a8c7ff", "#ff8a3c"] },
+  { id: "vintage-hifi", name: "Vintage Hi-Fi", tagline: "Aluminium & Nussbaum · Warmgelb", swatch: ["#1d1812", "#ffd27d", "#e8b860"] },
+  { id: "minimal-oled", name: "Minimal OLED", tagline: "Reines Schwarz · Weiß & Präzision", swatch: ["#000000", "#ffffff", "#e5e5e5"] },
+  /* --- Klassische Studio-Themes --- */
   { id: "noir", name: "Studio Noir", tagline: "Tiefes Blauschwarz · Amber & Teal", swatch: ["#0b0e14", "#ffb454", "#3bd6c6"] },
   { id: "graphite", name: "Graphite Pro", tagline: "Tactile Hardware · Gebürstetes Alu & Signal-Amber", swatch: ["#111316", "#ff9f2e", "#94a3b8"] },
   { id: "midnight", name: "Midnight Neon", tagline: "Cyber-Telemetry · Tiefschwarz, Cyan & Gold", swatch: ["#070b12", "#4ff0d2", "#ffd166"] },

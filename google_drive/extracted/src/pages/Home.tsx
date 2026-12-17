@@ -70,7 +70,7 @@ export default function Home() {
           <span className="ml-auto flex items-center gap-2">
             <span className={`vst-led ${isPlaying ? "on" : ""}`} title={isPlaying ? "Play" : "Pause"} />
             <span className={`vst-led amber ${dj.shuffle ? "on" : ""}`} title="Shuffle" />
-            <span className="num text-[9px] uppercase tracking-[0.18em] text-[#8d95a1]">
+            <span className="num text-[9px] uppercase tracking-[0.18em] text-mut">
               {dj.repeat === "off" ? "Rep off" : dj.repeat === "all" ? "Rep all" : "Rep 1"}
             </span>
             <span className="vst-screw" />
@@ -83,7 +83,7 @@ export default function Home() {
               <CoverArt track={heroTrack} size={92} spinning={isPlaying} rounded="rounded-md" />
             ) : (
               <div className="w-[92px] h-[92px] rounded-md border border-black/70 bg-black/45 flex items-center justify-center shadow-[inset_0_2px_10px_rgba(0,0,0,0.8)]">
-                <Icon name="disc" size={28} className="text-[#417a50]" />
+                <Icon name="disc" size={28} className="text-[color:var(--vst-lcd-dim)]" />
               </div>
             )}
           </div>
@@ -141,11 +141,11 @@ export default function Home() {
 
           {/* Master-Volume als Fader */}
           <div className="ml-auto flex items-center gap-2.5">
-            <Icon name="volume" size={14} className="text-[#8d95a1]" />
+            <Icon name="volume" size={14} className="text-mut" />
             <input type="range" min={0} max={1} step={0.01} value={app.masterVolume}
               onChange={(e) => setGlobalVolume(Number(e.target.value))}
               className="vst-fader" aria-label="Master-Lautstärke" />
-            <span className="num text-[10px] text-[#8d95a1] w-8 text-right">{Math.round(app.masterVolume * 100)}%</span>
+            <span className="num text-[10px] text-mut w-8 text-right">{Math.round(app.masterVolume * 100)}%</span>
           </div>
         </div>
       </section>
@@ -162,7 +162,7 @@ export default function Home() {
             <button type="button" className={`vst-tab ${leftTab === "queue" ? "on" : ""}`} onClick={() => setLeftTab("queue")}>
               Queue to Tracks
             </button>
-            <span className="ml-auto num text-[10px] text-[#8d95a1]">
+            <span className="ml-auto num text-[10px] text-mut">
               {leftTab === "playlist" ? `${tracks.length} Titel` : `${upNext.length} Vorschläge`}
             </span>
             <span className="vst-screw" />
@@ -171,7 +171,7 @@ export default function Home() {
           <div className="p-2 max-h-[430px] overflow-y-auto grid gap-0.5">
             {leftTab === "playlist" ? (
               tracks.length === 0 ? (
-                <p className="text-[12px] text-[#8d95a1] px-2 py-6 text-center">
+                <p className="text-[12px] text-mut px-2 py-6 text-center">
                   Playlist leer – starte Titel aus der Musikbibliothek.
                 </p>
               ) : (
@@ -182,7 +182,7 @@ export default function Home() {
                       onClick={() => playAt(t.id)}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playAt(t.id); } }}
                       className={`vst-row cursor-pointer ${playing ? "playing" : ""}`}>
-                      <span className="num text-[11px] w-6 text-right shrink-0" style={{ color: playing ? "var(--vst-amber)" : "#6b7280" }}>
+                      <span className="num text-[11px] w-6 text-right shrink-0" style={{ color: playing ? "var(--vst-amber)" : "var(--color-dim)" }}>
                         {String(i + 1).padStart(2, "0")}
                       </span>
                       <MiniDisc track={t} playing={playing && isPlaying} size={34} />
@@ -219,7 +219,7 @@ export default function Home() {
                 </div>
               ))
             ) : (
-              <p className="text-[12px] text-[#8d95a1] px-2 py-6 text-center">
+              <p className="text-[12px] text-mut px-2 py-6 text-center">
                 Spiele zuerst einen Track – danach erscheinen hier passende Vorschläge (Camelot & BPM).
               </p>
             )}
@@ -233,7 +233,7 @@ export default function Home() {
             <span className="vst-brand">Musikbibliothek</span>
             <input value={libQuery} onChange={(e) => setLibQuery(e.target.value)} placeholder="Suchen…"
               aria-label="Bibliothek durchsuchen"
-              className="ml-auto h-7 px-2 w-28 sm:w-40 rounded border border-black/60 bg-[#0d0f12] text-[11.5px] text-[#d7dbe2] placeholder:text-[#6b7280] outline-none focus:border-amber/60" />
+              className="ml-auto h-7 px-2 w-28 sm:w-40 rounded border border-black/60 bg-bg text-[11.5px] text-ink placeholder:text-dim outline-none focus:border-amber/60" />
             <button type="button" onClick={() => fileRef.current?.click()}
               className="vst-tbtn !w-7 !h-7" title="Musik hinzufügen" aria-label="Musik hinzufügen">
               <Icon name="plus" size={13} />
@@ -248,7 +248,7 @@ export default function Home() {
 
           <div className="p-2 max-h-[430px] overflow-y-auto grid gap-0.5">
             {filtered.length === 0 ? (
-              <p className="text-[12px] text-[#8d95a1] px-2 py-6 text-center">
+              <p className="text-[12px] text-mut px-2 py-6 text-center">
                 {tracks.length === 0
                   ? "Noch keine Musik – über das + hinzufügen oder Dateien hierher ziehen."
                   : "Kein Treffer."}
