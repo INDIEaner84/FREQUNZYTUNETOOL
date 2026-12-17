@@ -4,6 +4,7 @@
  * Track-Metadaten (Energie, Helligkeit, BPM, Tonart, Tags, Wiedergabehistorie).
  */
 import { camelotDistance, type PlaylistTrack } from "./djmix";
+import { compatibilityFit } from "../trackRegistry";
 
 export interface AutoMix {
   id: string;
@@ -161,21 +162,16 @@ export function buildContinueListening(tracks: PlaylistTrack[], limit = 8): Play
   return [...played, ...fresh].slice(0, limit);
 }
 
-/** Nächste passendste Tracks nach dem aktuellen (Camelot ≤ 2, BPM-Differenz klein). */
+/** Nächste passendste Tracks nach dem aktuellen – Fit/Why kommt zentral aus
+ *  der Track Registry (compatibilityFit): Playlist und Queue teilen sich
+ *  eine gemeinsame Kompatibilitätslogik (eine Formel-Quelle). */
 export function buildUpNext(tracks: PlaylistTrack[], currentId: string | null, limit = 5): { track: PlaylistTrack; fit: number; why: string }[] {
   const cur = tracks.find((t) => t.id === currentId);
   if (!cur) return tracks.slice(0, limit).map((track) => ({ track, fit: 0, why: "Start der Bibliothek" }));
   return tracks
     .filter((t) => t.id !== currentId)
     .map((t) => {
-      const cd = camelotDistance(cur.camelot, t.camelot);
-      const bd = Math.abs(cur.bpm - t.bpm);
-      const fit = Math.max(0, Math.round(100 - cd * 16 - Math.min(40, bd * 2.5)));
-      const why = cd <= 1
-        ? `Harmonisch kompatibel (${cur.camelot.code} → ${t.camelot.code}), Δ ${bd.toFixed(0)} BPM`
-        : bd <= 6
-          ? `Tempo-nahe (Δ ${bd.toFixed(0)} BPM), Tonart ${t.camelot.code}`
-          : `Neue Energie (${Math.round((t.energy ?? 0.5) * 100)} %), ${t.camelot.code}`;
+      const { fit, why } = compatibilityFit(cur, t);
       return { track: t, fit, why };
     })
     .sort((a, b) => b.fit - a.fit)

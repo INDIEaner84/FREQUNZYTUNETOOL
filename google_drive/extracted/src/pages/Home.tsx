@@ -16,11 +16,31 @@ import { useMemo, useRef, useState } from "react";
 import { buildUpNext, libraryStats } from "@/lib/audio/home";
 import {
   addFilesToPlaylist, djNext, djPlayTrack, djPrev, djSetRepeat, djSetShuffle, djStop,
-  djTogglePlay, fmtTimeShort, setGlobalVolume, toggleHomeFavorite, useApp,
+  djTogglePlay, fmtTimeShort, playQueue, setGlobalVolume, toggleHomeFavorite, useApp,
 } from "@/lib/store";
+import {
+  buildTrackIntelligence, compatibilityFit, playlistFilter, playlistSort,
+  PLAYLIST_SORT_LABELS, type EvidenceSource, type PlaylistSortMode,
+} from "@/lib/trackRegistry";
 import { usePlayhead } from "@/ui/transport";
 import { CoverArt, MiniDisc } from "@/ui/CoverArt";
 import { Icon } from "@/ui/components";
+
+/** Kleines Evidenz-Badge: Messung vs. Schätzung vs. Interpretation. */
+function EvidenceBadge({ source, confidence, label }: {
+  source: EvidenceSource; confidence: number | null; label?: string;
+}) {
+  const txt = source === "measured" ? "Messung" : source === "estimated" ? "Schätzung" : "Interpretation";
+  const color = source === "measured" ? "var(--vst-grn)"
+    : source === "estimated" ? "var(--vst-amber)" : "var(--color-dim)";
+  return (
+    <span className="num text-[9px] px-1 rounded border align-middle"
+      style={{ color, borderColor: `${color}66` }}
+      title={confidence != null ? `${txt} · Konfidenz ${Math.round(confidence * 100)} %` : txt}>
+      {label ? `${label} · ` : ""}{txt}{confidence != null ? ` ${Math.round(confidence * 100)}%` : ""}
+    </span>
+  );
+}
 
 export default function Home() {
   const app = useApp();
@@ -28,6 +48,22 @@ export default function Home() {
   const tracks = app.playlist;
   const time = usePlayhead(12);
   const [leftTab, setLeftTab] = useState<"playlist" | "queue">("playlist");
+
+  /* Intelligente Playlist (Phase 2/8): Sortierung, Filter, Mehrfach-
+   * auswahl und aufklappbare Details – Logik zentral aus der Track Registry. */
+  const [sortMode, setSortMode] = useState<PlaylistSortMode>("manual");
+  const [plQuery, setPlQuery] = useState("");
+  const [favOnly, setFavOnly] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const toggleSelected = (id: string) =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   const [libQuery, setLibQuery] = useState("");
 
   const dj = app.dj;
@@ -37,6 +73,15 @@ export default function Home() {
   const heroTrack = current ?? tracks[0] ?? null;
 
   const upNext = useMemo(() => buildUpNext(tracks, heroTrack?.id ?? null, 14), [tracks, heroTrack?.id]);
+
+  /* Sichtbare Playlist: Filter → Sortierung (Registry-Logik). Nach
+   * activeDeck, weil die Kompatibilitätssortierung den aktiven Track braucht. */
+  const visibleTracks = useMemo(() => {
+    const filtered = playlistFilter(tracks, { query: plQuery, favoritesOnly: favOnly });
+    return playlistSort(filtered, sortMode, activeDeck.trackId ?? null);
+  }, [tracks, plQuery, favOnly, sortMode, activeDeck.trackId]);
+
+  const selectedTracks = visibleTracks.filter((t) => selected.has(t.id));
   const stats = useMemo(() => libraryStats(tracks), [tracks]);
 
   const posSec = activeDeck.position;
@@ -168,35 +213,164 @@ export default function Home() {
             <span className="vst-screw" />
           </div>
 
+          {/* Intelligent Playlist: Suche, Sortierung, Filter, Mehrfachauswahl */}
+          <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-black/40">
+            <input value={plQuery} onChange={(e) => setPlQuery(e.target.value)} placeholder="Filtern…"
+              aria-label="Playlist filtern"
+              className="h-6 px-1.5 w-20 sm:w-28 rounded border border-black/60 bg-bg text-[10.5px] text-ink placeholder:text-dim outline-none focus:border-amber/60" />
+            <select value={sortMode} onChange={(e) => setSortMode(e.target.value as PlaylistSortMode)}
+              aria-label="Sortierung der Playlist"
+              className="h-6 rounded border border-black/60 bg-bg text-[10.5px] text-ink outline-none">
+              {Object.entries(PLAYLIST_SORT_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+            <button type="button" onClick={() => setFavOnly((v) => !v)}
+              aria-pressed={favOnly} aria-label="Nur Favoriten"
+              className={`vst-tbtn !w-6 !h-6 ${favOnly ? "!text-amber" : ""}`}>
+              <Icon name="star" size={11} />
+            </button>
+            <span className="ml-auto num text-[9.5px] text-mut">{visibleTracks.length}/{tracks.length}</span>
+          </div>
+
+          {selected.size > 0 && (
+            <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-black/40 num text-[10px]">
+              <span className="text-amber">{selected.size} gewählt</span>
+              <button type="button" className="vst-tbtn !h-6 !px-2 !text-[10px]"
+                onClick={() => playQueue(selectedTracks.map((t) => t.id))}>
+                ▶ Queue
+              </button>
+              <button type="button" className="vst-tbtn !h-6 !px-2 !text-[10px]"
+                onClick={() => { for (const t of selectedTracks) if (!t.favorite) toggleHomeFavorite(t.id); }}>
+                ★ Favorit
+              </button>
+              <button type="button" className="vst-tbtn !h-6 !px-2 !text-[10px] ml-auto"
+                onClick={() => setSelected(new Set())}>
+                Auswahl auf
+              </button>
+            </div>
+          )}
+
           <div className="p-2 max-h-[430px] overflow-y-auto grid gap-0.5">
             {leftTab === "playlist" ? (
-              tracks.length === 0 ? (
+              visibleTracks.length === 0 ? (
                 <p className="text-[12px] text-mut px-2 py-6 text-center">
-                  Playlist leer – starte Titel aus der Musikbibliothek.
+                  {tracks.length === 0
+                    ? "Playlist leer – starte Titel aus der Musikbibliothek."
+                    : "Kein Treffer für diesen Filter."}
                 </p>
               ) : (
-                tracks.map((t, i) => {
+                visibleTracks.map((t, i) => {
                   const playing = t.id === activeDeck.trackId;
+                  const intel = buildTrackIntelligence(t, {
+                    masterVersionCount: app.masterVersions.length > 0 && app.track?.name === t.name
+                      ? app.masterVersions.length : 0,
+                    keyConfidence: app.track?.name === t.name
+                      ? app.track.music?.keyConfidence ?? null : null,
+                  });
+                  const compat = heroTrack && heroTrack.id !== t.id
+                    ? compatibilityFit(heroTrack, t) : null;
                   return (
-                    <div key={t.id} role="button" tabIndex={0}
-                      onClick={() => playAt(t.id)}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playAt(t.id); } }}
-                      className={`vst-row cursor-pointer ${playing ? "playing" : ""}`}>
-                      <span className="num text-[11px] w-6 text-right shrink-0" style={{ color: playing ? "var(--vst-amber)" : "var(--color-dim)" }}>
-                        {String(i + 1).padStart(2, "0")}
-                      </span>
-                      <MiniDisc track={t} playing={playing && isPlaying} size={34} />
-                      <div className="min-w-0 flex-1">
-                        <div className={`text-[12.5px] font-medium truncate ${playing ? "text-amber" : "text-ink"}`}>
-                          {t.name.replace(/\.[^.]+$/, "")}
+                    <div key={t.id}>
+                      <div role="button" tabIndex={0}
+                        onClick={() => playAt(t.id)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playAt(t.id); } }}
+                        className={`vst-row cursor-pointer ${playing ? "playing" : ""}`}>
+                        <input type="checkbox" checked={selected.has(t.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => toggleSelected(t.id)}
+                          aria-label={`${t.name} auswählen`}
+                          className="shrink-0 w-3.5 h-3.5 accent-[var(--vst-amber)] cursor-pointer" />
+                        <span className="num text-[11px] w-6 text-right shrink-0" style={{ color: playing ? "var(--vst-amber)" : "var(--color-dim)" }}>
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <MiniDisc track={t} playing={playing && isPlaying} size={34} />
+                        <div className="min-w-0 flex-1">
+                          <div className={`text-[12.5px] font-medium truncate ${playing ? "text-amber" : "text-ink"}`}>
+                            {t.name.replace(/\.[^.]+$/, "")}
+                            {t.favorite && <Icon name="star" size={10} className="inline ml-1.5 text-amber" />}
+                            {intel.mastering.status === "applied" && (
+                              <span className="num text-[9px] ml-1.5 px-1 rounded text-[#091f1d]" style={{ background: "var(--vst-grn)" }}>M</span>
+                            )}
+                          </div>
+                          <div className="num text-[10px] text-mut truncate">
+                            {t.bpm} BPM · {t.camelot.code} · {t.keyName} {t.keyMode}
+                            {compat && <span style={{ color: "var(--vst-lcd)" }}> · Fit {compat.fit}%</span>}
+                          </div>
                         </div>
-                        <div className="num text-[10px] text-mut truncate">
-                          {t.artist ?? "Lokal"} · {t.bpm} BPM · {t.keyName} {t.keyMode}
-                        </div>
+                        <span className="num text-[10.5px] text-dim shrink-0">{fmtTimeShort(t.duration)}</span>
+                        <button type="button"
+                          onClick={(e) => { e.stopPropagation(); setExpandedId(expandedId === t.id ? null : t.id); }}
+                          aria-expanded={expandedId === t.id}
+                          aria-label={`${t.name} Details`}
+                          className="vst-tbtn !w-6 !h-6 shrink-0">
+                          <Icon name="chevron" size={11} className={expandedId === t.id ? "rotate-90" : ""} />
+                        </button>
+                        <Icon name={playing && isPlaying ? "pause" : "play"} size={13}
+                          className={`shrink-0 ${playing ? "text-amber" : "text-dim"}`} />
                       </div>
-                      <span className="num text-[10.5px] text-dim shrink-0">{fmtTimeShort(t.duration)}</span>
-                      <Icon name={playing && isPlaying ? "pause" : "play"} size={13}
-                        className={`shrink-0 ${playing ? "text-amber" : "text-dim"}`} />
+
+                      {/* Progressive Disclosure: Messwerte & Confidence erst auf Klick */}
+                      {expandedId === t.id && (
+                        <div className="mx-1 mb-1 mt-0.5 rounded-md border border-white/10 p-2 grid gap-1.5 text-[10.5px]"
+                          style={{ background: "#0b0e13", color: "var(--vst-lcd-dim)" }}>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span>
+                              Analyse: <b style={{ color: "var(--vst-lcd)" }}>
+                                {intel.analysis.status === "full" ? "vollständig" : intel.analysis.status === "partial" ? "teilweise" : "keine"}
+                              </b>
+                            </span>
+                            <EvidenceBadge source="measured" confidence={intel.analysis.bpm?.confidence ?? null} label="BPM" />
+                            <EvidenceBadge source={intel.analysis.key?.source ?? "measured"} confidence={intel.analysis.key?.confidence ?? null} label="Tonart" />
+                          </div>
+                          {intel.analysis.energy && (
+                            <div className="flex items-center gap-2">
+                              <span className="w-14 shrink-0">Energie</span>
+                              <div className="flex-1 h-1.5 rounded-full bg-panel3 overflow-hidden">
+                                <div className="h-full rounded-full" style={{ width: `${Math.round(intel.analysis.energy.value * 100)}%`, background: "var(--vst-amber)" }} />
+                              </div>
+                              <span className="num">{Math.round(intel.analysis.energy.value * 100)} %</span>
+                              <EvidenceBadge source="measured" confidence={intel.analysis.energy.confidence} label="Messung" />
+                            </div>
+                          )}
+                          {intel.analysis.mood && (
+                            <div className="flex items-center gap-2">
+                              <span className="w-14 shrink-0">Charakter</span>
+                              <span className="text-ink">{intel.analysis.mood.value}</span>
+                              <EvidenceBadge source="interpreted" confidence={intel.analysis.mood.confidence} label="Interpretation" />
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 num">
+                            {intel.analysis.loudnessLufs && (
+                              <span>Lautheit {intel.analysis.loudnessLufs.value.toFixed(1)} LUFS <EvidenceBadge source="measured" confidence={1} label="R128" /></span>
+                            )}
+                            {intel.analysis.tuningA4 && (
+                              <span>Stimmung {intel.analysis.tuningA4.value.toFixed(1)} Hz
+                                {intel.analysis.tuningA4.confidence != null && <> · Konf. {Math.round(intel.analysis.tuningA4.confidence * 100)} %</>}
+                                <EvidenceBadge source="measured" confidence={intel.analysis.tuningA4.confidence} label="Autokorr." />
+                              </span>
+                            )}
+                          </div>
+                          {intel.analysis.vocal && (
+                            <div className="num">
+                              Vokal-Anteil ≈ {Math.round(intel.analysis.vocal.value * 100)} %
+                              <EvidenceBadge source="estimated" confidence={intel.analysis.vocal.confidence} label="Schätzung" />
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 num border-t border-white/10 pt-1.5">
+                            <span>Wiedergabe: {intel.playback.playCount}×</span>
+                            <span>Master: {intel.mastering.status === "applied" ? `${intel.mastering.versionCount} Version(en) (Studio)` : "—"}</span>
+                            {compat && <span style={{ color: "var(--vst-lcd)" }}>{compat.why}</span>}
+                          </div>
+                          {(t.tags?.length ?? 0) > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {t.tags!.map((tag) => (
+                                <span key={tag} className="num text-[9px] px-1.5 py-0.5 rounded-full border border-white/15">{tag}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })
