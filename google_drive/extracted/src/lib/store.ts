@@ -38,6 +38,7 @@ import {
   idb, loadPresets, loadSettings, savePresets, saveSettings,
   type AppSettings, type PresetEntry, type StoredAudio, type StoredPartySession, type StoredProject,
 } from "./storage";
+import { THEMES } from "@/ui/theme";
 
 export interface TrackState {
   name: string; fileSize: number; container: string; bitDepth: number | null;
@@ -928,27 +929,12 @@ export function updateSettings(patch: Partial<AppSettings>): void {
 }
 
 export function cycleTheme(): void {
-  const order: AppSettings["theme"][] = [
-    "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
-    "noir", "graphite", "midnight", "aurora", "vinyl", "light",
-  ];
+  /* Einzige Theme-Quelle: THEMES aus @/ui/theme (kein zweites Inventar
+   * aus Reihenfolge + Namen – Architektur-Prinzip „eine Quelle"). */
+  const order = THEMES.map((t) => t.id);
   const next = order[(order.indexOf(state.settings.theme ?? "retro-lcd") + 1) % order.length];
   updateSettings({ theme: next });
-  const names: Record<AppSettings["theme"], string> = {
-    "retro-lcd": "Retro LCD Green",
-    "amber-studio": "Amber Studio",
-    "cyber-synth": "Cyber Synth",
-    "analog-pro": "Analog Pro",
-    "vintage-hifi": "Vintage Hi-Fi",
-    "minimal-oled": "Minimal OLED",
-    noir: "Studio Noir",
-    graphite: "Graphite Pro",
-    midnight: "Midnight Neon",
-    aurora: "Aurora Studio",
-    vinyl: "Analog Warm",
-    light: "Precision Light",
-  };
-  toast(`Theme gewechselt: ${names[next]}.`);
+  toast(`Theme gewechselt: ${THEMES.find((t) => t.id === next)?.name ?? next}.`);
 }
 
 export function setHelpLevel(helpLevel: AppSettings["helpLevel"]): void {
