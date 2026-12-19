@@ -1,0 +1,604 @@
+/**
+ * CREATIVE MODE – Loops · Keyboard · Rhythmustrainer · Musical Challenge · Frequency Playground.
+ * Läuft über den EINEN gemeinsamen Unified Master Bus & übernimmt den aktuellen A4-Kammerton
+ * (z. B. 432 Hz / 440 Hz) sowie optional BPM & Tonart des aktiven Tracks/DJ-Decks.
+ */
+import { useCallback, useEffect, useState } from "react";
+import {
+  buildScaleChords, creativeSynth, evaluateRhythmTap, generateChallengePattern,
+  isMidiInScale, loopStation, metronome, NOTE_LABELS, SCALE_DEFS,
+  type LoopSourceKind, type ScaleId, type SynthVoiceId,
+} from "@/lib/audio/creative";
+import { computePlaygroundFrequencies, type PlaygroundFilterType, type PlaygroundWave } from "@/lib/audio/playground";
+import { useLicense } from "@/lib/useLicense";
+import {
+  exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
+  transferLoopToPlaylist, transferLoopToStudio, triggerPlaygroundSweep,
+  updatePlayground, useApp,
+} from "@/lib/store";
+import { Btn, Fader, Hint, Icon, Led, Panel, Segmented } from "@/ui/components";
+import { LiveReactionPanel } from "@/ui/LiveVisuals";
+import { MasterControlBar } from "@/ui/MasterControlBar";
+import { RotaryKnob } from "@/ui/RotaryKnob";
+import JamMachine from "@/ui/JamMachine";
+
+const KEYBOARD_MAP: Record<string, number> = {
+  a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12,
+};
+const BLACK_OFFSETS = new Set([1, 3, 6, 8, 10]);
+
+export default function CreativeMode() {
+  const app = useApp();
+  const activeA4 = app.masterTuningMode !== "original" ? app.masterTargetHz : 440.0;
+
+  /* --- Keyboard & Skala --- */
+  const [voice, setVoice] = useState<SynthVoiceId>("keys");
+  const [octave, setOctave] = useState(4);
+  const [rootPc, setRootPc] = useState(9); // A
+  const [scale, setScale] = useState<ScaleId>("minor");
+  const [pressedMidis, setPressedMidis] = useState<number[]>([]);
+  const [midiStatus, setMidiStatus] = useState<string>("nicht verbunden");
+  const [kbTyping, setKbTyping] = useState(false);
+  const [creativeTab, setCreativeTab] = useState<"tools" | "jam">("tools");
+
+  /* --- Loop Station --- */
+  const [loopBpm, setLoopBpm] = useState(100);
+  const [loopBars, setLoopBars] = useState<1 | 2 | 4>(2);
+  const [loopSource, setLoopSource] = useState<LoopSourceKind>("master");
+  /* Transfer-Feinarheit je Slot erst aufklappen */
+  const [transferSlot, setTransferSlot] = useState<number | null>(null);
+  /* Pro-Lizenz (offline verifiziert) – Gate für WAV-Export */
+  const license = useLicense();
+
+  /* --- Metronom & Rhythmustrainer --- */
+  const [metroOn, setMetroOn] = useState(false);
+  const [beatIdx, setBeatIdx] = useState(-1);
+  const [lastTap, setLastTap] = useState<{ ms: number; rating: string; dir: string } | null>(null);
+  const [rhythmScore, setRhythmScore] = useState(0);
+  const [rhythmHits, setRhythmHits] = useState(0);
+
+  /* --- Musical Challenge (1–4 Spieler) --- */
+  const [playerCount, setPlayerCount] = useState(1);
+  const [curPlayer, setCurPlayer] = useState(0);
+  const [scores, setScores] = useState<number[]>([0, 0, 0, 0]);
+  const [level, setLevel] = useState(1);
+  const [challengeActive, setChallengeActive] = useState(false);
+  const [pattern, setPattern] = useState<number[]>([]);
+  const [stepIdx, setStepIdx] = useState(0);
+  const [challengeMsg, setChallengeMsg] = useState("Starte die Challenge – MUSCAL spielt eine kurze Melodie in deiner Skala vor.");
+  const [roundSeed, setRoundSeed] = useState(101);
+
+  /* --- A4-Kammerton immer synchron halten --- */
+  useEffect(() => {
+    creativeSynth.setA4(activeA4);
+  }, [activeA4]);
+
+  useEffect(() => {
+    creativeSynth.setVoice(voice);
+  }, [voice]);
+
+  useEffect(() => {
+    return () => {
+      metronome.stop();
+      creativeSynth.stopAll();
+    };
+  }, []);
+
+  const syncWithSession = () => {
+    const activeDeck = app.dj.activeDeck === "A" ? app.dj.deckA : app.dj.deckB;
+    const bpm = activeDeck.bpm > 30 ? Math.round(activeDeck.bpm) : app.track?.music?.bpm ?? 100;
+    setLoopBpm(bpm);
+    metronome.setBpm(bpm);
+    const activePl = activeDeck.trackIndex >= 0 ? app.playlist[activeDeck.trackIndex] : null;
+    if (activePl) {
+      setRootPc(activePl.keyPc);
+      setScale(activePl.keyMode === "Dur" ? "major" : "minor");
+      toast(`Synchronisiert: ${bpm} BPM · ${activePl.keyName} ${activePl.keyMode} · A4 = ${activeA4.toFixed(1)} Hz.`);
+    } else if (app.track?.music) {
+      setRootPc(app.track.music.keyPc);
+      setScale(app.track.music.keyMode === "Dur" ? "major" : "minor");
+      toast(`Synchronisiert: ${bpm} BPM · ${app.track.music.keyName} ${app.track.music.keyMode}.`);
+    } else {
+      toast(`BPM auf ${bpm} gesetzt.`);
+    }
+  };
+
+  const playPattern = useCallback((notes: number[]) => {
+    notes.forEach((m, i) => {
+      window.setTimeout(() => {
+        creativeSynth.noteOn(m, 0.85, 0.36);
+        setPressedMidis((prev) => [...prev, m]);
+        window.setTimeout(() => setPressedMidis((prev) => prev.filter((x) => x !== m)), 300);
+      }, i * 440);
+    });
+  }, []);
+
+  const startRound = (lvl: number, pIdx: number, seed: number) => {
+    const pat = generateChallengePattern(rootPc, scale, octave, lvl, seed);
+    setPattern(pat);
+    setStepIdx(0);
+    setChallengeActive(true);
+    setChallengeMsg(`Spieler ${pIdx + 1} · Level ${lvl}: Höre zu (${pat.length} Töne) und spiele nach!`);
+    playPattern(pat);
+  };
+
+  const handleNoteInput = useCallback((midi: number) => {
+    if (!challengeActive || pattern.length === 0) return;
+    const expected = pattern[stepIdx];
+    if (midi === expected) {
+      const nextStep = stepIdx + 1;
+      if (nextStep >= pattern.length) {
+        const bonus = level * 50;
+        setScores((prev) => prev.map((sc, i) => (i === curPlayer ? sc + bonus : sc)));
+        const nextPlayer = (curPlayer + 1) % playerCount;
+        const nextLevel = nextPlayer === 0 ? Math.min(8, level + 1) : level;
+        const nextSeed = roundSeed + 19;
+        setCurPlayer(nextPlayer);
+        setLevel(nextLevel);
+        setRoundSeed(nextSeed);
+        setChallengeMsg(`Treffer! Spieler ${curPlayer + 1} erhält +${bonus} Punkte. Nächste Runde startet …`);
+        window.setTimeout(() => startRound(nextLevel, nextPlayer, nextSeed), 900);
+      } else {
+        setStepIdx(nextStep);
+        setChallengeMsg(`Richtig (${nextStep}/${pattern.length}) – weiter!`);
+      }
+    } else {
+      const expName = `${NOTE_LABELS[expected % 12]}${Math.floor(expected / 12) - 1}`;
+      setChallengeMsg(`Daneben – gesucht war ${expName}. Spieler ${curPlayer + 1}: nochmal abspielen oder neu starten!`);
+      setStepIdx(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challengeActive, pattern, stepIdx, curPlayer, playerCount, level, roundSeed, rootPc, scale, octave]);
+
+  const triggerNoteDown = useCallback((midi: number, vel = 0.85) => {
+    creativeSynth.noteOn(midi, vel);
+    setPressedMidis((prev) => (prev.includes(midi) ? prev : [...prev, midi]));
+    handleNoteInput(midi);
+  }, [handleNoteInput]);
+
+  const triggerNoteUp = useCallback((midi: number) => {
+    creativeSynth.noteOff(midi);
+    setPressedMidis((prev) => prev.filter((x) => x !== midi));
+  }, []);
+
+  /* --- Computertastatur für Piano-Spiel (optional zuschaltbar, um globale Shortcuts nicht zu kapern) --- */
+  useEffect(() => {
+    if (!kbTyping) return;
+    const down = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const off = KEYBOARD_MAP[e.key.toLowerCase()];
+      if (off === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      triggerNoteDown((octave + 1) * 12 + off, 0.85);
+    };
+    const up = (e: KeyboardEvent) => {
+      const off = KEYBOARD_MAP[e.key.toLowerCase()];
+      if (off === undefined) return;
+      e.preventDefault();
+      triggerNoteUp((octave + 1) * 12 + off);
+    };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+    };
+  }, [kbTyping, octave, triggerNoteDown, triggerNoteUp]);
+
+  /* --- Web MIDI (optional) --- */
+  const connectMidi = async () => {
+    const nav = navigator as Navigator & { requestMIDIAccess?: () => Promise<{ inputs: Map<string, { name?: string; onmidimessage: ((ev: { data: Uint8Array }) => void) | null }> }> };
+    if (typeof nav.requestMIDIAccess !== "function") {
+      setMidiStatus("Browser unterstützt kein Web MIDI");
+      toast("Dieser Browser unterstützt kein Web MIDI – nutze Maus, Touch oder Computertastatur.", "warn");
+      return;
+    }
+    try {
+      const access = await nav.requestMIDIAccess();
+      let count = 0;
+      access.inputs.forEach((input) => {
+        count++;
+        input.onmidimessage = (ev) => {
+          if (!ev.data || ev.data.length < 3) return;
+          const status = ev.data[0], note = ev.data[1], vel = ev.data[2];
+          const cmd = status & 0xf0;
+          if (cmd === 0x90 && vel > 0) triggerNoteDown(note, vel / 127);
+          else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) triggerNoteUp(note);
+        };
+      });
+      setMidiStatus(count > 0 ? `${count} Gerät(e) aktiv` : "kein MIDI-Gerät erkannt");
+      toast(count > 0 ? `${count} MIDI-Keyboard(s) verbunden.` : "Web MIDI bereit – schließe ein USB-MIDI-Keyboard an.");
+    } catch {
+      setMidiStatus("Zugriff abgelehnt");
+    }
+  };
+
+  /* --- Loop-Aufnahme starten --- */
+  const handleRecordSlot = async (id: number, overdub: boolean) => {
+    try {
+      await loopStation.startRecord(id, loopSource, loopBars, loopBpm, overdub);
+      toast(`${overdub ? "Overdub" : "Aufnahme"} auf Loop ${id + 1} (${loopBars} Takte @ ${loopBpm} BPM · ${loopSource === "mic" ? "Mikrofon" : "Master/Synth"}).`);
+    } catch (e) {
+      toast(`Aufnahme fehlgeschlagen: ${e instanceof Error ? e.message : "Zugriff verweigert"}`, "err");
+    }
+  };
+
+  /* --- Tastatur-Tasten (2 Oktaven ab octave) --- */
+  const startMidi = (octave + 1) * 12;
+  const allNotes = Array.from({ length: 25 }, (_, i) => startMidi + i);
+  const whiteNotes = allNotes.filter((m) => !BLACK_OFFSETS.has(m % 12));
+  const chords = buildScaleChords(rootPc, scale, Math.max(2, octave - 1));
+  const pg = app.playgroundParams;
+  const pgFreqs = computePlaygroundFrequencies(pg);
+
+  return (
+    <div className="grid gap-4">
+      <MasterControlBar />
+
+      <div className="flex items-center gap-2 flex-wrap">
+        <Segmented small value={creativeTab} onChange={(v) => setCreativeTab(v as "tools" | "jam")} options={[
+          { id: "tools", label: "Werkzeuge" },
+          { id: "jam", label: "🎸 Jam Machine" },
+        ]} />
+        <span className="text-[11px] text-mut">Neu: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI.</span>
+      </div>
+
+      {creativeTab === "tools" && (
+      <>
+      {/* ============================================================ */}
+      {/* 1. 4-SLOT LIVE LOOP STATION                                  */}
+      {/* ============================================================ */}
+      <Panel title="Live Loop Station · 4 Slots" icon="disc" tone="text-teal" term="loop_station"
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented small value={loopSource} onChange={(v) => setLoopSource(v as LoopSourceKind)} options={[
+              { id: "master", label: "Synth / Master" },
+              { id: "mic", label: "Mikrofon" },
+            ]} />
+            <Segmented small value={String(loopBars)} onChange={(v) => setLoopBars(parseInt(v, 10) as 1 | 2 | 4)} options={[
+              { id: "1", label: "1 Takt" },
+              { id: "2", label: "2 Takte" },
+              { id: "4", label: "4 Takte" },
+            ]} />
+            <Btn kind="ghost" onClick={syncWithSession}><Icon name="refresh" size={12} /> Sync BPM/Tonart</Btn>
+            <Btn kind="ghost" onClick={() => loopStation.stopAll()}><Icon name="stop" size={12} /> Alle Stopp</Btn>
+          </div>
+        }>
+        <div className="p-2.5 grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          {app.loopSlots.map((slot) => (
+            <div key={slot.id} className={`rounded-lg border p-2.5 grid gap-1.5 transition-all ${
+              slot.recording ? "border-rd bg-[#321a1e]/50 shadow-[0_0_16px_rgba(255,97,97,0.25)]"
+                : slot.playing ? "border-teal bg-[#112826]/70"
+                : "border-line bg-panel2"
+            }`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-[11px] font-bold uppercase tracking-wider text-ink flex items-center gap-1.5 truncate">
+                  <Led on={slot.playing || slot.recording} color={slot.recording ? "red" : ""} />
+                  {slot.label}
+                </span>
+                <span className="num text-[9.5px] text-mut shrink-0">
+                  {slot.recording ? "REC …" : slot.hasAudio ? `${slot.durationSec.toFixed(1)} s · ${slot.bpm} BPM` : "leer"}
+                </span>
+              </div>
+
+              <div className="flex gap-1">
+                {slot.recording ? (
+                  <Btn kind="danger" onClick={() => loopStation.stopRecord()} className="flex-1 justify-center h-7 text-[11px]">
+                    <Icon name="stop" size={11} /> Stopp
+                  </Btn>
+                ) : (
+                  <Btn kind="danger" onClick={() => void handleRecordSlot(slot.id, false)} className="h-7 px-2 text-[10.5px]" title="Neu aufnehmen">
+                    ● Rec
+                  </Btn>
+                )}
+                {slot.hasAudio && !slot.recording && (
+                  <>
+                    <Btn kind={slot.playing ? "blue" : "primary"} onClick={() => loopStation.togglePlay(slot.id)} className="flex-1 justify-center h-7 text-[11px]">
+                      <Icon name={slot.playing ? "pause" : "play"} size={11} /> {slot.playing ? "Stopp" : "Loop"}
+                    </Btn>
+                    <Btn onClick={() => void handleRecordSlot(slot.id, true)} className="h-7 px-2 text-[10.5px]" title="Zusätzliche Ebene darüber aufnehmen">
+                      +Dub
+                    </Btn>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => loopStation.toggleMute(slot.id)} disabled={!slot.hasAudio}
+                  className={`num text-[9px] px-1 h-5 rounded border disabled:opacity-35 ${slot.muted ? "border-amber text-amber bg-[#2e2512]" : "border-line text-mut bg-bg"}`}>
+                  {slot.muted ? "MUT" : "MUTE"}
+                </button>
+                <input type="range" className="fader flex-1" min={0} max={1} step={0.02} value={slot.volume}
+                  disabled={!slot.hasAudio} onChange={(e) => loopStation.setVolume(slot.id, parseFloat(e.target.value))} aria-label={`${slot.label} Lautstärke`} />
+                <button type="button" onClick={() => loopStation.undoSlot(slot.id)} disabled={!slot.canUndo}
+                  className="text-mut hover:text-ink disabled:opacity-30" title="Undo"><Icon name="refresh" size={11} /></button>
+                <button type="button" onClick={() => loopStation.clearSlot(slot.id)} disabled={!slot.hasAudio}
+                  className="text-mut hover:text-rd disabled:opacity-30" title="Leeren"><Icon name="trash" size={11} /></button>
+              </div>
+
+              {slot.hasAudio && (
+                <div className="flex flex-wrap gap-1 text-[9.5px] items-center">
+                  <button type="button" onClick={() => setTransferSlot(transferSlot === slot.id ? null : slot.id)}
+                    aria-expanded={transferSlot === slot.id}
+                    className={`px-1.5 py-0.5 rounded border transition ${
+                      transferSlot === slot.id ? "border-amber text-amber bg-[#2e2512]" : "border-line bg-bg text-mut hover:text-ink"
+                    }`}>
+                    ⋯ Übertragen
+                  </button>
+                  {transferSlot === slot.id && (
+                    <>
+                      <button type="button" onClick={() => { transferLoopToPlaylist(slot.id); setTransferSlot(null); }}
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-amber hover:border-amber transition">+ DJ-Set</button>
+                      <button type="button" onClick={() => { transferLoopToStudio(slot.id); setTransferSlot(null); }}
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-blu hover:border-blu transition">→ Mastern</button>
+                      <button type="button" onClick={() => {
+                          if (license.verdict.status !== "valid") {
+                            toast("WAV-Export ist Pro – Details in den Einstellungen (Lizenz & Pro).", "warn");
+                            return;
+                          }
+                          void exportLoopSlotWav(slot.id);
+                          setTransferSlot(null);
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-teal hover:border-teal transition">WAV</button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 2. VIRTUELLES & MIDI-KEYBOARD (im aktuellen A4-Kammerton!)   */}
+      {/* ============================================================ */}
+      <Panel title={`Keyboard & Akkord-Pads (A4 = ${activeA4.toFixed(2)} Hz)`} icon="note" tone="text-amber" term="creative_mode"
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setKbTyping(!kbTyping)}
+              className={`num text-[10px] px-2 h-6 rounded border transition ${kbTyping ? "border-amber bg-[#2e2512] text-amber font-semibold" : "border-line bg-bg text-mut hover:text-ink"}`}>
+              PC-Tasten (A–K) {kbTyping ? "AN" : "AUS"}
+            </button>
+            <Btn kind="ghost" onClick={() => void connectMidi()}>MIDI: {midiStatus}</Btn>
+          </div>
+        }>
+        <div className="p-3.5 grid gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Segmented small value={voice} onChange={(v) => setVoice(v as SynthVoiceId)} options={[
+              { id: "keys", label: "Warm Keys" },
+              { id: "pad", label: "Analog Pad" },
+              { id: "bass", label: "Pluck Bass" },
+              { id: "bell", label: "Bell Sine" },
+            ]} />
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <span className="text-mut">Oktave:</span>
+              <Btn kind="ghost" onClick={() => setOctave(Math.max(2, octave - 1))}>−</Btn>
+              <span className="num text-ink w-6 text-center">C{octave}</span>
+              <Btn kind="ghost" onClick={() => setOctave(Math.min(5, octave + 1))}>+</Btn>
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] ml-auto">
+              <span className="text-mut">Skala:</span>
+              <select value={rootPc} onChange={(e) => setRootPc(parseInt(e.target.value, 10))}
+                className="num bg-bg border border-line2 rounded px-2 h-7 text-[11.5px]">
+                {NOTE_LABELS.map((n, i) => <option key={n} value={i}>{n}</option>)}
+              </select>
+              <select value={scale} onChange={(e) => setScale(e.target.value as ScaleId)}
+                className="bg-bg border border-line2 rounded px-2 h-7 text-[11.5px]">
+                {(Object.keys(SCALE_DEFS) as ScaleId[]).map((id) => (
+                  <option key={id} value={id}>{SCALE_DEFS[id].label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* 1-Klick Akkord-Pads */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] uppercase tracking-wider text-dim mr-1">Akkord-Pads:</span>
+            {chords.map((ch) => (
+              <button key={ch.label} type="button" onPointerDown={() => creativeSynth.playChord(ch.midis, 0.9)}
+                className="num text-[11.5px] font-semibold px-3 h-8 rounded-md border border-teal/50 bg-[#122725] text-teal hover:brightness-125 active:scale-95 transition">
+                {ch.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 2-Oktaven Piano-Klaviatur */}
+          <div className="relative flex w-full h-32 select-none touch-none overflow-hidden rounded-lg border border-line2 bg-bg">
+            {whiteNotes.map((midi) => {
+              const pressed = pressedMidis.includes(midi);
+              const inScale = isMidiInScale(midi, rootPc, scale);
+              const isRoot = midi % 12 === rootPc;
+              const name = `${NOTE_LABELS[midi % 12]}${Math.floor(midi / 12) - 1}`;
+              return (
+                <button key={midi} type="button"
+                  onPointerDown={() => triggerNoteDown(midi)}
+                  onPointerUp={() => triggerNoteUp(midi)}
+                  onPointerLeave={() => { if (pressed) triggerNoteUp(midi); }}
+                  className={`relative flex-1 h-full border-r border-line2/80 last:border-r-0 flex flex-col justify-end items-center pb-2 transition-colors ${
+                    pressed ? "bg-amber text-[#1a1206]" : "bg-[#e3e8f0] hover:bg-white text-[#1d2530]"
+                  }`}>
+                  {inScale && !pressed && (
+                    <span className={`w-2 h-2 rounded-full mb-1 ${isRoot ? "bg-amber2" : "bg-teal"}`} title={isRoot ? "Grundton" : "Skalenton"} />
+                  )}
+                  <span className="num text-[9px] font-semibold">{name}</span>
+                </button>
+              );
+            })}
+            {/* Schwarze Tasten */}
+            {allNotes.map((midi) => {
+              if (!BLACK_OFFSETS.has(midi % 12)) return null;
+              const whitesBefore = allNotes.filter((m) => m < midi && !BLACK_OFFSETS.has(m % 12)).length;
+              const leftPct = (whitesBefore / whiteNotes.length) * 100;
+              const widthPct = (0.62 / whiteNotes.length) * 100;
+              const pressed = pressedMidis.includes(midi);
+              const inScale = isMidiInScale(midi, rootPc, scale);
+              return (
+                <button key={midi} type="button"
+                  aria-label={NOTE_LABELS[midi % 12]}
+                  onPointerDown={(e) => { e.stopPropagation(); triggerNoteDown(midi); }}
+                  onPointerUp={(e) => { e.stopPropagation(); triggerNoteUp(midi); }}
+                  onPointerLeave={() => { if (pressed) triggerNoteUp(midi); }}
+                  style={{ left: `${leftPct - widthPct / 2}%`, width: `${widthPct}%` }}
+                  className={`absolute top-0 h-[60%] z-10 rounded-b-md border border-[#0a0d12] flex flex-col justify-end items-center pb-1.5 transition-colors ${
+                    pressed ? "bg-teal" : "bg-[#19202a] hover:bg-[#273140]"
+                  }`}>
+                  {inScale && !pressed && <span className="w-1.5 h-1.5 rounded-full bg-teal" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap justify-between text-[10px] text-dim">
+            <span>Amber-Punkt = Grundton ({NOTE_LABELS[rootPc]}) · Türkis = passender Ton in {SCALE_DEFS[scale].label}</span>
+            <span className="num">Stimmung: A4 = {activeA4.toFixed(2)} Hz (synchron mit Master Control)</span>
+          </div>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 3. RHYTHMUSTRAINER + MUSICAL CHALLENGE (1–4 SPIELER)         */}
+      {/* ============================================================ */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Metronom & Rhythmustrainer" icon="activity" tone="text-blu">
+          <div className="p-3.5 grid gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Btn kind={metroOn ? "danger" : "primary"} onClick={() => {
+                if (metroOn) { metronome.stop(); setMetroOn(false); setBeatIdx(-1); }
+                else { metronome.setBpm(loopBpm); metronome.start((b) => setBeatIdx(b)); setMetroOn(true); }
+              }}>
+                <Icon name={metroOn ? "stop" : "play"} size={12} /> {metroOn ? "Metronom Stopp" : "Metronom Start"}
+              </Btn>
+              <div className="flex items-center gap-2">
+                {[0, 1, 2, 3].map((b) => (
+                  <span key={b} className={`w-4 h-4 rounded-full border transition-all ${
+                    beatIdx === b
+                      ? (b === 0 ? "bg-amber border-amber scale-115 shadow-[0_0_12px_rgba(255,180,84,0.7)]" : "bg-teal border-teal scale-110")
+                      : "bg-panel3 border-line2"
+                  }`} />
+                ))}
+              </div>
+              <span className="ml-auto num text-[12px] text-ink font-semibold">{loopBpm} BPM</span>
+            </div>
+            <Fader label="Tempo (BPM)" term="bpm" value={loopBpm} min={50} max={180} step={1} unit=" BPM"
+              onChange={(v) => { setLoopBpm(v); metronome.setBpm(v); }} />
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" disabled={!metroOn}
+                onPointerDown={() => {
+                  const ms = metronome.measureTapOffsetMs();
+                  const ev = evaluateRhythmTap(ms);
+                  setLastTap({ ms: Math.round(ms), rating: ev.rating, dir: ev.direction });
+                  setRhythmScore((s) => s + ev.points);
+                  setRhythmHits((h) => h + 1);
+                }}
+                className="flex-1 h-12 rounded-lg border-2 border-blu/60 bg-[#17283d] text-blu font-display font-bold uppercase tracking-wider hover:brightness-115 active:scale-[0.98] transition disabled:opacity-35">
+                Im Takt tippen (TAP)
+              </button>
+              <div className="num text-[11px] bg-bg border border-line rounded-md px-3 py-2 min-w-32 text-right">
+                <div className="text-amber font-bold">{rhythmScore} Pkt.</div>
+                <div className="text-mut text-[10px]">
+                  {lastTap ? `${lastTap.rating} (${lastTap.ms >= 0 ? "+" : ""}${lastTap.ms} ms)` : `${rhythmHits} Taps`}
+                </div>
+              </div>
+            </div>
+          </div>
+        </Panel>
+
+        <Panel title="Musical Challenge (Call & Response · 1–4 Spieler)" icon="star" tone="text-amber" term="musical_challenge"
+          right={
+            <Segmented small value={String(playerCount)} onChange={(v) => { setPlayerCount(parseInt(v, 10)); setCurPlayer(0); }} options={[
+              { id: "1", label: "1P" }, { id: "2", label: "2P" }, { id: "3", label: "3P" }, { id: "4", label: "4P" },
+            ]} />
+          }>
+          <div className="p-3.5 grid gap-3">
+            <div className="rounded-md border border-line bg-bg px-3 py-2 text-[12px] text-ink min-h-10 flex items-center">
+              {challengeMsg}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Btn kind="primary" onClick={() => { setScores([0, 0, 0, 0]); setLevel(1); setCurPlayer(0); startRound(1, 0, roundSeed + 7); }}>
+                <Icon name="play" size={12} /> {challengeActive ? "Neu starten" : "Challenge starten"}
+              </Btn>
+              <Btn kind="blue" disabled={!challengeActive || pattern.length === 0} onClick={() => playPattern(pattern)}>
+                <Icon name="refresh" size={12} /> Melodie wiederholen
+              </Btn>
+              {challengeActive && (
+                <Btn kind="ghost" onClick={() => setChallengeActive(false)}>Beenden</Btn>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 num text-[10.5px]">
+              {Array.from({ length: playerCount }, (_, i) => (
+                <div key={i} className={`rounded border px-2 py-1.5 text-center ${i === curPlayer && challengeActive ? "border-amber bg-[#2e2512] text-amber font-bold" : "border-line bg-panel2 text-mut"}`}>
+                  <div>Sp. {i + 1}</div>
+                  <div className="text-[12.5px]">{scores[i]}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Panel>
+      </div>
+
+      {/* ============================================================ */}
+      {/* 4. FREQUENCY PLAYGROUND & LIVE-SPEKTRUM                      */}
+      {/* ============================================================ */}
+      <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+        <Panel title="Frequency Playground (Obertöne · LFO · Isochron-AM · Resonanz)" icon="brain" tone="text-teal" term="frequency_playground"
+          right={
+            <div className="flex gap-1.5">
+              <Btn kind={app.playgroundRunning ? "danger" : "primary"} onClick={togglePlayground}>
+                <Icon name={app.playgroundRunning ? "stop" : "play"} size={12} /> {app.playgroundRunning ? "Stopp" : "Synth Start"}
+              </Btn>
+              <Btn kind="blue" onClick={triggerPlaygroundSweep}>Sweep</Btn>
+              <Btn kind="ghost" onClick={() => { setExperienceMode("pro"); setPage("tuning"); }}>Hemi-Sync →</Btn>
+            </div>
+          }>
+          <div className="p-3.5 grid gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmented small value={pg.wave} onChange={(v) => updatePlayground({ wave: v as PlaygroundWave })} options={[
+                { id: "sine", label: "Sinus" }, { id: "triangle", label: "Dreieck" },
+                { id: "sawtooth", label: "Sägezahn" }, { id: "square", label: "Rechteck" },
+              ]} />
+              {[108, 216, 432, 440, 528].map((hz) => (
+                <button key={hz} type="button" onClick={() => updatePlayground({ carrierHz: hz })}
+                  className={`num text-[10px] px-2 h-6 rounded border ${Math.abs(pg.carrierHz - hz) < 0.5 ? "border-teal text-teal bg-[#142c2a]" : "border-line text-mut bg-bg"}`}>
+                  {hz} Hz
+                </button>
+              ))}
+              <button type="button" onClick={() => updatePlayground({ isoEnabled: !pg.isoEnabled })}
+                className={`ml-auto num text-[10px] px-2 h-6 rounded border ${pg.isoEnabled ? "border-amber text-amber bg-[#2e2512]" : "border-line text-mut bg-bg"}`}>
+                Iso-Puls {pg.isoEnabled ? `${pg.isoRateHz.toFixed(1)} Hz` : "AUS"}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 justify-items-center bg-bg/70 border border-line rounded-lg py-2.5">
+              <RotaryKnob label="Sub" value={Math.round(pg.subMix * 100)} min={0} max={100} step={1} unit="%" color="#ffb454" size={44}
+                onChange={(v) => updatePlayground({ subMix: v / 100 })} />
+              <RotaryKnob label="2. Harm" value={Math.round(pg.overtone2Mix * 100)} min={0} max={100} step={1} unit="%" color="#3bd6c6" size={44}
+                onChange={(v) => updatePlayground({ overtone2Mix: v / 100 })} />
+              <RotaryKnob label="3. Harm" value={Math.round(pg.overtone3Mix * 100)} min={0} max={100} step={1} unit="%" color="#5aa7ff" size={44}
+                onChange={(v) => updatePlayground({ overtone3Mix: v / 100 })} />
+              <RotaryKnob label="Iso Hz" term="beat_freq" value={pg.isoRateHz} min={0.5} max={40} step={0.5} unit=" Hz" color="#3bd6c6" size={44}
+                disabled={!pg.isoEnabled} onChange={(v) => updatePlayground({ isoRateHz: v })} />
+              <RotaryKnob label="L/R Diff" term="binaural" value={pg.stereoDetuneHz} min={0} max={16} step={0.1} unit=" Hz" color="#5aa7ff" size={44}
+                onChange={(v) => updatePlayground({ stereoDetuneHz: v })} />
+              <RotaryKnob label="Cutoff" value={pg.filterCutoffHz} min={120} max={10000} step={40} unit=" Hz" color="#c8a2ff" size={44}
+                onChange={(v) => updatePlayground({ filterCutoffHz: v })} />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-dim">
+              <span>Träger: <strong className="num text-ink">{pgFreqs.leftHz.toFixed(1)} / {pgFreqs.rightHz.toFixed(1)} Hz</strong> (getrennt vom Amplitudenpuls!)</span>
+              <Segmented small value={pg.filterType} onChange={(v) => updatePlayground({ filterType: v as PlaygroundFilterType })} options={[
+                { id: "lowpass", label: "LP" }, { id: "bandpass", label: "BP" }, { id: "highpass", label: "HP" },
+              ]} />
+            </div>
+          </div>
+        </Panel>
+        <div className="grid gap-3 content-start">
+          <LiveReactionPanel />
+          <Hint>
+            Spiele live auf dem Keyboard, nimm 2 Takte direkt in <strong className="text-teal">Loop 1</strong> auf, schicke den Loop per
+            <strong> + DJ-Set</strong> in deine Playlist oder per <strong>→ Mastern</strong> direkt ins Pro Studio – alles ohne Unterbrechung auf derselben Audio-Engine.
+          </Hint>
+        </div>
+      </div>
+      </>)}
+      {creativeTab === "jam" && <JamMachine />}
+    </div>
+  );
+}
