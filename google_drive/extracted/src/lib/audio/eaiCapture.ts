@@ -235,34 +235,97 @@ export async function startBrowserCapture(opts: StartOptions = {}): Promise<EaiS
   let lastEventAt: number | null = null;
   let stopped = false;
 
-  // PCM-Pfad: Blöcke unverändert kopieren (Analyse/Verarbeitung laufen
-  // separat und dürfen das Original nie anfassen).
-  const processor = ctx.createScriptProcessor(EAI_BLOCK_SIZE, channelCount, channelCount);
-  const sink = ctx.createGain();
-  sink.gain.value = 0; // still auf destination, damit der Prozessor läuft
-  source.connect(processor);
-  processor.connect(sink);
-  sink.connect(ctx.destination);
-
+  // Gemeinsamer Block-Verarbeitungspfad für AudioWorklet UND
+  // ScriptProcessor-Fallback: Blöcke unverändert kopieren (Analyse/Ver-
+  // arbeitung laufen separat und dürfen das Original nie anfassen).
   const blockDur = EAI_BLOCK_SIZE / ctx.sampleRate;
-  processor.onaudioprocess = (ev: AudioProcessingEvent) => {
+  const ingestBlock = (blocks: Float32Array[], nowMs: number): void => {
     if (stopped) return;
-    const input = ev.inputBuffer;
-    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     const delta = lastEventAt == null ? null : (nowMs - lastEventAt) / 1000;
     lastEventAt = nowMs;
-
-    const blocks: Float32Array[] = [];
-    for (let c = 0; c < input.numberOfChannels; c++) {
-      blocks.push(new Float32Array(input.getChannelData(c)));
-    }
     chunks.push(blocks);
     acc = updateMetrics(acc, blocks, blockDur, delta);
-
     if (acc.m.durationSec >= EAI_MAX_CAPTURE_SEC) {
       session.stop();
     }
   };
+
+  const sink = ctx.createGain();
+  sink.gain.value = 0; // still auf destination, damit der Pfad getaktet läuft
+  sink.connect(ctx.destination);
+
+  /* ---- E3: AudioWorklet (bevorzugt) mit ScriptProcessor-Fallback ----
+     Das Worklet sammelt die128er-Render-Quanta des AudioThreads zu
+     EAI_BLOCK_SIZE-Blöcken und schickt sie per port.postMessage an den
+     Hauptthread, wo ingestBlock dieselbe Logik wie früher fährt.
+     Ohne Worklet (alte Browser, jsdom-Tests) läuft der alte Pfad. */
+  let workletNode: AudioWorkletNode | null = null;
+  let processor: ScriptProcessorNode | null = null;
+  const canWorklet = typeof AudioWorkletNode !== "undefined" && !!ctx.audioWorklet;
+  if (canWorklet) {
+    const modSrc = `
+class EaiCaptureProcessor extends AudioWorkletProcessor {
+  constructor() { super(); this.parts = null; this.filled = 0; }
+  process(inputs) {
+    const input = inputs && inputs[0];
+    if (!input || input.length === 0 || !input[0]) return true;
+    const want = ${channelCount};
+    const ch = Math.min(want, input.length);
+    const n = input[0].length;
+    if (this.parts === null || this.parts.length !== ch) {
+      this.parts = [];
+      for (let c = 0; c < ch; c++) this.parts.push(new Float32Array(${EAI_BLOCK_SIZE}));
+      this.filled = 0;
+    }
+    const take = Math.min(n, ${EAI_BLOCK_SIZE} - this.filled);
+    for (let c = 0; c < ch; c++) {
+      this.parts[c].set(input[c].subarray(0, take), this.filled);
+    }
+    this.filled += take;
+    if (this.filled >= ${EAI_BLOCK_SIZE}) {
+      this.port.postMessage({ channels: this.parts.map(function (p) { return p.slice(0, ${EAI_BLOCK_SIZE}); }) });
+      this.parts = null;
+      this.filled = 0;
+    }
+    return true;
+  }
+}
+registerProcessor("eai-capture", EaiCaptureProcessor);
+`;
+    const url = URL.createObjectURL(new Blob([modSrc], { type: "text/javascript" }));
+    try {
+      await ctx.audioWorklet.addModule(url);
+      const node = new AudioWorkletNode(ctx, "eai-capture", {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [channelCount],
+      });
+      node.port.onmessage = (ev: MessageEvent<{ channels: Float32Array[] }>) => {
+        const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        ingestBlock(ev.data.channels, nowMs);
+      };
+      source.connect(node);
+      node.connect(sink);
+      workletNode = node;
+    } catch {
+      workletNode = null; // Worklet nicht verfügbar → Fallback unten
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  if (workletNode === null) {
+    processor = ctx.createScriptProcessor(EAI_BLOCK_SIZE, channelCount, channelCount);
+    source.connect(processor);
+    processor.connect(sink);
+    processor.onaudioprocess = (ev: AudioProcessingEvent) => {
+      if (stopped) return;
+      const input = ev.inputBuffer;
+      const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const blocks: Float32Array[] = [];
+      for (let c = 0; c < input.numberOfChannels; c++) {
+        blocks.push(new Float32Array(input.getChannelData(c)));
+      }
+      ingestBlock(blocks, nowMs);
+    };
+  }
 
   const session: EaiSession = {
     info,
@@ -276,8 +339,15 @@ export async function startBrowserCapture(opts: StartOptions = {}): Promise<EaiS
     stop() {
       if (stopped) return;
       stopped = true;
-      processor.onaudioprocess = null;
-      try { processor.disconnect(); sink.disconnect(); source.disconnect(); analyser.disconnect(); } catch { /* bereits getrennt */ }
+      if (processor) {
+        processor.onaudioprocess = null;
+        try { processor.disconnect(); } catch { /* bereits getrennt */ }
+      }
+      if (workletNode) {
+        workletNode.port.onmessage = null;
+        try { workletNode.disconnect(); } catch { /* bereits getrennt */ }
+      }
+      try { sink.disconnect(); source.disconnect(); analyser.disconnect(); } catch { /* bereits getrennt */ }
       track.stop();
       stream.getTracks().forEach((t) => { try { t.stop(); } catch { /* egal */ } });
     },

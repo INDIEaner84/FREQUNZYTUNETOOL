@@ -45,16 +45,19 @@ function mockStream(audio: MockTrack[], video: MockTrack[] = []) {
 
 type ProcessCb = ((ev: { inputBuffer: { numberOfChannels: number; getChannelData: (c: number) => Float32Array } }) => void) | null;
 
-function installAudioContextMock() {
+function installAudioContextMock(opts: { worklet?: boolean } = {}) {
   const state = {
     processors: [] as Array<{ onaudioprocess: ProcessCb; disconnect: ReturnType<typeof vi.fn>; connect: ReturnType<typeof vi.fn> }>,
     disconnects: [] as string[],
+    addModule: vi.fn(() => Promise.resolve()),
   };
   class FakeAudioContext {
     sampleRate = 48000;
     currentTime = 0;
     state = "running";
     destination = {} as AudioDestinationNode;
+    /* E3: nur wenn angefordert vorhanden – sonst greift der ScriptProcessor-Fallback */
+    audioWorklet = opts.worklet ? { addModule: state.addModule } : undefined;
     createMediaStreamSource() {
       return { connect: vi.fn(), disconnect: vi.fn() } as unknown as MediaStreamAudioSourceNode;
     }
@@ -268,5 +271,91 @@ describe("EAI → Track Registry", () => {
     const before = getState().playlist.length;
     adoptCaptureAsTrack("leer.wav", [new Float32Array(0)], 44100);
     expect(getState().playlist.length).toBe(before);
+  });
+});
+
+/* ---------------- E3: AudioWorklet-Pfad ---------------- */
+
+describe("EAI AudioWorklet (E3)", () => {
+  class FakeAudioWorkletNode {
+    static instances: FakeAudioWorkletNode[] = [];
+    port = { onmessage: null as ((ev: MessageEvent<{ channels: Float32Array[] }>) => void) | null };
+    connect = vi.fn();
+    disconnect = vi.fn();
+    constructor(_ctx: unknown, readonly name: string, _opts?: unknown) {
+      FakeAudioWorkletNode.instances.push(this);
+    }
+  }
+
+  let ctxState: ReturnType<typeof installAudioContextMock>;
+  /* Frisches Modul je Test: der sharedCtx-Cache in render.ts darf die
+     Worklet-Auswahl der anderen Tests (und umgekehrt) nicht beeinflussen. */
+  let eai: typeof import("@/lib/audio/eaiCapture");
+  const origCreate = (URL as { createObjectURL?: unknown }).createObjectURL;
+  const origRevoke = (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    FakeAudioWorkletNode.instances = [];
+    ctxState = installAudioContextMock({ worklet: true });
+    vi.stubGlobal("AudioWorkletNode", FakeAudioWorkletNode);
+    (URL as { createObjectURL?: unknown }).createObjectURL = vi.fn(() => "blob:eai-worklet-test");
+    (URL as { revokeObjectURL?: unknown }).revokeObjectURL = vi.fn();
+    vi.stubGlobal("MediaStream", class FakeMediaStream {
+      constructor(readonly tracks: unknown[] = []) {}
+      getTracks() { return this.tracks; }
+      getAudioTracks() { return this.tracks; }
+      getVideoTracks() { return []; }
+    });
+    eai = await import("@/lib/audio/eaiCapture");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (origCreate === undefined) delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    else (URL as { createObjectURL?: unknown }).createObjectURL = origCreate;
+    if (origRevoke === undefined) delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    else (URL as { revokeObjectURL?: unknown }).revokeObjectURL = origRevoke;
+  });
+
+  it("bevorzugt das Worklet: addModule, eai-capture-Node, Block über port.onmessage", async () => {
+    const track = mockTrack({ sampleRate: 48000, channelCount: 2 });
+    const session = await eai.startBrowserCapture({ testStream: mockStream([track as never]) });
+
+    expect(ctxState.addModule).toHaveBeenCalledTimes(1);
+    expect(FakeAudioWorkletNode.instances).toHaveLength(1);
+    const node = FakeAudioWorkletNode.instances[0];
+    expect(node.name).toBe("eai-capture");
+
+    // Block über denselben Datenweg wie das echte Worklet (port.postMessage)
+    const l = new Float32Array(EAI_BLOCK_SIZE).fill(0.5);
+    const r = new Float32Array(EAI_BLOCK_SIZE).fill(-0.5);
+    node.port.onmessage?.({ data: { channels: [l, r] } } as MessageEvent<{ channels: Float32Array[] }>);
+
+    const m = session.metrics();
+    expect(m.positionSamples).toBe(EAI_BLOCK_SIZE);
+    expect(m.samplePeak).toBeCloseTo(0.5, 5);
+    const pcm = session.takePcm();
+    expect(pcm.channels[0][0]).toBeCloseTo(0.5, 5); // unverändert
+
+    session.stop();
+    expect(node.disconnect).toHaveBeenCalled();
+    expect(node.port.onmessage).toBeNull(); // kein Nachschuss nach Stop
+    // Kein ScriptProcessor im Worklet-Pfad
+    expect(ctxState.processors).toHaveLength(0);
+  });
+
+  it("Fallback: schlägt addModule fehl, läuft der ScriptProcessor-Pfad weiter", async () => {
+    ctxState.addModule.mockRejectedValueOnce(new Error("worklet kaputt"));
+    const track = mockTrack({ sampleRate: 48000, channelCount: 2 });
+    const session = await eai.startBrowserCapture({ testStream: mockStream([track as never]) });
+
+    expect(FakeAudioWorkletNode.instances).toHaveLength(0); // Node nie gebaut
+    expect(ctxState.processors).toHaveLength(1);            // Fallback aktiv
+
+    const l = new Float32Array(EAI_BLOCK_SIZE).fill(0.25);
+    fireBlock(ctxState, [l, l]);
+    expect(session.metrics().positionSamples).toBe(EAI_BLOCK_SIZE);
+    session.stop();
+    expect(ctxState.disconnects).toContain("processor");
   });
 });

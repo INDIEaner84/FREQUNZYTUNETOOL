@@ -95,6 +95,14 @@ Nicht durchgeführt: echte Browser-Aufnahme (s. §4), Desktop-Loopback (§3).
 ## 7 · Risiken & offene Punkte
 
 - **Ram:** intern Float32 (≈0,4 MB/s stereo) → 10-Min-Limit automatisch; längere Aufnahmen als Iteration (Stream-zu-Disk).
-- **ScriptProcessor** (Pfad) ist deprecated – AudioWorklet als Blob als Nächstes, wenn echte Browser-Messung Dropout-Werte liefert.
+- ~~**ScriptProcessor** deprecated~~ → **E3 ERLEDIGT (2026-12-14):** AudioWorklet
+  als Blob-Modul (`eai-capture`; sammelt die 128er-Render-Quanta des
+  AudioThreads zu `EAI_BLOCK_SIZE`-Blöcken und schickt sie per
+  `port.postMessage` an den Hauptthread) mit automatischem
+  ScriptProcessor-Fallback (alte Browser, jsdom-Tests). Beide Pfade
+  teilen sich einen `ingestBlock`-Faktor (Metriken/PCM/Limit unverändert).
+  Tests: 2 neue Worklet-/Fallback-Tests (eaiCapture 14/14).
+  OFFEN: echter Browser-Durchsatz-/Dropout-Vergleich gehört zur
+  E2-Abnahme an der Preview.
 - **Safari/mobile:** `unsupported`-Pfad getestet, aber echte Geräte OFFEN.
 - **Kein Commit/Push ohne Owner-Freigabe** (Auftragsvorbehalt).
