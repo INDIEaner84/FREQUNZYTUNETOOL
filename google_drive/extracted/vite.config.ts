@@ -16,4 +16,9 @@ export default defineConfig({
       "@": path.resolve(__dirname, "src"),
     },
   },
+  server: {
+    // Arena-Preview-Proxy: der gebotene Host (…e2b.app) würde sonst mit
+    // HTTP403 blockiert; Dev-Server läuft ausschließlich in der Sandbox.
+    allowedHosts: true,
+  },
 });
