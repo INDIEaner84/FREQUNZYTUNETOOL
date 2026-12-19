@@ -143,13 +143,14 @@ describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interakti
     expect(getState().feelCounts).toEqual({});
   });
 
-  it("gliedert alle 11 Pro-Ansichten logisch in 4 Navigationsgruppen", () => {
+  it("gliedert alle 12 Pro-Ansichten logisch in 4 Navigationsgruppen", () => {
     expect(PRO_NAV_GROUPS.length).toBe(4);
     const allIds = PRO_NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
-    expect(allIds.length).toBe(11);
+    expect(allIds.length).toBe(12); // + External Audio (EAI)
     expect(allIds).toContain("hilfe");
     expect(allIds).toContain("presets");
     expect(allIds).toContain("mastering");
+    expect(allIds).toContain("capture");
   });
 });
 

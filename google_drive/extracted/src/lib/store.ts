@@ -103,7 +103,7 @@ export interface OneClickImproveState {
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
 }
 
-export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe";
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture";
 
 export interface AppState {
   experienceMode: ExperienceMode;
@@ -129,6 +129,8 @@ export interface AppState {
   lastRecording: RecordedSession | null;
   partySessions: StoredPartySession[];
   improveFlow: OneClickImproveState | null;
+  /** Externer Audio-Capture läuft (globaler Aufnahme-Indikator, EAI). */
+  eaiRecording: { startedAt: number } | null;
   masterVersions: MasterVersion[];
   activeMasterVersionId: string | null;
   page: PageId;
@@ -200,6 +202,7 @@ let state: AppState = {
   lastRecording: null,
   partySessions: [],
   improveFlow: null,
+  eaiRecording: null,
   masterVersions: [],
   activeMasterVersionId: null,
   page: "studio",
@@ -1505,6 +1508,39 @@ export function transferLoopToStudio(slotId: number): void {
   adoptSource(`MUSCAL_${audio.label}.wav`, 0, "Loop Station (32-bit Float)", 32, audio.channels, audio.sampleRate);
   set({ experienceMode: "pro", page: "studio" });
   toast(`„${audio.label}“ direkt ins Pro Mastering Studio übernommen.`);
+}
+
+/* ---------------- EAI – External Audio Capture ---------------- */
+
+/** Globaler Aufnahme-Indikator (sichtbar über Badge + EAI-Seite). */
+export function setEaiRecording(v: { startedAt: number } | null): void {
+  set({ eaiRecording: v });
+}
+
+/**
+ * Übernimmt ein fertiges External-Capture als Track-Referenz in die
+ * gemeinsame Bibliothek & DJ-Queue – gleiche Pipeline wie Loop-Transfer
+ * (makePlaylistTrack = volle Analyse inkl. Track-Registry-Daten).
+ */
+export function adoptCaptureAsTrack(name: string, channels: Float32Array[], sampleRate: number): void {
+  if (!channels.length || !channels[0].length) {
+    toast("Capture enthält keine Audiodaten – nichts übernommen.", "warn");
+    return;
+  }
+  const tr = makePlaylistTrack(name, channels, sampleRate);
+  setPlaylistSynced([...state.playlist, tr], undefined, true);
+  toast(`„${name}“ als Track-Referenz übernommen (${tr.bpm} BPM · ${tr.camelot.code} · ${tr.integratedLufs.toFixed(1)} LUFS).`);
+}
+
+/** Lädt ein External-Capture direkt ins Pro Mastering Studio (nichtdestruktiv). */
+export function adoptCaptureForStudio(name: string, channels: Float32Array[], sampleRate: number): void {
+  if (!channels.length || !channels[0].length) {
+    toast("Capture enthält keine Audiodaten.", "warn");
+    return;
+  }
+  adoptSource(name, 0, "External Capture (Browser, Float32)", 32, channels, sampleRate);
+  set({ experienceMode: "pro", page: "studio" });
+  toast(`Capture „${name}“ fürs Mastering geladen – Original bleibt unverändert.`);
 }
 
 export function exportLoopSlotWav(slotId: number): void {

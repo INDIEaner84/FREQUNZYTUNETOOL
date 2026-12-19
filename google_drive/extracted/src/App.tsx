@@ -28,6 +28,7 @@ import { Term } from "./ui/tooltip";
 import { invalidateTheme, isReducedMotionPreferred, THEMES, type HelpLevel } from "./ui/theme";
 import { WelcomeAssistantModal } from "./ui/WelcomeAssistant";
 import Analysis from "./pages/Analysis";
+import Capture from "./pages/Capture";
 import CreativeMode from "./pages/CreativeMode";
 import HelpCenter from "./pages/HelpCenter";
 import Mastering from "./pages/Mastering";
@@ -75,6 +76,7 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
   {
     group: "Spezial-Engines",
     items: [
+      { id: "capture", label: "External Audio", icon: "wave", tone: "text-rd" },
       { id: "tuning", label: "Tuning & Hemi-Sync", icon: "tune", tone: "text-teal" },
       { id: "playlist", label: "DJ-Mixdown", icon: "headphones", tone: "text-amber" },
     ],
@@ -101,6 +103,7 @@ const TITLES: Record<PageId, [string, string]> = {
   studio: ["Mastering Studio", "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA"],
   analyse: ["Audio Intelligence & Stereo Lab", "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse"],
   musik: ["Music Intelligence (MICA)", "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI"],
+  capture: ["External Audio Capture (EAI)", "Digitaler Tab-Loopback · Live-Intelligence · Track-Registry & WAV-Export (16/24/32)"],
   tuning: ["Präzisions-Tuning & Brainwave Studio", "Kammerton-Analyse · 64-Tap Sinc / WSOLA · Isochron, Binaural & Hemi-Sync"],
   mastering: ["Mastering Desk", "Vollständige DSP-Kette · Spektrum Vorher/Nachher · Gain Reduction · Regelprotokoll"],
   referenz: ["Reference Matching", "Kontrollierte Annäherung an einen Referenztrack – begrenzt & dokumentiert"],
@@ -224,6 +227,7 @@ export default function App() {
       : id === "musik" && app.track?.music ? app.track.music.sections.length
       : id === "playlist" ? app.playlist.length
       : id === "presets" ? app.presets.length
+      : id === "capture" && app.eaiRecording ? 1
       : 0;
 
   return (
@@ -513,6 +517,7 @@ export default function App() {
                 <MasterControlBar proDetails />
                 {app.page === "studio" && <Studio />}
                 {app.page === "analyse" && <Analysis />}
+                {app.page === "capture" && <Capture />}
                 {app.page === "musik" && <MusicPage />}
                 {app.page === "tuning" && <TuningBrainwave />}
                 {app.page === "mastering" && <Mastering />}
