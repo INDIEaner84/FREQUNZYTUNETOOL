@@ -41,7 +41,7 @@ const INTENTS: {
     desc: "Creative Mode mit 4-Slot Loop Station, Keyboard, Akkord-Pads & Frequency Playground.",
     icon: "brain",
     accent: "text-teal border-teal/40 hover:border-teal",
-    action: () => { setExperienceMode("creative"); setShowWelcomeAssistant(false); },
+    action: () => { setExperienceMode("pro"); setPage("creative"); setShowWelcomeAssistant(false); },
   },
   {
     title: "Einen Track mastern",

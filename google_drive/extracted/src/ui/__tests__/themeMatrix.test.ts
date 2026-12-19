@@ -13,7 +13,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { THEMES } from "@/ui/theme";
 
-const ENGINE = ["retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled"];
+const ENGINE = [
+  "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
+  "dusty-analog", "vintage-broadcast", "tape-decay", "analog-labor", "industrial-audio", "forgotten-90s",
+];
 
 function css(file: string): string {
   return readFileSync(join(process.cwd(), "src", file), "utf8");
@@ -88,13 +91,13 @@ function measure(): Row[] {
   });
 }
 
-describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 12 Themes)", () => {
+describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 18 Themes)", () => {
   const rows = measure();
 
-  it("hat alle 12 Themes aus THEMES vermessen (6 Engine + 5 Klassik + noir-Default)", () => {
-    expect(rows).toHaveLength(12);
-    expect(THEMES).toHaveLength(12);
-    expect(new Set(THEMES.map((t) => t.id)).size).toBe(12);
+  it("hat alle 18 Themes aus THEMES vermessen (12 Engine + 5 Klassik + noir-Default)", () => {
+    expect(rows).toHaveLength(18);
+    expect(THEMES).toHaveLength(18);
+    expect(new Set(THEMES.map((t) => t.id)).size).toBe(18);
   });
 
   it("LCD-Schrift auf LCD-Grund: ≥ 4,5:1 (AA) – Sollwert AAA ≥ 7:1", () => {
@@ -121,9 +124,10 @@ describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 12 Themes)", () 
       expect(r.dim, `dim ${r.id} = ${r.dim.toFixed(2)}`).toBeGreaterThanOrEqual(3);
     }
     // Bekannter Befund (dokumentiert in THEME_ABNAHME): dim erreicht AA-NORMAL
-    // nicht durchgängig (gemessen 3,76–4,85) – deshalb AA-Large als Gate.
-    const belowNormal = rows.filter((r) => r.dim < 4.5);
-    expect(belowNormal.length, "dim unter 4,5 – nur für große/dekorative Nutzung").toBeLessThan(12);
+    // nicht durchgängig – deshalb AA-Large als Gate; mindestens ein Theme muss
+    // AA-normal erreichen (Referenzwert der Matrix).
+    const atNormal = rows.filter((r) => r.dim >= 4.5);
+    expect(atNormal.length, "mindestens ein Theme mit AA-normalem dim (Referenz)").toBeGreaterThanOrEqual(1);
   });
 
   it("Akzent --color-amber auf --color-bg: ≥ 3,0:1 (AA Large) – light-Theme ist knapp", () => {
@@ -142,8 +146,8 @@ describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 12 Themes)", () 
         `${r.id.padEnd(13)} LCD ${r.lcd.toFixed(2).padStart(6)} · ink ${r.ink.toFixed(2).padStart(6)} · mut ${r.mut.toFixed(2).padStart(5)} · dim ${r.dim.toFixed(2).padStart(5)} · amber ${r.amber.toFixed(2).padStart(5)}`)
       .join("\n");
     // eslint-disable-next-line no-console
-    console.log("\nWCAG-2.1-Messung (Contrast Ratio, alle 12 Themes):\n" + table + "\n");
-    expect(rows).toHaveLength(12);
+    console.log("\nWCAG-2.1-Messung (Contrast Ratio, alle 18 Themes):\n" + table + "\n");
+    expect(rows).toHaveLength(18);
     const worst = Math.min(...rows.map((r) => Math.min(r.lcd, r.ink, r.mut)));
     expect(worst, "schlechtester AA-normal-Wert (lcd/ink/mut)").toBeGreaterThanOrEqual(4.5);
   });

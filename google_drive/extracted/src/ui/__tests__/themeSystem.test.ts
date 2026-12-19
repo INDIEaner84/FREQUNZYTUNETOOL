@@ -13,6 +13,7 @@ import { THEMES } from "@/ui/theme";
 
 const ENGINE_THEME_IDS = [
   "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
+  "dusty-analog", "vintage-broadcast", "tape-decay", "analog-labor", "industrial-audio", "forgotten-90s",
 ] as const;
 
 /* Pflicht-Tokens je Theme-Block – decken alle verwalteten Bereiche ab:
@@ -69,7 +70,7 @@ describe("Global Theme Engine – Token-Struktur", () => {
   it("Theme-IDs sind eindeutig (kein doppelter Eintrag)", () => {
     const ids = THEMES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(12);
+    expect(ids.length).toBe(18);
   });
 });
 

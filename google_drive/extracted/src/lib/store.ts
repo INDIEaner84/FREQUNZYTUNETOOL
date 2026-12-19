@@ -103,7 +103,7 @@ export interface OneClickImproveState {
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
 }
 
-export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture";
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam";
 
 export interface AppState {
   experienceMode: ExperienceMode;

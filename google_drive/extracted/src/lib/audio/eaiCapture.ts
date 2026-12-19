@@ -295,3 +295,13 @@ export function readSpectrum(analyser: AnalyserNode, out: Float32Array<ArrayBuff
   // Cast wegen TS-Generik-Unterschied ArrayBuffer vs. ArrayBufferLike.
   analyser.getFloatFrequencyData(out as Float32Array<ArrayBuffer>);
 }
+
+/**
+ * Liest die aktuelle Zeitbereichs-Welle (Oszilloskop) aus demselben Analyser
+ * wie das Spektrum – EINE Pipeline, keine zweite Audioanalyse.
+ * `out.length` muss `analyser.fftSize` sein (bei EAI: 2048 ≈ 43 ms @ 48 kHz).
+ */
+export function readTimeDomain(analyser: AnalyserNode, out: Float32Array<ArrayBufferLike>): void {
+  // Cast wegen TS-Generik-Unterschied ArrayBuffer vs. ArrayBufferLike.
+  analyser.getFloatTimeDomainData(out as Float32Array<ArrayBuffer>);
+}

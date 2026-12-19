@@ -54,10 +54,8 @@ const WORKSPACES: {
   textCls: string;
 }[] = [
   { id: "party", label: "MUSIK", sub: "Home · Play", icon: "headphones", term: "party_mode", activeCls: "bg-amber/14 border-amber/70 shadow-[0_0_16px_-5px_var(--color-amber)]", textCls: "text-amber" },
-  { id: "creative", label: "CREATIVE", sub: "Loops · Keys", icon: "note", term: "creative_mode", activeCls: "bg-teal/14 border-teal/70 shadow-[0_0_16px_-5px_var(--color-teal)]", textCls: "text-teal" },
   { id: "dj", label: "DJ MIX", sub: "Decks · Arc", icon: "shuffle", term: "mix_personality", activeCls: "bg-amber/14 border-amber/70 shadow-[0_0_16px_-5px_var(--color-amber)]", textCls: "text-amber" },
-  { id: "pro", label: "PRO", sub: "Master · QA", icon: "sliders", term: "pro_extension", activeCls: "bg-blu/14 border-blu/65 shadow-[0_0_16px_-5px_var(--color-blu)]", textCls: "text-blu" },
-  { id: "jam", label: "JAM", sub: "Chords · Git", icon: "note", term: "creative_mode", activeCls: "bg-teal/14 border-teal/70 shadow-[0_0_16px_-5px_var(--color-teal)]", textCls: "text-teal" },
+  { id: "pro", label: "PRO", sub: "Master · QA · Kreativ · Jam", icon: "sliders", term: "pro_extension", activeCls: "bg-blu/14 border-blu/65 shadow-[0_0_16px_-5px_var(--color-blu)]", textCls: "text-blu" },
 ];
 
 export interface NavItemDef { id: PageId; label: string; icon: string; tone: string }
@@ -71,6 +69,13 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
       { id: "musik", label: "Musik-Intelligenz", icon: "note", tone: "text-teal" },
       { id: "mastering", label: "Mastering Desk", icon: "sliders", tone: "text-amber" },
       { id: "referenz", label: "Referenz-Matching", icon: "disc", tone: "text-blu" },
+    ],
+  },
+  {
+    group: "Kreativ & Jam",
+    items: [
+      { id: "creative", label: "Kreativ Studio", icon: "note", tone: "text-teal" },
+      { id: "jam", label: "Jam Machine", icon: "play", tone: "text-teal" },
     ],
   },
   {
@@ -104,6 +109,8 @@ const TITLES: Record<PageId, [string, string]> = {
   analyse: ["Audio Intelligence & Stereo Lab", "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse"],
   musik: ["Music Intelligence (MICA)", "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI"],
   capture: ["External Audio Capture (EAI)", "Digitaler Tab-Loopback · Live-Intelligence · Track-Registry & WAV-Export (16/24/32)"],
+  creative: ["Kreativ Studio", "Loops · Keyboard · Rhythmustrainer · Frequency Playground – jetzt als PRO-Tab"],
+  jam: ["Jam Machine", "Akkord-Engine, Progressionen & Instrumente – eigene PRO-Ansicht"],
   tuning: ["Präzisions-Tuning & Brainwave Studio", "Kammerton-Analyse · 64-Tap Sinc / WSOLA · Isochron, Binaural & Hemi-Sync"],
   mastering: ["Mastering Desk", "Vollständige DSP-Kette · Spektrum Vorher/Nachher · Gain Reduction · Regelprotokoll"],
   referenz: ["Reference Matching", "Kontrollierte Annäherung an einen Referenztrack – begrenzt & dokumentiert"],
@@ -483,17 +490,6 @@ export default function App() {
               )}
             </div>
           )}
-          {mode === "creative" && (
-            <div key="creative" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8">
-              <CreativeMode />
-            </div>
-          )}
-          {mode === "jam" && (
-            <div key="jam" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8 grid gap-4">
-              <MasterControlBar />
-              <JamMachine />
-            </div>
-          )}
           {mode === "dj" && (
             <div key="dj" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8 grid gap-4">
               <MasterControlBar />
@@ -518,6 +514,12 @@ export default function App() {
                 {app.page === "studio" && <Studio />}
                 {app.page === "analyse" && <Analysis />}
                 {app.page === "capture" && <Capture />}
+                {app.page === "creative" && <CreativeMode />}
+                {app.page === "jam" && (
+                  <div className="grid gap-4">
+                    <JamMachine />
+                  </div>
+                )}
                 {app.page === "musik" && <MusicPage />}
                 {app.page === "tuning" && <TuningBrainwave />}
                 {app.page === "mastering" && <Mastering />}

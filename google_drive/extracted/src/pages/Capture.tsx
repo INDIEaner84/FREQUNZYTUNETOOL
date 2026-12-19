@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  EAI_MAX_CAPTURE_SEC, EaiError, emptyMetrics,
+  EAI_MAX_CAPTURE_SEC, EaiError, emptyMetrics, readTimeDomain,
   startBrowserCapture, type EaiPcm, type EaiSession, type EaiLiveMetrics,
 } from "@/lib/audio/eaiCapture";
 import { encodeWav } from "@/lib/audio/wav";
@@ -19,6 +19,7 @@ import {
   adoptCaptureAsTrack, adoptCaptureForStudio, fmtTimeShort, setEaiRecording, toast,
 } from "@/lib/store";
 import { Btn, Hint, Icon, Led, Metric, Panel, Segmented } from "@/ui/components";
+import { Oscilloscope, TapeCounter, VuMeter } from "@/ui/AnalogGauges";
 
 const SPECTRUM_BINS = 16;
 
@@ -31,6 +32,11 @@ export default function Capture() {
   const [wavDepth, setWavDepth] = useState<"16" | "24" | "32">("24");
   const [trackName, setTrackName] = useState("");
   const [bins, setBins] = useState<number[]>(() => new Array(SPECTRUM_BINS).fill(0));
+  /* Analoge Studio-Anzeigen: letzte Zeitbereichswelle + dominante Frequenz
+     (beide aus demselben Analyser wie das Spektrum – eine Pipeline). */
+  const [wave, setWave] = useState<Float32Array | null>(null);
+  const [domHz, setDomHz] = useState<number | null>(null);
+  const waveRef = useRef<Float32Array>(new Float32Array(2048));
   const sessionRef = useRef<EaiSession | null>(null);
 
   /* Live-Polling: Metriken + Spektrum (Analyseread-only, destruktiv-frei). */
@@ -50,6 +56,14 @@ export default function Capture() {
           next.push(Math.max(0, Math.min(1, (max + 100) / 100)));
         }
         setBins(next);
+        // Dominante Frequenz (Frequency Meter): argmax derselben FFT-Bins.
+        let arg = 0;
+        for (let i = 1; i < arr.length; i++) if (arr[i] > arr[arg]) arg = i;
+        setDomHz(arg * session.info.sampleRate / session.analyser.fftSize);
+        // Zeitbereichswelle fürs Oszilloskop (gleicher Analyser).
+        if (waveRef.current.length !== session.analyser.fftSize) waveRef.current = new Float32Array(session.analyser.fftSize);
+        readTimeDomain(session.analyser, waveRef.current);
+        setWave(waveRef.current.slice());
       }
       if (session.stopped) finish(session);
     }, 100);
@@ -197,6 +211,23 @@ export default function Capture() {
                 {bins.map((v, i) => (
                   <div key={i} className="flex-1 rounded-t-sm" style={{ height: `${Math.max(4, v * 100)}%`, background: "var(--color-teal)", opacity: 0.85 }} />
                 ))}
+              </div>
+              {/* Frequency Meter: dominante Frequenz aus derselben FFT */}
+              <div className="num text-[10px] text-mut" aria-live="off">
+                Dominant:{" "}
+                <span className="text-amber">{domHz != null && recording ? `${Math.round(domHz)} Hz` : "– –"}</span>
+                <span className="text-dim"> · Binbreite {(session?.info.sampleRate ?? 48000) / 2048} Hz</span>
+              </div>
+
+              {/* Analoge Studio-Anzeigen – echte Werte desselben Analyser-Pfads
+                  (VU/Scope/Tape: dB aus RMS-Peak, fftSize-Welle, Aufnahmezeit) */}
+              <div className="grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)_170px] gap-3 items-start pt-1 border-t border-line">
+                <VuMeter
+                  db={20 * Math.log10(Math.max(metrics.rms, 1e-6))}
+                  peakDb={20 * Math.log10(Math.max(metrics.samplePeak, 1e-6))}
+                />
+                <Oscilloscope samples={wave} />
+                <TapeCounter seconds={recording ? metrics.durationSec : totalSec} />
               </div>
 
               <div className="num text-[10px] text-dim flex flex-wrap gap-x-4">

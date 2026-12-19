@@ -20,7 +20,6 @@ import { Btn, Fader, Hint, Icon, Led, Panel, Segmented } from "@/ui/components";
 import { LiveReactionPanel } from "@/ui/LiveVisuals";
 import { MasterControlBar } from "@/ui/MasterControlBar";
 import { RotaryKnob } from "@/ui/RotaryKnob";
-import JamMachine from "@/ui/JamMachine";
 
 const KEYBOARD_MAP: Record<string, number> = {
   a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12,
@@ -39,7 +38,6 @@ export default function CreativeMode() {
   const [pressedMidis, setPressedMidis] = useState<number[]>([]);
   const [midiStatus, setMidiStatus] = useState<string>("nicht verbunden");
   const [kbTyping, setKbTyping] = useState(false);
-  const [creativeTab, setCreativeTab] = useState<"tools" | "jam">("tools");
 
   /* --- Loop Station --- */
   const [loopBpm, setLoopBpm] = useState(100);
@@ -237,15 +235,9 @@ export default function CreativeMode() {
       <MasterControlBar />
 
       <div className="flex items-center gap-2 flex-wrap">
-        <Segmented small value={creativeTab} onChange={(v) => setCreativeTab(v as "tools" | "jam")} options={[
-          { id: "tools", label: "Werkzeuge" },
-          { id: "jam", label: "🎸 Jam Machine" },
-        ]} />
-        <span className="text-[11px] text-mut">Neu: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI.</span>
+        <span className="text-[11px] text-mut">Werkzeuge: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI. Die Jam Machine lebt jetzt als eigener PRO-Tab in der linken Leiste.</span>
       </div>
 
-      {creativeTab === "tools" && (
-      <>
       {/* ============================================================ */}
       {/* 1. 4-SLOT LIVE LOOP STATION                                  */}
       {/* ============================================================ */}
@@ -597,8 +589,6 @@ export default function CreativeMode() {
           </Hint>
         </div>
       </div>
-      </>)}
-      {creativeTab === "jam" && <JamMachine />}
     </div>
   );
 }

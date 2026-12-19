@@ -2,7 +2,7 @@
  * Lokale Speicherung: IndexedDB (Projekte + optional Audiodaten),
  * localStorage (Presets, Einstellungen). Keine Cloud, kein Upload.
  */
-import { THEMES } from "@/ui/theme";
+import { THEMES, type ThemeId } from "@/ui/theme";
 
 /** Gültige Theme-IDs (Theme Engine) – für Fallback bei ungültigen Werten. */
 const VALID_THEMES = new Set<string>(THEMES.map((t) => t.id));
@@ -163,8 +163,8 @@ export interface AppSettings {
   defaultBitDepth: 16 | 24 | 32;
   autoNormalize: boolean;
   saveAudioWithProject: boolean;
-  theme: "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
-    | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
+  /* Einzige Theme-Quelle: ThemeId aus @/ui/theme (kein zweites Inventar). */
+  theme: ThemeId;
   helpLevel: "beginner" | "advanced" | "engineering";
   motionMode: "auto" | "full" | "reduced";
 }

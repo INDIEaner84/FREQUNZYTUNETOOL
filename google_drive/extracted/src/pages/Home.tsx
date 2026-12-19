@@ -25,6 +25,7 @@ import {
 import { usePlayhead } from "@/ui/transport";
 import { CoverArt, MiniDisc } from "@/ui/CoverArt";
 import { Icon } from "@/ui/components";
+import { BpmCounter, TuningNeedle } from "@/ui/AnalogGauges";
 
 /** Kleines Evidenz-Badge: Messung vs. Schätzung vs. Interpretation. */
 function EvidenceBadge({ source, confidence, label }: {
@@ -153,6 +154,20 @@ export default function Home() {
             </div>
           </div>
         </div>
+
+        {/* Analoge Statusanzeigen – ausschließlich echte Track-Analysewerte
+            (BPM aus MusicAnalysis, Cent-Abweichung aus TuningAnalysis) */}
+        {app.track && (app.track.music || app.track.tuning) && (
+          <div className="px-3.5 sm:px-4 pb-1 flex flex-wrap items-start gap-4">
+            <BpmCounter bpm={app.track.music?.bpm ?? null} />
+            <div className="w-[210px] max-w-full">
+              <TuningNeedle cents={app.track.tuning?.offsetFrom440Cents ?? null} />
+            </div>
+            <span className="num text-[9.5px] text-dim max-w-[240px] leading-relaxed">
+              Live aus der Track-Analyse – keine Schätzung, keine Deko-Werte.
+            </span>
+          </div>
+        )}
 
         {/* Transport */}
         <div className="px-3.5 sm:px-4 pb-3.5 flex flex-wrap items-center gap-2.5">
