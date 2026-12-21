@@ -24,10 +24,14 @@ import { idb } from "@/lib/storage";
 import { RollingMidiBuffer } from "@/lib/composer/rollingBuffer";
 import { findRelatedTake } from "@/lib/composer/patternCapture";
 import {
-  harmonicFit, recognizeChord, suggestNextChords,
+  harmonicFit, recognizeChord, suggestNextChords, NOTE_NAMES,
   type ChordRecognition, type ChordSuggestion,
 } from "@/lib/composer/harmony";
 import { exportArrangement, exportMidi } from "@/lib/composer/midiExport";
+import {
+  buildLibrary, currentBars, filterPatterns, similarPatterns,
+  type LibraryEntry, type LibraryFilter,
+} from "@/lib/composer/library";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -75,6 +79,47 @@ export default function CreativeMode() {
   const [newPatternKind, setNewPatternKind] = useState<PatternKind>("melody");
   /** UI-Iteration §11.8: Pattern, das gerade im Rename-Modus ist. */
   const [renamingPat, setRenamingPat] = useState<string | null>(null);
+
+  /* --- Musikbibliothek §6.5 (Sicht auf den bestehenden composer-Store) --- */
+  const [libEntries, setLibEntries] = useState<LibraryEntry[]>([]);
+  const [libText, setLibText] = useState("");
+  const [libKind, setLibKind] = useState<PatternKind | "all">("all");
+  const [libBpmMin, setLibBpmMin] = useState("");
+  const [libBpmMax, setLibBpmMax] = useState("");
+  const [libBarsMin, setLibBarsMin] = useState("");
+  const [libBarsMax, setLibBarsMax] = useState("");
+  const [libTarget, setLibTarget] = useState<LibraryEntry | null>(null);
+
+  const refreshLibrary = useCallback(async () => {
+    try {
+      const list = await idb.listComposer();
+      setLibEntries(buildLibrary([...list].sort((a, b) => b.updatedAt - a.updatedAt)));
+    } catch {
+      /* jsdom ohne indexedDB / erster Start → Liste bleibt still leer */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLibrary();
+  }, [refreshLibrary]);
+
+  /** Freitext-Input → optionaler Zahlenwert (leer/Unsinn = kein Filter). */
+  const parseOpt = (s: string): number | undefined => {
+    const t = s.trim();
+    if (!t) return undefined;
+    const v = Number(t);
+    return Number.isFinite(v) ? v : undefined;
+  };
+  const libFilter: LibraryFilter = {
+    text: libText,
+    kind: libKind,
+    bpmMin: parseOpt(libBpmMin),
+    bpmMax: parseOpt(libBpmMax),
+    barsMin: parseOpt(libBarsMin),
+    barsMax: parseOpt(libBarsMax),
+  };
+  const libFiltered = filterPatterns(libEntries, libFilter);
+  const libSimilar = libTarget ? similarPatterns(libEntries, libTarget, 0.5) : [];
 
   /* Auto-Save in die bestehende IndexedDB (composer-Store, DB v4) + letztes Projekt laden. */
   useEffect(() => {
@@ -746,6 +791,110 @@ export default function CreativeMode() {
             in den Abschnitt (nochmals Klick entfernt). Die Platzierung speichert sich automatisch;
             der Arrangement-Export (Slots → Song-Timeline) folgt, sobald genug Abschnitte da sind.
           </Hint>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 2b. MUSIKBIBLIOTHEK (§6.5 – Wissensobjekte, Sicht auf idb)   */}
+      {/* ============================================================ */}
+      <Panel title="Musikbibliothek · Wissensobjekte (§6.5)" icon="folder" tone="text-ink"
+        right={
+          <Btn kind="ghost" onClick={() => void refreshLibrary()}
+            title="Alle gespeicherten Projekte aus IndexedDB neu einlesen">
+            <Icon name="refresh" size={12} /> Laden
+          </Btn>
+        }>
+        <div className="p-2.5 grid gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={libText}
+              onChange={(e) => setLibText(e.target.value)}
+              placeholder="Name suchen…"
+              aria-label="Bibliothekssuche"
+              className="bg-transparent border-b border-line focus:border-teal outline-none w-32 text-[11px] text-ink"
+            />
+            <Segmented small value={libKind}
+              onChange={(v) => setLibKind(v as PatternKind | "all")}
+              options={[
+                { id: "all", label: "Alle" },
+                { id: "melody", label: "Melodie" },
+                { id: "drum", label: "Beat" },
+                { id: "harmony", label: "Akkorde" },
+                { id: "bass", label: "Bass" },
+                { id: "other", label: "Sonstiges" },
+              ]} />
+            <span className="text-[9.5px] text-dim uppercase tracking-wider">BPM</span>
+            <input type="number" min={0} max={999} value={libBpmMin}
+              onChange={(e) => setLibBpmMin(e.target.value)}
+              aria-label="BPM min"
+              className="num w-14 bg-transparent border-b border-line focus:border-teal outline-none text-[11px] text-ink" />
+            <span className="text-dim">–</span>
+            <input type="number" min={0} max={999} value={libBpmMax}
+              onChange={(e) => setLibBpmMax(e.target.value)}
+              aria-label="BPM max"
+              className="num w-14 bg-transparent border-b border-line focus:border-teal outline-none text-[11px] text-ink" />
+            <span className="text-[9.5px] text-dim uppercase tracking-wider">Takte</span>
+            <input type="number" min={0} max={64} value={libBarsMin}
+              onChange={(e) => setLibBarsMin(e.target.value)}
+              aria-label="Takte min"
+              className="num w-12 bg-transparent border-b border-line focus:border-teal outline-none text-[11px] text-ink" />
+            <span className="text-dim">–</span>
+            <input type="number" min={0} max={64} value={libBarsMax}
+              onChange={(e) => setLibBarsMax(e.target.value)}
+              aria-label="Takte max"
+              className="num w-12 bg-transparent border-b border-line focus:border-teal outline-none text-[11px] text-ink" />
+          </div>
+
+          {libEntries.length === 0 && (
+            <span className="text-[10.5px] text-mut">
+              Noch nichts gespeichert – Keep Take legt das erste Pattern an; „Laden“ liest alle Projekte.
+            </span>
+          )}
+          {libEntries.length > 0 && libFiltered.length === 0 && (
+            <span className="text-[10.5px] text-mut">Kein Treffer bei diesen Filtern.</span>
+          )}
+          <div className="grid gap-1">
+            {libFiltered.map((e) => (
+              <button key={`${e.projectId}-${e.pattern.id}`} type="button"
+                onClick={() => setLibTarget(e)}
+                title="Ähnliche Grooves zu diesem Eintrag anzeigen"
+                className={`flex items-center gap-2 rounded border px-2 py-1 text-left transition ${
+                  libTarget?.projectId === e.projectId && libTarget?.pattern.id === e.pattern.id
+                    ? "border-teal bg-[#0e2b28]"
+                    : "border-line hover:border-teal"
+                }`}>
+                <span className="num text-[10.5px] text-ink">{e.pattern.name}</span>
+                <span className="text-[9.5px] text-dim">
+                  {e.pattern.kind} · {currentBars(e)} Takt · {e.tempo} BPM ·
+                  v{e.pattern.currentVersion + 1}/{e.pattern.versions.length}
+                  {e.keyPc != null && ` · ${NOTE_NAMES[e.keyPc]}${e.keyMode === "Moll" ? "m" : ""}`}
+                  · {e.projectName}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {libTarget && (
+            <div className="rounded border border-line p-2 grid gap-1">
+              <span className="text-[9.5px] text-dim uppercase tracking-wider">
+                Ähnlich zu „{libTarget.pattern.name}“ (similarity ≥ 0,5)
+              </span>
+              {libSimilar.length === 0 && (
+                <span className="text-[10.5px] text-mut">
+                  Kein ähnlicher Groove in der Bibliothek – Ähnlichkeit = gewichtete
+                  Chroma/Onset/Längen-Messung (KI-frei).
+                </span>
+              )}
+              {libSimilar.map(({ entry, score }) => (
+                <div key={`${entry.projectId}-${entry.pattern.id}`}
+                  className="flex items-center gap-2 text-[10.5px]">
+                  <span className="num text-ink">{entry.pattern.name}</span>
+                  <span className="num text-teal">{Math.round(score * 100)} %</span>
+                  <span className="text-dim">{entry.projectName}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </Panel>
 
