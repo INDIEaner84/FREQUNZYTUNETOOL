@@ -20,7 +20,7 @@ import {
 } from "./audio/intelligence";
 import { LiveDjPlayer, type DeckEqState, type DeckId, type LiveDjSnapshot, type RepeatMode } from "./audio/liveDj";
 import { masterBus, type PartySafeState, type RecordedSession } from "./audio/masterBus";
-import { analyzeMusic, type MusicAnalysis } from "./audio/music";
+import { analyzeMusic, deriveAutoCues, type MusicAnalysis } from "./audio/music";
 import {
   detectSilenceBounds, getPlatformPreset, trimSilenceChannels, type PlatformId,
 } from "./audio/platforms";
@@ -1162,12 +1162,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
   try {
     music = analyzeMusic(channels, sampleRate);
     bpm = music.bpm; keyPc = music.keyPc; keyName = music.keyName; keyMode = music.keyMode;
-    if (music.sections.length > 0) {
-      cuePoints = music.sections.slice(0, 4).map((s, idx) => ({
-        label: idx === 0 ? "Intro" : s.label.replace("Abschnitt ", "Part "),
-        timeSec: Math.max(bounds.startSec, s.start),
-      }));
-    }
+    cuePoints = deriveAutoCues(music.sections, bounds.startSec);
   } catch { /* Fallback */ }
   const prof = deriveTrackProfile(analysis, music);
   const parsed = meta ?? parseBasicMetadata(null, name);
@@ -1246,8 +1241,8 @@ export function addCurrentTrackToPlaylist(): void {
   const tu = t.tuning ?? analyzeTuning(t.channels, t.sampleRate);
   const bounds = detectSilenceBounds(t.channels, t.sampleRate, -50, 40);
   const m = t.music;
-  const cuePoints = m && m.sections.length > 0
-    ? m.sections.slice(0, 4).map((s, idx) => ({ label: idx === 0 ? "Intro" : s.label.replace("Abschnitt ", "Part "), timeSec: Math.max(bounds.startSec, s.start) }))
+  const cuePoints = m
+    ? deriveAutoCues(m.sections, bounds.startSec)
     : [{ label: "Start", timeSec: bounds.startSec }];
   const item: PlaylistTrack = {
     id: `pl_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,

@@ -11,6 +11,53 @@ export interface Section {
   start: number; end: number; label: string; cluster: number; occurrences: number;
   rmsDb: number; centroid: number; onsetRate: number;
 }
+
+/** Auto-Cue wie er von der Analyse erzeugt wird (Intro + deutliche Sprünge). */
+export interface AutoCue {
+  label: string;
+  timeSec: number;
+}
+
+/**
+ * Automatische Cues NUR an deutlichen Struktur-/Energiesprüngen.
+ *
+ * Owner-Entscheidung (2026-12-21): „Auto-Cues seltener setzen“ –
+ * statt aller Cluster-Grenzen (die ungenauen Part A/B/C lieferten)
+ * werden nur Abschnitte mit klarem Energie- oder Onset-Anstieg
+ * gegenüber dem VORHERIGEN Abschnitt markiert:
+ *   • erster Abschnitt = „Intro“ (immer),
+ *   • Energie-Sprung ≥ 3 dB ODER Onset-Rate-Anstieg ≥ 40 %,
+ *   • Mindestabstand 8 s zum letzten Cue, max. 3 Cues.
+ * Keine musikalischen Behauptungen (Verse/Chorus) – neutrale Labels.
+ */
+export function deriveAutoCues(
+  sections: readonly Section[],
+  startSec = 0,
+): AutoCue[] {
+  if (sections.length === 0) return [{ label: "Start", timeSec: startSec }];
+  const ENERGY_JUMP_DB = 3;
+  const ONSET_JUMP_RATIO = 0.4;
+  const MIN_GAP_SEC = 8;
+  const MAX_CUES = 3;
+
+  const cues: AutoCue[] = [
+    { label: "Intro", timeSec: Math.max(startSec, sections[0].start) },
+  ];
+  let prev = sections[0];
+  for (let i = 1; i < sections.length && cues.length < MAX_CUES; i++) {
+    const s = sections[i];
+    const energyJump = s.rmsDb - prev.rmsDb >= ENERGY_JUMP_DB;
+    const onsetJump = prev.onsetRate > 0
+      ? (s.onsetRate - prev.onsetRate) / prev.onsetRate >= ONSET_JUMP_RATIO
+      : s.onsetRate >= 1;
+    const gapOk = s.start - cues[cues.length - 1].timeSec >= MIN_GAP_SEC;
+    if ((energyJump || onsetJump) && gapOk && s.start > startSec) {
+      cues.push({ label: `Part ${cues.length}`, timeSec: Math.max(startSec, s.start) });
+    }
+    prev = s;
+  }
+  return cues;
+}
 export interface InstrumentHypothesis { name: string; confidence: number; basis: string }
 export interface CharacterAxis { id: string; low: string; high: string; value: number; measure: string }
 
