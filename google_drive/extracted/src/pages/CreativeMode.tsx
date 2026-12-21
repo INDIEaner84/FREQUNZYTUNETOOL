@@ -32,6 +32,11 @@ import {
   buildLibrary, currentBars, filterPatterns, similarPatterns,
   type LibraryEntry, type LibraryFilter,
 } from "@/lib/composer/library";
+import {
+  TRANSPORT_ACTIONS, TRANSPORT_LABELS, bindingFor, defaultMapping,
+  resolveControlChange, setBinding,
+  type ControllerMapping, type TransportAction,
+} from "@/lib/composer/controllerMapping";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -297,6 +302,55 @@ export default function CreativeMode() {
   /* --- Metronom & Rhythmustrainer --- */
   const [metroOn, setMetroOn] = useState(false);
   const [beatIdx, setBeatIdx] = useState(-1);
+
+  /* --- §13.4 Generisches Controller-Mapping (CC → globale Aktion) --- */
+  const [ctrlMap, setCtrlMap] = useState<ControllerMapping>(() => defaultMapping());
+  const ctrlMapRef = useRef(ctrlMap);
+  const dispatchRef = useRef<(a: TransportAction) => void>(() => {});
+  useEffect(() => {
+    ctrlMapRef.current = ctrlMap;
+  }, [ctrlMap]);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const stored = await idb.getControllerMap("default");
+        if (stored?.bindings?.length) setCtrlMap(stored);
+      } catch {
+        /* jsdom ohne indexedDB → neutrale Vorschläge bleiben */
+      }
+    })();
+  }, []);
+
+  const toggleMetronom = useCallback(() => {
+    if (metroOn) {
+      metronome.stop();
+      setMetroOn(false);
+      setBeatIdx(-1);
+    } else {
+      metronome.setBpm(loopBpm);
+      metronome.start((b) => setBeatIdx(b));
+      setMetroOn(true);
+    }
+  }, [metroOn, loopBpm]);
+
+  const dispatchTransport = useCallback((action: TransportAction) => {
+    switch (action) {
+      case "keep": keepTake(); break;
+      case "retroKeep": retroKeep(); break;
+      case "metronome": toggleMetronom(); break;
+      case "stopAll": loopStation.stopAll(); break;
+      case "stopRecord": loopStation.stopRecord(); break;
+    }
+  }, [keepTake, retroKeep, toggleMetronom]);
+  useEffect(() => {
+    dispatchRef.current = dispatchTransport;
+  }, [dispatchTransport]);
+
+  /** Mapping speichern (idb-Store „controllerMap", gleiche IndexedDB). */
+  const saveCtrlMap = useCallback((next: ControllerMapping) => {
+    setCtrlMap(next);
+    void idb.putControllerMap(next).catch(() => { /* still, UI bleibt responsiv */ });
+  }, []);
   const [lastTap, setLastTap] = useState<{ ms: number; rating: string; dir: string } | null>(null);
   const [rhythmScore, setRhythmScore] = useState(0);
   const [rhythmHits, setRhythmHits] = useState(0);
@@ -450,6 +504,14 @@ export default function CreativeMode() {
           const cmd = status & 0xf0;
           if (cmd === 0x90 && vel > 0) triggerNoteDown(note, vel / 127);
           else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) triggerNoteUp(note);
+          else if (cmd === 0xb0) {
+            // §13.4: generisches CC-Mapping (nur Werte ≥ 64, unbekannte CCs → nichts)
+            const action = resolveControlChange(ctrlMapRef.current, status & 0x0f, note, vel);
+            if (action) {
+              dispatchRef.current(action);
+              toast(`Controller: ${TRANSPORT_LABELS[action]}`);
+            }
+          }
         };
       });
       setMidiStatus(count > 0 ? `${count} Gerät(e) aktiv` : "kein MIDI-Gerät erkannt");
@@ -899,6 +961,67 @@ export default function CreativeMode() {
       </Panel>
 
       {/* ============================================================ */}
+      {/* 2c. CONTROLLER-MAPPING (§13.4 – generisch, kein Hersteller)   */}
+      {/* ============================================================ */}
+      <Panel title="Controller-Mapping · generisch (§13.4)" icon="activity" tone="text-blu"
+        right={
+          <Btn kind="ghost" onClick={() => void connectMidi()}
+            title="Web-MIDI verbinden (gleiche Verbindung wie das Keyboard-Panel)">
+            <Icon name="activity" size={12} /> MIDI: {midiStatus}
+          </Btn>
+        }>
+        <div className="p-2.5 grid gap-1.5">
+          <span className="text-[10px] text-mut">
+            Frei belegbare CCs für globale Aktionen – neutrale Vorschläge, KEIN Hersteller-Mapping
+            (§13.4). Kanal leer = alle Kanäle; nur Werte ≥ 64 lösen aus; Änderungen speichern
+            automatisch.
+          </span>
+          {TRANSPORT_ACTIONS.map((action) => {
+            const b = bindingFor(ctrlMap, action);
+            return (
+              <div key={action} className="flex items-center gap-2">
+                <span className="num text-[10.5px] text-ink w-44">{TRANSPORT_LABELS[action]}</span>
+                <span className="text-[9.5px] text-dim uppercase">CC</span>
+                <input
+                  type="number" min={0} max={127}
+                  value={b?.cc ?? ""}
+                  onChange={(e) => {
+                    const t = e.target.value;
+                    saveCtrlMap(setBinding(ctrlMap, action,
+                      t === "" ? null : Number(t), b?.channel));
+                  }}
+                  aria-label={`CC für ${TRANSPORT_LABELS[action]}`}
+                  className="num w-14 bg-transparent border-b border-line focus:border-teal outline-none text-[11px] text-ink"
+                />
+                <span className="text-[9.5px] text-dim uppercase">Kanal</span>
+                <select
+                  value={b?.channel ?? ""}
+                  onChange={(e) => {
+                    const t = e.target.value;
+                    saveCtrlMap(setBinding(ctrlMap, action,
+                      b?.cc ?? null, t === "" ? undefined : Number(t)));
+                  }}
+                  aria-label={`Kanal für ${TRANSPORT_LABELS[action]}`}
+                  className="bg-transparent border-b border-line focus:border-teal outline-none text-[10.5px] text-mut"
+                >
+                  <option value="">alle</option>
+                  {Array.from({ length: 16 }, (_, i) => (
+                    <option key={i} value={i}>{i + 1}</option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+          <div className="pt-1">
+            <Btn kind="ghost" onClick={() => saveCtrlMap(defaultMapping())}
+              title="Neutrale Vorschläge (CC 40–44) wiederherstellen">
+              <Icon name="refresh" size={12} /> Vorschläge zurücksetzen
+            </Btn>
+          </div>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
       {/* 2. VIRTUELLES & MIDI-KEYBOARD (im aktuellen A4-Kammerton!)   */}
       {/* ============================================================ */}
       <Panel title={`Keyboard & Akkord-Pads (A4 = ${activeA4.toFixed(2)} Hz)`} icon="note" tone="text-amber" term="creative_mode"
@@ -1063,10 +1186,7 @@ export default function CreativeMode() {
         <Panel title="Metronom & Rhythmustrainer" icon="activity" tone="text-blu">
           <div className="p-3.5 grid gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <Btn kind={metroOn ? "danger" : "primary"} onClick={() => {
-                if (metroOn) { metronome.stop(); setMetroOn(false); setBeatIdx(-1); }
-                else { metronome.setBpm(loopBpm); metronome.start((b) => setBeatIdx(b)); setMetroOn(true); }
-              }}>
+              <Btn kind={metroOn ? "danger" : "primary"} onClick={toggleMetronom}>
                 <Icon name={metroOn ? "stop" : "play"} size={12} /> {metroOn ? "Metronom Stopp" : "Metronom Start"}
               </Btn>
               <div className="flex items-center gap-2">

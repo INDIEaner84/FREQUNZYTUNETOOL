@@ -4,7 +4,7 @@
  * requestMIDIAccess-API (jsdom hat keine echte WebMIDI).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMidiEngine, parseMidiMessage } from "@/lib/audio/midi";
+import { createMidiEngine, parseControlChange, parseMidiMessage } from "@/lib/audio/midi";
 
 interface FakeMidiInput {
   id: string;
@@ -137,5 +137,18 @@ describe("createMidiEngine", () => {
     expect(engine.status).toBe("idle");
     expect(engine.inputs).toHaveLength(0);
     expect(input.onmidimessage).toBeNull(); // kein Nachschuss nach stop
+  });
+});
+
+describe("parseControlChange (§13.4, kompatibel zu bestehenden Tests)", () => {
+  it("erkennt CC-Status (0xB0) mit cc/value/kanal", () => {
+    const ev = parseControlChange(new Uint8Array([0xb2, 40, 127]), 1000);
+    expect(ev).toEqual({ type: "cc", cc: 40, value: 127, channel: 2, at: 1000 });
+  });
+
+  it("leere/zu kurze/nicht-CC-Meldungen → null (Note-Status bleibt Sache von parseMidiMessage)", () => {
+    expect(parseControlChange(new Uint8Array([0xb0, 40]), 0)).toBeNull();
+    expect(parseControlChange(new Uint8Array([0x90, 60, 100]), 0)).toBeNull();
+    expect(parseControlChange(new Uint8Array([]), 0)).toBeNull();
   });
 });

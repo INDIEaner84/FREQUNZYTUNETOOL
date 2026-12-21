@@ -22,6 +22,15 @@ export type MidiNoteEvent = {
   at: number;        // performance.now() beim Empfang
 };
 
+/** CC-Meldung (§13.4 Controller-Mapping) – nur bei gesetztem Handler relevant. */
+export type MidiControlEvent = {
+  type: "cc";
+  cc: number;       // 0–127 (Controller-Nummer)
+  value: number;    // 0–127
+  channel: number;  // 0–15
+  at: number;       // performance.now() beim Empfang
+};
+
 export type MidiStatus =
   | "unsupported"   // keine WebMIDI-API im Browser
   | "idle"          // noch nicht gestartet / nach stop()
@@ -50,6 +59,8 @@ export interface MidiEngine {
   readonly outputs: MidiOutputInfo[];
   /** Wird für jedes noteon/noteoff aufgerufen (Hauptthread). */
   onNote: ((ev: MidiNoteEvent) => void) | null;
+  /** Optional: CC-Eingänge für das generische Controller-Mapping (§13.4). */
+  onControlChange: ((ev: MidiControlEvent) => void) | null;
   /** Fordert die Berechtigung explizit an (nur bei Nutzeraktion rufen). */
   start(): Promise<MidiStatus>;
   /** Gibt alle Handler und Verbindungen frei. Idempotent. */
@@ -79,6 +90,25 @@ export function parseMidiMessage(data: Uint8Array, at: number): MidiNoteEvent | 
   return null; // Controller/Pitchbend etc. – Learning-Module hören nur Noten
 }
 
+/**
+ * Wandelt MIDI-Bytes in ein CC-Event (oder null, wenn keiner).
+ * Kompatibel: vorher wurden CCs verworfen – ohne onControlChange-Handler
+ * bleibt das Verhalten für bestehende Nutzer identisch.
+ */
+export function parseControlChange(data: Uint8Array, at: number): MidiControlEvent | null {
+  if (!data || data.length < 3) return null;
+  const status = data[0];
+  if (status < 0x80 || status >= 0xf0) return null; // SysEx/Realtime raus
+  if ((status & 0xf0) !== 0xb0) return null;        // nur Control Change
+  return {
+    type: "cc",
+    cc: data[1] & 0x7f,
+    value: data[2] & 0x7f,
+    channel: status & 0x0f,
+    at,
+  };
+}
+
 /** Erzeugt eine frische, isolierte MIDI-Engine (eine Quelle, kein Singleton-Zwang). */
 export function createMidiEngine(): MidiEngine {
   let status: MidiStatus = "idle";
@@ -98,8 +128,15 @@ export function createMidiEngine(): MidiEngine {
       });
       input.onmidimessage = (ev: MIDIMessageEvent) => {
         if (!ev.data) return;
-        const parsed = parseMidiMessage(ev.data, typeof performance !== "undefined" ? performance.now() : Date.now());
-        if (parsed) engine.onNote?.(parsed);
+        const at = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const parsed = parseMidiMessage(ev.data, at);
+        if (parsed) {
+          engine.onNote?.(parsed);
+        } else if (engine.onControlChange) {
+          // Ohne Handler bleiben CCs ungenutzt – wie vorher (kompatibel).
+          const cc = parseControlChange(ev.data, at);
+          if (cc) engine.onControlChange(cc);
+        }
       };
       attached.push(input);
     });
@@ -129,6 +166,7 @@ export function createMidiEngine(): MidiEngine {
     get inputs() { return inputs; },
     get outputs() { return outputs; },
     onNote: null,
+    onControlChange: null,
     async start(): Promise<MidiStatus> {
       const nav = typeof navigator !== "undefined" ? navigator : undefined;
       if (!nav || typeof (nav as Navigator).requestMIDIAccess !== "function") {
