@@ -3,7 +3,7 @@
  * Läuft über den EINEN gemeinsamen Unified Master Bus & übernimmt den aktuellen A4-Kammerton
  * (z. B. 432 Hz / 440 Hz) sowie optional BPM & Tonart des aktiven Tracks/DJ-Decks.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildScaleChords, creativeSynth, evaluateRhythmTap, generateChallengePattern,
   isMidiInScale, loopStation, metronome, NOTE_LABELS, SCALE_DEFS,
@@ -16,6 +16,10 @@ import {
 } from "@/lib/composer/midiRecording";
 import { RollingMidiBuffer } from "@/lib/composer/rollingBuffer";
 import { findRelatedTake } from "@/lib/composer/patternCapture";
+import {
+  recognizeChord, suggestNextChords,
+  type ChordRecognition, type ChordSuggestion,
+} from "@/lib/composer/harmony";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -118,6 +122,45 @@ export default function CreativeMode() {
     setTakes((prev) => [take, ...prev].slice(0, 8));
     toast(`Retro-Keep: ${take.events.length} Events der letzten 5 s als Take gesichert${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
   }, [loopBpm, qGrid, qStrength, qSwing, takes]);
+
+  /* --- C1 Harmony Builder: Echtzeit-Erkennung + kontextuelle Vorschläge --- */
+  const liveChord = useMemo(() => recognizeChord(pressedMidis), [pressedMidis]);
+  const [chordHistory, setChordHistory] = useState<ChordRecognition[]>([]);
+  const heldChordRef = useRef<ChordRecognition | null>(null);
+  const prevNoteCountRef = useRef(0);
+
+  /* Verlauf: ein gehaltener Akkord (≥3 Noten), der losgelassen wird, wandert in den Verlauf. */
+  useEffect(() => {
+    const c = recognizeChord(pressedMidis);
+    if (c) heldChordRef.current = c;
+    if (prevNoteCountRef.current >= 3 && pressedMidis.length === 0 && heldChordRef.current) {
+      const done = heldChordRef.current;
+      setChordHistory((h) => [...h.slice(-7), done]);
+      heldChordRef.current = null;
+    }
+    prevNoteCountRef.current = pressedMidis.length;
+  }, [pressedMidis]);
+
+  const chordContext = liveChord
+    ?? (chordHistory.length > 0 ? chordHistory[chordHistory.length - 1] : null);
+  const suggestions = useMemo(
+    () => suggestNextChords(chordContext, chordHistory, rootPc, scale === "major" ? "Dur" : "Moll"),
+    [chordContext, chordHistory, rootPc, scale],
+  );
+
+  const playChordMidis = useCallback((midis: number[]) => {
+    midis.forEach((m) => creativeSynth.noteOn(m, 0.85));
+    window.setTimeout(() => midis.forEach((m) => creativeSynth.noteOff(m)), 750);
+  }, []);
+
+  /* Vorschlag annehmen: hörbar machen + in den Verlauf übernehmen (bleibt wählbar). */
+  const acceptSuggestion = useCallback((s: ChordSuggestion) => {
+    playChordMidis(s.midis);
+    setChordHistory((h) => [...h.slice(-7), {
+      rootPc: s.rootPc, quality: s.quality, bassPc: s.rootPc, inversion: 0,
+      label: s.label, midis: s.midis,
+    }]);
+  }, [playChordMidis]);
 
   /* Transfer-Feinarheit je Slot erst aufklappen */
   const [transferSlot, setTransferSlot] = useState<number | null>(null);
@@ -578,6 +621,59 @@ export default function CreativeMode() {
             <span>Amber-Punkt = Grundton ({NOTE_LABELS[rootPc]}) · Türkis = passender Ton in {SCALE_DEFS[scale].label}</span>
             <span className="num">Stimmung: A4 = {activeA4.toFixed(2)} Hz (synchron mit Master Control)</span>
           </div>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 2b. HARMONY BUILDER (Paket C1)                               */}
+      {/* ============================================================ */}
+      <Panel title="Harmony Builder · Echtzeit-Erkennung (Paket C1)" icon="note" tone="text-teal"
+        right={liveChord ? <span className="num text-[11px] text-teal">{liveChord.label}</span> : undefined}>
+        <div className="p-2.5 grid gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+            <span className="uppercase tracking-wider text-[9.5px] text-dim">Aktuell:</span>
+            {liveChord ? (
+              <span className="num text-ink">
+                {liveChord.label}{" "}
+                <span className="text-mut">
+                  ({liveChord.quality}{liveChord.inversion > 0 ? ` · ${liveChord.inversion}. Umkehrung` : " · Grundstellung"})
+                </span>
+              </span>
+            ) : (
+              <span className="text-mut">3+ Noten am Keyboard halten, um den Akkord zu erkennen.</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="uppercase tracking-wider text-[9.5px] text-dim mr-1">Nächster:</span>
+            {suggestions.length === 0 && (
+              <span className="text-[11px] text-mut">Erst Akkord spielen – dann kommen Vorschläge.</span>
+            )}
+            {suggestions.map((s) => (
+              <button key={`${s.rootPc}:${s.quality}`} type="button"
+                onClick={() => acceptSuggestion(s)}
+                title={`${s.reason} · Score ${(s.score * 100).toFixed(0)} %`}
+                className="num text-[11px] px-2 py-1 rounded border border-line bg-bg text-mut hover:text-ink hover:border-teal transition">
+                {s.label} <span className="text-[9px] opacity-70">{(s.score * 100).toFixed(0)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="uppercase tracking-wider text-[9.5px] text-dim mr-1">Verlauf:</span>
+            {chordHistory.length === 0 && (
+              <span className="text-[11px] opacity-60">Akkord spielen und loslassen – er landet hier.</span>
+            )}
+            {chordHistory.map((h, i) => (
+              <button key={`${i}-${h.label}`} type="button" onClick={() => playChordMidis(h.midis)}
+                className="num text-[10px] px-1.5 py-0.5 rounded border border-line text-mut hover:text-ink transition">
+                {h.label}
+              </button>
+            ))}
+          </div>
+          <Hint>
+            Die Vorschläge werden aus Funktion, Stimmführung (gemeinsame Töne) und deinem Verlauf
+            gewichtet – keine starre Tonarttabelle. Klick macht den Vorschlag sofort hörbar; die
+            Zahlen sind relative Score-Werte. Ungewöhnliche Folgen bleiben jederzeit möglich.
+          </Hint>
         </div>
       </Panel>
 
