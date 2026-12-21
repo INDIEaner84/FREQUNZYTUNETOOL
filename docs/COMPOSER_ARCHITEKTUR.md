@@ -273,7 +273,8 @@ C braucht midi.ts + Chord-Tabellen; D braucht B (Versionen).
    (midi.ts, learning/, MMIL-Doku) — wartet auf Owner.
 2. **Paket A1 „MIDI-Recording-Grundlage":** Take-Modell + Quantize
    (1/16, Stärke, Swing) + Recording-Modi (replace/overdub/take) auf
-   `midi.ts`/Metronom — **reine Logik + Tests, keine UI.**
+   `midi.ts`/Metronom — **Logik + Tests + passende Mini-UI**
+   (Owner-Entscheidung: UI pro Paket gemeinsam).
 3. **Paket A2 „Composer-Datenmodell":** `MusicalProject`/`Pattern`/
    `PatternVersion`-Typen + IndexedDB-Erweiterung (idb) + Undo auf
    Versionsebene — getestete Persistenz-Logik.
@@ -322,10 +323,17 @@ Analyse-System.
 5. **Audio- vs. MIDI-Loops:** LoopStation bleibt Audio; MIDI-Patterns
    sind getrennt — beide über `arrangement` kombinierbar. Klarheit im
    Datenmodell, sonst Doppeldeutigkeit.
-6. **Offene Fragen an den Owner:** bevorzugtes Exportformat? Muss der
-   Step-Composer der JamMachine zum Composer-Mainstream werden (Daten-
-   modell-Migration) oder bleibt er Spielwiese? Scope von Phase A UI
-   (nur Logik vs. erste sichtbare Fläche)?
+6. ~~Offene Fragen an den Owner~~ — **ENTSCHIEDEN (2026-12-20):**
+   - **Exportformat: Standard-.mid** (eigener Mini-Writer in Paket D2;
+     WAV-Export über bestehenden Pfad bleibt als Zusatzoption).
+   - **Step-Composer: Migration** — die JamMachine wird zur Quelle des
+     Composer (Owner-Entscheidung gegen §14-Empfehlung A). Konsequenz:
+     `MusicalProject` wird auf das bestehende Step-Grid aufgesetzt;
+     **Rückwärtskompatibilität Pflicht** (Jam-Tests/Produktivfunktion
+     bleiben grün, kein Bruch — Migration als Umbau mit Adapter, nicht
+     als Ersatz). Doppelentwicklungs-Risiko §13.5 entfällt damit.
+   - **Scope pro Paket: Logik + passende UI-Elemente gemeinsam**
+     (statt erst reine Logik) — jedes Paket liefert sichtbaren Nutzen.
 
 ---
 
@@ -337,7 +345,7 @@ Analyse-System.
 | Tone.js | nicht übernehmen | als Transport-Lib | Eigene Engines getestet; neue Dependency = Regression + Doppellogik | CreativeSynth/MetronomeEngine/LoopStation **unberührt** |
 | Pattern Capture | IMMER speichern, Erkennung nur sortiert | Auto-Save nur bei Ähnlichkeit | Owner-Vorgabe: nie gute Idee verlieren | IndexedDB wächst nur um `PatternVersion`-Einträge; `idb` bleibt die Quelle |
 | Chorderkennung | Regeln/Mengen (KI-frei) | ML-Modell | KI-frei-Prinzip, deterministisch, testbar | `music.ts`-Offline-Chroma bleibt bestehen; Echtzeit-Pfad wird **zweiter** Input derselben Pipeline |
-| Step-Composer | eigenes Composer-Datenmodell, Jam-UI später anbinden | JamMachine zur Quelle erklären | Sauberes Modell; Migration erst nach B | JamMachine **bleibt produktiv**, unverändert; später Adapter statt Umbau |
+| Step-Composer | eigenes Composer-Datenmodell, Jam-UI später anbinden | **JamMachine zur Quelle erklären (Owner-Entscheidung: B)** | — (B gewählt) | JamMachine wird **schrittweise zum Composer-Backend**: Umbau nur mit Adapter + Jam-Tests als Regressionstor; Grid/Sequencer-Logik wandert in `MusicalProject` |
 | Metronom-Quelle | `MetronomeEngine` beibehalten | Einen AudioWorklet-Takt-Dienst bauen | Engine vorhanden, getestet; Worklet (E3) nur wenn Latenzmessung Jitter zeigt | Kein Eingriff; Worklet-Ausbau nur in Latenz-Gate |
 | MIDI-Recording-Schicht | neue `midiRecording`-Logik auf `midi.ts`-Events | LoopStation zu MIDI erweitern | LoopStation ist Audio-fokussiert (Float32-Puffer) — saubere Trennung Audio≠MIDI | LoopStation **unverändert** (§4-Doppeldeutigkeits-Risiko §13.5 wird damit vermieden) |
 

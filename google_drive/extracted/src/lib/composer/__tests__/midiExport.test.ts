@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { exportMidi, writeVlq, PPQ, type MidiExportTrack } from "../midiExport";
+import {
+  buildArrangementTracks, exportArrangement, exportMidi, writeVlq, PPQ,
+  type MidiExportTrack,
+} from "../midiExport";
 import type { MidiRecordEvent } from "../midiRecording";
+import {
+  addPattern, addSection, appendPatternVersion, assignPatternToSection, createPattern, createProject,
+} from "../projectModel";
 
 const ev = (note: number, at: number, vel = 100): MidiRecordEvent => ({ note, vel, at });
 
@@ -79,5 +85,53 @@ describe("exportMidi (Standard-.mid, Format 1)", () => {
     const idx = Array.from(bytes).findIndex((b, i) => b === 0xff && bytes[i + 1] === 0x51);
     const usec = (bytes[idx + 3] << 16) | (bytes[idx + 4] << 8) | bytes[idx + 5];
     expect(usec).toBe(500000); // 60 000 000 / 120
+  });
+});
+
+describe("Arrangement-Export (buildArrangementTracks / exportArrangement)", () => {
+  const makeProject = () => {
+    let p = createProject("Song", { tempo: 100 });
+    const pat = createPattern("drum", "Beat");
+    p = addPattern(p, pat);
+    p = appendPatternVersion(p, pat.id, [ev(60, 0), ev(64, 500)], { quantized: false, bars: 4 });
+    p = addSection(p, "Strophe", 8);
+    p = assignPatternToSection(p, p.sections[0].id, { trackKind: "drum", patternId: pat.id, versionIdx: 0 });
+    return p;
+  };
+
+  it("leeres Projekt ohne Slots → null", () => {
+    expect(buildArrangementTracks(createProject("Leer"))).toBeNull();
+    const onlySection = addSection(createProject("Leer"), "Intro", 4);
+    expect(buildArrangementTracks(onlySection)).toBeNull();
+    expect(exportArrangement(createProject("Leer"))).toBeNull();
+  });
+
+  it("Pattern wiederholt sich in der Section (8 Takte / 4-Takt-Loop = 2 Durchgänge)", () => {
+    const p = makeProject();
+    const tracks = buildArrangementTracks(p);
+    expect(tracks).not.toBeNull();
+    expect(tracks!).toHaveLength(1);
+    expect(tracks![0].name).toBe("Beat");
+    const ats = tracks![0].events.map((e) => e.at).sort((a, b) => a - b);
+    // Loop 9600 ms: Events 0/500 und 9600/10100 (secEnd 19200)
+    expect(ats).toEqual([0, 500, 9600, 10100]);
+  });
+
+  it("Sections laufen nacheinander (Offset der zweiten Section)", () => {
+    const p0 = makeProject();
+    const p1 = addSection(p0, "Refrain", 4); // ab 8 Takte = 19 200 ms
+    const patId = p0.patterns[0].id;
+    const p2 = assignPatternToSection(p1, p1.sections[1].id, { trackKind: "drum", patternId: patId, versionIdx: 0 });
+    const tracks = buildArrangementTracks(p2)!;
+    const ats = tracks[0].events.map((e) => e.at).sort((a, b) => a - b);
+    expect(ats).toContain(19200); // erster Event der Refrain-Section
+    expect(ats).toContain(19700);
+  });
+
+  it("exportArrangement liefert gültige Bytes mit ntracks = 2", () => {
+    const bytes = exportArrangement(makeProject());
+    expect(bytes).not.toBeNull();
+    expect(str(bytes!, 0, 4)).toBe("MThd");
+    expect((bytes![10] << 8) | bytes![11]).toBe(2); // Tempo + Beat-Spur
   });
 });

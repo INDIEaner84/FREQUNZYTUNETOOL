@@ -26,7 +26,7 @@ import {
   harmonicFit, recognizeChord, suggestNextChords,
   type ChordRecognition, type ChordSuggestion,
 } from "@/lib/composer/harmony";
-import { exportMidi } from "@/lib/composer/midiExport";
+import { exportArrangement, exportMidi } from "@/lib/composer/midiExport";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -221,6 +221,25 @@ export default function CreativeMode() {
     URL.revokeObjectURL(url);
     toast(`MIDI exportiert: ${takes.length} Spur(en) · ${loopBpm} BPM (.mid).`);
   }, [takes, loopBpm]);
+
+  /** D2: Arrangement (Sections × platzierte Patterns) als Song-.mid exportieren. */
+  const exportArrangementMidi = useCallback(() => {
+    const bytes = exportArrangement(project);
+    if (!bytes) {
+      toast("Noch keine Patterns in Abschnitten platziert – erst Keep Take, dann Chips klicken.", "warn");
+      return;
+    }
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/midi" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "muscal-song.mid";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast(`Arrangement exportiert: ${project.sections.length} Abschnitt(e) als Song-MIDI (.mid).`);
+  }, [project]);
 
     /* Transfer-Feinarheit je Slot erst aufklappen */
   const [transferSlot, setTransferSlot] = useState<number | null>(null);
@@ -599,6 +618,10 @@ export default function CreativeMode() {
             ]} />
             <Btn kind="ghost" onClick={() => setProject((p) => addSection(p, "", loopBars))}>
               <Icon name="save" size={12} /> ＋ Abschnitt
+            </Btn>
+            <Btn kind="ghost" onClick={exportArrangementMidi}
+              title="Sections und platzierte Patterns als Song-MIDI exportieren">
+              <Icon name="download" size={12} /> Song .mid
             </Btn>
           </div>
         }>

@@ -12,6 +12,7 @@
  */
 
 import type { MidiRecordEvent } from "./midiRecording";
+import type { ComposerProject, PatternKind } from "./projectModel";
 
 export const PPQ = 480; // Ticks pro Viertelnote
 
@@ -109,4 +110,67 @@ export function exportMidi(
     chunks.push(...chunk("MTrk", noteTrack(t.name, t.events, safeBpm)));
   }
   return new Uint8Array(chunks); // ArrayBuffer-backed → als BlobPart verwendbar
+}
+
+const TRACK_NAMES: Record<PatternKind, string> = {
+  drum: "Beat",
+  harmony: "Akkorde",
+  melody: "Melodie",
+  bass: "Bass",
+  other: "Sonstiges",
+};
+
+/**
+ * D2 · Arrangement → Song-Timeline: Sections laufen nacheinander,
+ * jedes platzierte Pattern wiederholt sich innerhalb seiner Section
+ * (Loop-Wiederholung bis sec.bars, Events an secEnd gekappt).
+ * Ein Track pro Spur-Art. Ohne platzierte Slots → null.
+ */
+export function buildArrangementTracks(
+  project: ComposerProject,
+): MidiExportTrack[] | null {
+  if (project.sections.length === 0) return null;
+  const bpm = project.meta.tempo > 0 ? project.meta.tempo : 120;
+  const barMs = ((project.meta.timeSigNum / project.meta.timeSigDen) * 4) * (60000 / bpm);
+
+  const byKind = new Map<PatternKind, MidiRecordEvent[]>();
+  let placed = 0;
+  let cursorMs = 0;
+
+  for (const sec of project.sections) {
+    const secEnd = cursorMs + sec.bars * barMs;
+    for (const slot of sec.slots) {
+      const pat = project.patterns.find((x) => x.id === slot.patternId);
+      const version = pat?.versions[slot.versionIdx] ?? pat?.versions[pat.currentVersion];
+      if (!pat || !version) continue;
+      const loopMs = Math.max(1, version.meta.bars * barMs);
+      const repeats = Math.max(1, Math.ceil((sec.bars * barMs) / loopMs));
+      const bucket = byKind.get(slot.trackKind) ?? [];
+      for (let k = 0; k < repeats; k++) {
+        const offset = cursorMs + k * loopMs;
+        for (const e of version.events) {
+          const at = offset + e.at;
+          if (at >= secEnd) continue; // an der Section-Grenze kappen
+          bucket.push({ ...e, at });
+        }
+      }
+      byKind.set(slot.trackKind, bucket);
+      placed++;
+    }
+    cursorMs = secEnd;
+  }
+
+  if (placed === 0) return null;
+  const tracks: MidiExportTrack[] = [];
+  for (const [kind, events] of byKind) {
+    if (events.length > 0) tracks.push({ name: TRACK_NAMES[kind], events });
+  }
+  return tracks.length > 0 ? tracks : null;
+}
+
+/** Arrangement als Standard-.mid (Format 1) – null, wenn nichts platziert. */
+export function exportArrangement(project: ComposerProject): Uint8Array | null {
+  const tracks = buildArrangementTracks(project);
+  if (!tracks) return null;
+  return exportMidi(tracks, project.meta.tempo);
 }
