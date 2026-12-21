@@ -1,0 +1,169 @@
+/**
+ * MUSCAL Composer – Paket A2: Musical Project Model.
+ *
+ * Datenmodell aus docs/COMPOSER_ARCHITEKTUR.md §5:
+ *   Loop ≠ Take ≠ Pattern ≠ PatternVersion ≠ Arrangement
+ *
+ * Leitregeln (Owner-Vorgaben):
+ *   1. Versionen werden NUR angefügt – die bisherige Version darf nie
+ *      unbemerkt überschrieben oder gelöscht werden (Undo nur schiebt
+ *      den Zeiger, löscht nichts).
+ *   2. Unveränderliche Updates (immutable), wie die Learning-Engine –
+ *      kein versteckter Zustand, jeder Schritt testbar.
+ *   3. Ein Take ist ein roher Aufnahmeversuch (MidiTake aus A1) –
+ *      hier nur verwaltet, nicht neu definiert (kein zweites Modell).
+ *
+ * Persistenz: eigener „composer"-Store in der BESTEHENDEN IndexedDB
+ * (storage.ts, DB_VERSION 4) – kein zweites Speicher-System.
+ */
+
+import type { MidiRecordEvent, MidiTake } from "@/lib/composer/midiRecording";
+
+export type PatternKind = "drum" | "harmony" | "melody" | "bass" | "other";
+
+export interface PatternVersion {
+  id: string;
+  createdAt: number;
+  events: MidiRecordEvent[];
+  meta: { quantized: boolean; bars: number };
+}
+
+export interface Pattern {
+  id: string;
+  kind: PatternKind;
+  name: string;
+  createdAt: number;
+  /** Versionen nur anhängen – niemals bestehende ersetzen. */
+  versions: PatternVersion[];
+  /** Zeiger auf die aktuell sichtbare Version (0-basiert). */
+  currentVersion: number;
+  /** Verwandte Patterns (z. B. zugehörige Melodie zur Akkordfolge). */
+  links: string[];
+}
+
+export interface ProjectMeta {
+  tempo: number;
+  timeSigNum: number;
+  timeSigDen: number;
+  keyPc?: number;
+  keyMode?: "Dur" | "Moll";
+}
+
+export interface ComposerProject {
+  id: string;
+  name: string;
+  meta: ProjectMeta;
+  createdAt: number;
+  updatedAt: number;
+  patterns: Pattern[];
+  takes: MidiTake[];
+}
+
+let seq = 0;
+const uid = (p: string): string => `${p}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
+
+/** Neues leeres Projekt (4/4, 100 BPM als neutrale Startwerte). */
+export function createProject(
+  name: string,
+  meta: Partial<ProjectMeta> = {},
+  now = Date.now(),
+): ComposerProject {
+  return {
+    id: uid("proj"),
+    name: name.trim() || "Neues Projekt",
+    meta: { tempo: 100, timeSigNum: 4, timeSigDen: 4, ...meta },
+    createdAt: now,
+    updatedAt: now,
+    patterns: [],
+    takes: [],
+  };
+}
+
+/** Neues Pattern ohne Version (die erste Version kommt mit appendVersion). */
+export function createPattern(
+  kind: PatternKind,
+  name: string,
+  now = Date.now(),
+): Pattern {
+  return { id: uid("pat"), kind, name, createdAt: now, versions: [], currentVersion: -1, links: [] };
+}
+
+/**
+ * Hängt EINE neue Version an (immutable) und setzt den Zeiger darauf.
+ * Bestehende Versionen bleiben unverändert lesbar.
+ */
+export function appendPatternVersion(
+  p: ComposerProject,
+  patternId: string,
+  events: readonly MidiRecordEvent[],
+  meta: { quantized: boolean; bars: number },
+  now = Date.now(),
+): ComposerProject {
+  const idx = p.patterns.findIndex((x) => x.id === patternId);
+  if (idx < 0) return p;
+  const pat = p.patterns[idx];
+  const version: PatternVersion = {
+    id: uid("ver"),
+    createdAt: now,
+    events: events.map((e) => ({ ...e })),
+    meta: { ...meta },
+  };
+  const patterns = [...p.patterns];
+  patterns[idx] = {
+    ...pat,
+    versions: [...pat.versions, version],
+    currentVersion: pat.versions.length, // zeigt auf die neue Version
+  };
+  return { ...p, patterns, updatedAt: now };
+}
+
+/**
+ * Undo auf Versionsebene: Zeiger eine Version zurück.
+ * Die „entfernte" Version bleibt erhalten (nichts wird gelöscht).
+ * Liefert p unverändert, wenn keine frühere Version existiert.
+ */
+export function undoPatternVersion(
+  p: ComposerProject,
+  patternId: string,
+  now = Date.now(),
+): ComposerProject {
+  const idx = p.patterns.findIndex((x) => x.id === patternId);
+  if (idx < 0) return p;
+  const pat = p.patterns[idx];
+  if (pat.currentVersion <= 0) return p;
+  const patterns = [...p.patterns];
+  patterns[idx] = { ...pat, currentVersion: pat.currentVersion - 1 };
+  return { ...p, patterns, updatedAt: now };
+}
+
+/** Redo: Zeiger eine Version vor (begrenzt auf die letzte angefügte). */
+export function redoPatternVersion(
+  p: ComposerProject,
+  patternId: string,
+  now = Date.now(),
+): ComposerProject {
+  const idx = p.patterns.findIndex((x) => x.id === patternId);
+  if (idx < 0) return p;
+  const pat = p.patterns[idx];
+  if (pat.currentVersion >= pat.versions.length - 1) return p;
+  const patterns = [...p.patterns];
+  patterns[idx] = { ...pat, currentVersion: pat.currentVersion + 1 };
+  return { ...p, patterns, updatedAt: now };
+}
+
+/** Aktuelle Version eines Patterns (oder null, wenn keine existiert). */
+export function currentVersion(p: ComposerProject, patternId: string): PatternVersion | null {
+  const pat = p.patterns.find((x) => x.id === patternId);
+  if (!pat || pat.currentVersion < 0 || pat.currentVersion >= pat.versions.length) return null;
+  return pat.versions[pat.currentVersion];
+}
+
+/** Take ans Projekt anhängen (immutable). */
+export function addTake(p: ComposerProject, take: MidiTake, now = Date.now()): ComposerProject {
+  return { ...p, takes: [...p.takes, take], updatedAt: now };
+}
+
+/** Pattern ins Projekt aufnehmen (immutable). */
+export function addPattern(p: ComposerProject, pattern: Pattern, now = Date.now()): ComposerProject {
+  return { ...p, patterns: [...p.patterns, pattern], updatedAt: now };
+}

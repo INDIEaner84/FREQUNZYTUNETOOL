@@ -14,6 +14,8 @@ import {
   createTake, loopLengthMs, wrapToLoop,
   type MidiRecordEvent, type MidiTake, type RecordMode,
 } from "@/lib/composer/midiRecording";
+import { RollingMidiBuffer } from "@/lib/composer/rollingBuffer";
+import { findRelatedTake } from "@/lib/composer/patternCapture";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -57,20 +59,20 @@ export default function CreativeMode() {
   const [recCount, setRecCount] = useState(0);
   const [takes, setTakes] = useState<MidiTake[]>([]);
   const recRef = useRef({ active: false, start: 0, loopMs: 4800, events: [] as MidiRecordEvent[] });
+  /* B1: Retrospective Capture – sammelt IMMER (auch ohne Record) */
+  const retroRef = useRef(new RollingMidiBuffer());
 
   useEffect(() => {
     recRef.current.loopMs = loopLengthMs({ bpm: loopBpm, bars: loopBars });
   }, [loopBpm, loopBars]);
 
-  /** Sammelt jede Note (Keyboard/Tastatur/MIDI) relativ zum Loop-Start. */
+  /** Sammelt jede Note (Keyboard/Tastatur/MIDI): immer für Retro-Keep, zusätzlich für Record. */
   const recordNote = useCallback((note: number, vel: number) => {
+    const vel127 = Math.max(0, Math.min(127, Math.round(vel * 127)));
+    retroRef.current.push(note, vel127, performance.now());
     const r = recRef.current;
     if (!r.active) return;
-    r.events.push({
-      note,
-      vel: Math.max(0, Math.min(127, Math.round(vel * 127))),
-      at: wrapToLoop(performance.now() - r.start, r.loopMs),
-    });
+    r.events.push({ note, vel: vel127, at: wrapToLoop(performance.now() - r.start, r.loopMs) });
     setRecCount(r.events.length);
   }, []);
 
@@ -97,9 +99,25 @@ export default function CreativeMode() {
     const take = createTake(r.events, recMode, r.loopMs, {
       bpm: loopBpm, grid: qGrid, strength: qStrength / 100, swing: qSwing / 100,
     });
+    const related = findRelatedTake(takes, take.events); // B2: sortiert nur, speichert immer
     setTakes((prev) => [take, ...prev].slice(0, 8));
-    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}.`);
-  }, [recMode, loopBpm, qGrid, qStrength, qSwing]);
+    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
+  }, [recMode, loopBpm, qGrid, qStrength, qSwing, takes]);
+
+  /** B1: Retro-Keep – sichert die letzten 5 s OHNE laufende Aufnahme. */
+  const retroKeep = useCallback(() => {
+    const events = retroRef.current.keepLastMs(5000, performance.now());
+    if (events.length === 0) {
+      toast("Letzte 5 Sekunden keine MIDI-Noten gehört – vorher etwas einspielen.", "warn");
+      return;
+    }
+    const take = createTake(events, "take", recRef.current.loopMs, {
+      bpm: loopBpm, grid: qGrid, strength: qStrength / 100, swing: qSwing / 100,
+    });
+    const related = findRelatedTake(takes, take.events); // B2
+    setTakes((prev) => [take, ...prev].slice(0, 8));
+    toast(`Retro-Keep: ${take.events.length} Events der letzten 5 s als Take gesichert${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
+  }, [loopBpm, qGrid, qStrength, qSwing, takes]);
 
   /* Transfer-Feinarheit je Slot erst aufklappen */
   const [transferSlot, setTransferSlot] = useState<number | null>(null);
@@ -425,6 +443,9 @@ export default function CreativeMode() {
               <Icon name={recording ? "stop" : "disc"} size={12} /> {recording ? "Aufnahme läuft" : "Record"}
             </Btn>
             <Btn kind="ghost" onClick={keepTake}><Icon name="save" size={12} /> Keep Take</Btn>
+            <Btn kind="ghost" onClick={retroKeep} title="Letzte 5 Sekunden nachträglich sichern – auch ohne Record">
+              <Icon name="refresh" size={12} /> Retro-Keep (5 s)
+            </Btn>
             <span className={`text-[11px] ${recording ? "text-amber" : "opacity-70"}`}>
               {recording
                 ? `${recCount} Events · Loop ${Math.round(recRef.current.loopMs)} ms`
