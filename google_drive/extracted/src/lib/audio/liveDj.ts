@@ -52,6 +52,8 @@ export interface DeckSnapshot {
   playing: boolean;
   eq: DeckEqState;
   cues: { label: string; timeSec: number }[];
+  /** Manuell gesetzte Cues des Nutzers („Eigene“) – eigene Liste neben Auto-Cues. */
+  customCues: { label: string; timeSec: number }[];
   peaks: { min: Float32Array; max: Float32Array } | null;
   loopStart: number;
   loopEnd: number;
@@ -95,6 +97,7 @@ interface InternalDeck {
   offsetSec: number;
   rate: number;
   eq: DeckEqState;
+  customCues: { label: string; timeSec: number }[];
 }
 
 function defaultEq(): DeckEqState {
@@ -111,6 +114,7 @@ function makeDeck(id: DeckId): InternalDeck {
     lowNode: null, midNode: null, highNode: null, filterNode: null,
     normGain: null, faderGain: null, echoSend: null,
     playing: false, startedAtCtx: 0, offsetSec: 0, rate: 1, eq: defaultEq(),
+    customCues: [],
   };
 }
 
@@ -288,6 +292,7 @@ export class LiveDjPlayer {
     this.onWillPlay?.();
     const track = this.playlist[trackIndex];
     this.stopDeckSource(d);
+    if (d.track !== track) d.customCues = []; // eigene Cues nur bei echtem Track-Wechsel zurücksetzen
     d.track = track;
     d.trackIndex = trackIndex;
     d.buffer = this.buildBuffer(track, ctx);
@@ -668,6 +673,7 @@ export class LiveDjPlayer {
       masterBus.setEchoBpm(track.bpm);
     } else {
       this.stopDeckSource(d);
+      if (d.track !== track) d.customCues = []; // Track-Wechsel → eigene Cues zurücksetzen
       d.track = track;
       d.trackIndex = trackIndex;
       d.offsetSec = start;
@@ -698,6 +704,26 @@ export class LiveDjPlayer {
     const clamped = Math.max(0, Math.min(d.track.duration - 0.05, sec));
     if (d.playing) this.startDeck(d, d.trackIndex, clamped);
     else { d.offsetSec = clamped; this.notify(); }
+  }
+
+  /** Eigener Cue am aktuellen Deck-Punkt (oder explizit sec) – wird sortiert und nummeriert. */
+  addCustomCue(id: DeckId, sec?: number): void {
+    const d = this.getDeck(id);
+    if (!d.track) return;
+    const at = Math.max(0, Math.min(d.track.duration - 0.05, sec ?? this.deckPosition(d)));
+    d.customCues.push({ label: `Cue ${d.customCues.length + 1}`, timeSec: at });
+    d.customCues.sort((a, b) => a.timeSec - b.timeSec);
+    d.customCues.forEach((c, i) => { c.label = `Cue ${i + 1}`; });
+    this.notify();
+  }
+
+  /** Eigenen Cue entfernen (Index nach Snapshot-Reihenfolge) und Nummerierung angleichen. */
+  removeCustomCue(id: DeckId, idx: number): void {
+    const d = this.getDeck(id);
+    if (idx < 0 || idx >= d.customCues.length) return;
+    d.customCues.splice(idx, 1);
+    d.customCues.forEach((c, i) => { c.label = `Cue ${i + 1}`; });
+    this.notify();
   }
 
   /** Beat-Sync: passt die Abspielgeschwindigkeit des Decks an das BPM des anderen Decks an. */
@@ -903,6 +929,7 @@ export class LiveDjPlayer {
       playing: d.playing,
       eq: { ...d.eq },
       cues: d.track?.cuePoints ?? [],
+      customCues: d.customCues.map((c) => ({ ...c })),
       peaks: this.getPeaks(d.track),
       loopStart: d.src?.loop ? d.src.loopStart : 0,
       loopEnd: d.src?.loop ? d.src.loopEnd : 0,

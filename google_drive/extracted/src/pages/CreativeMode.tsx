@@ -425,7 +425,7 @@ export default function CreativeMode() {
               <Icon name={recording ? "stop" : "disc"} size={12} /> {recording ? "Aufnahme läuft" : "Record"}
             </Btn>
             <Btn kind="ghost" onClick={keepTake}><Icon name="save" size={12} /> Keep Take</Btn>
-            <span className={`text-[11px] ${recording ? "text-red" : "opacity-70"}`}>
+            <span className={`text-[11px] ${recording ? "text-amber" : "opacity-70"}`}>
               {recording
                 ? `${recCount} Events · Loop ${Math.round(recRef.current.loopMs)} ms`
                 : "Record starten und beliebig einspielen – auch OHNE Aufnahme klingt es weiter."}

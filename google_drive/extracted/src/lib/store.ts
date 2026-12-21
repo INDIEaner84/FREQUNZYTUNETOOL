@@ -1672,6 +1672,10 @@ export function djLoadToDeck(id: DeckId, index: number, autoplay = true): void {
 }
 export function djToggleDeckPlay(id: DeckId): void { liveDj.toggleDeckPlay(id); }
 export function djSeekDeck(id: DeckId, sec: number): void { liveDj.seekDeck(id, sec); }
+/** Eigener Cue am aktuellen Punkt des Decks (auch pausiertes Deck). */
+export function djAddCustomCue(id: DeckId, sec?: number): void { liveDj.addCustomCue(id, sec); }
+/** Eigenen Cue entfernen (0-basierter Index im Snapshot). */
+export function djRemoveCustomCue(id: DeckId, idx: number): void { liveDj.removeCustomCue(id, idx); }
 export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); }
 
 /* ---------------- Dual Experience Layer (Party / Pro · Scenes · Master Control) ---------------- */

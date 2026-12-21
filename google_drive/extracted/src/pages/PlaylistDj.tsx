@@ -20,7 +20,7 @@ import type { GlossaryId } from "@/lib/glossary";
 import {
   addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
   applyDramaturgy, applyMixPersonality, applyOrderedIds, djNext, djPlayTrack,
-  djPrev, djSeekDeck, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
+  djAddCustomCue, djPrev, djRemoveCustomCue, djSeekDeck, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
   djSetShuffle, djTogglePlay, djTriggerTransitionNow, exportMixCueSheet,
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
@@ -60,6 +60,8 @@ const QUERY_EXAMPLES = [
 function DeckPanel({ id, deck, active, accentColor }: {
   id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
 }) {
+  /* Cues: automatisch erkannte vs. selbst gesetzte („Eigene“) */
+  const [cueSrc, setCueSrc] = useState<"auto" | "custom">("auto");
   const rem = Math.max(0, deck.duration - deck.position);
   const accentText = accentColor === "amber" ? "text-amber" : "text-teal";
   const accentBorder = active ? (accentColor === "amber" ? "border-amber2/80" : "border-teal/70") : "border-line";
@@ -89,13 +91,30 @@ function DeckPanel({ id, deck, active, accentColor }: {
       </div>
       <div className="flex flex-wrap items-center gap-1">
         <span className="text-[9.5px] text-dim uppercase tracking-wider mr-1"><Term id="hot_cue">Cues</Term>:</span>
-        {(deck.cues.length > 0 ? deck.cues : [{ label: "Start", timeSec: 0 }]).slice(0, 4).map((c, idx) => (
-          <button key={idx} type="button" disabled={!deck.trackId}
-            onClick={() => djSeekDeck(id, c.timeSec)}
-            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-amber disabled:opacity-35 transition">
-            {c.label}
-          </button>
+        <Segmented small value={cueSrc} onChange={(v) => setCueSrc(v as "auto" | "custom")}
+          options={[{ id: "auto", label: "Auto" }, { id: "custom", label: "Eigene" }]} />
+        {(cueSrc === "auto"
+          ? (deck.cues.length > 0 ? deck.cues : [{ label: "Start", timeSec: 0 }])
+          : deck.customCues
+        ).slice(0, 4).map((c, idx) => (
+          <span key={`${cueSrc}-${idx}`} className="flex items-center">
+            <button type="button" disabled={!deck.trackId}
+              onClick={() => djSeekDeck(id, c.timeSec)}
+              className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-amber disabled:opacity-35 transition">
+              {c.label}
+            </button>
+            {cueSrc === "custom" && (
+              <button type="button" aria-label={`${c.label} entfernen`} disabled={!deck.trackId}
+                onClick={() => djRemoveCustomCue(id, idx)}
+                className="ml-0.5 text-[10px] px-1 py-0.5 rounded border border-line text-mut hover:text-ink hover:border-amber disabled:opacity-35 transition">×</button>
+            )}
+          </span>
         ))}
+        {cueSrc === "custom" && (
+          <button type="button" disabled={!deck.trackId} onClick={() => djAddCustomCue(id)}
+            title="Cue am aktuellen Punkt setzen"
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-teal disabled:opacity-35 transition">＋ Cue</button>
+        )}
         <span className="text-[9.5px] text-dim uppercase tracking-wider ml-auto mr-1"><Term id="beat_loop">Loop</Term>:</span>
         {([0, 4, 8, 16] as const).map((b) => (
           <button key={b} type="button" disabled={!deck.playing}
