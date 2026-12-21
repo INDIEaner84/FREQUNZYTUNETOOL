@@ -20,7 +20,7 @@ import type { GlossaryId } from "@/lib/glossary";
 import {
   addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
   applyDramaturgy, applyMixPersonality, applyOrderedIds, djNext, djPlayTrack,
-  djPrev, djSeek, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
+  djPrev, djSeekDeck, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
   djSetShuffle, djTogglePlay, djTriggerTransitionNow, exportMixCueSheet,
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
@@ -57,9 +57,8 @@ const QUERY_EXAMPLES = [
   "ohne abrupte Wechsel",
 ];
 
-function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
+function DeckPanel({ id, deck, active, accentColor }: {
   id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
-  onJumpCue: (sec: number) => void;
 }) {
   const rem = Math.max(0, deck.duration - deck.position);
   const accentText = accentColor === "amber" ? "text-amber" : "text-teal";
@@ -81,7 +80,7 @@ function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
           peaks={deck.peaks} duration={deck.duration} position={deck.position}
           loopStart={deck.loopStart} loopEnd={deck.loopEnd}
           color={accentColor === "amber" ? "#ffb454" : "#3bd6c6"}
-          onSeek={(s) => { if (active) djSeek(s); }}
+          onSeek={(s) => djSeekDeck(id, s)}
         />
         <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">
           <span className="text-ink">{fmtTimeShort(deck.position)}</span>
@@ -91,8 +90,8 @@ function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
       <div className="flex flex-wrap items-center gap-1">
         <span className="text-[9.5px] text-dim uppercase tracking-wider mr-1"><Term id="hot_cue">Cues</Term>:</span>
         {(deck.cues.length > 0 ? deck.cues : [{ label: "Start", timeSec: 0 }]).slice(0, 4).map((c, idx) => (
-          <button key={idx} type="button" disabled={!deck.trackId || !active}
-            onClick={() => onJumpCue(c.timeSec)}
+          <button key={idx} type="button" disabled={!deck.trackId}
+            onClick={() => djSeekDeck(id, c.timeSec)}
             className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-amber disabled:opacity-35 transition">
             {c.label}
           </button>
@@ -297,7 +296,7 @@ export default function PlaylistDj() {
           )}
 
           <div className="grid gap-3 lg:grid-cols-[1fr_210px_1fr] items-stretch">
-            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber" onJumpCue={djSeek} />
+            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber" />
             <div className="rounded-lg border border-line bg-bg/90 p-3 flex flex-col justify-between gap-3">
               <div className="text-center">
                 <div className="text-[9.5px] uppercase tracking-[0.16em] text-dim font-display font-semibold">Live-Steuerung</div>
@@ -335,7 +334,7 @@ export default function PlaylistDj() {
                 </span>
               </div>
             </div>
-            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal" onJumpCue={djSeek} />
+            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal" />
           </div>
         </div>
       </Panel>

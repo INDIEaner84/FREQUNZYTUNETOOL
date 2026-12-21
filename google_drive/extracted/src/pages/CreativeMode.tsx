@@ -3,13 +3,17 @@
  * Läuft über den EINEN gemeinsamen Unified Master Bus & übernimmt den aktuellen A4-Kammerton
  * (z. B. 432 Hz / 440 Hz) sowie optional BPM & Tonart des aktiven Tracks/DJ-Decks.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildScaleChords, creativeSynth, evaluateRhythmTap, generateChallengePattern,
   isMidiInScale, loopStation, metronome, NOTE_LABELS, SCALE_DEFS,
   type LoopSourceKind, type ScaleId, type SynthVoiceId,
 } from "@/lib/audio/creative";
 import { computePlaygroundFrequencies, type PlaygroundFilterType, type PlaygroundWave } from "@/lib/audio/playground";
+import {
+  createTake, loopLengthMs, wrapToLoop,
+  type MidiRecordEvent, type MidiTake, type RecordMode,
+} from "@/lib/composer/midiRecording";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -43,6 +47,60 @@ export default function CreativeMode() {
   const [loopBpm, setLoopBpm] = useState(100);
   const [loopBars, setLoopBars] = useState<1 | 2 | 4>(2);
   const [loopSource, setLoopSource] = useState<LoopSourceKind>("master");
+
+  /* --- Composer A1: MIDI-Recording (Modus + Quantize + Takes) --- */
+  const [recMode, setRecMode] = useState<RecordMode>("replace");
+  const [qGrid, setQGrid] = useState(0.25); // 0.25 = Sechzehntel
+  const [qStrength, setQStrength] = useState(100); // %
+  const [qSwing, setQSwing] = useState(0); // %
+  const [recording, setRecording] = useState(false);
+  const [recCount, setRecCount] = useState(0);
+  const [takes, setTakes] = useState<MidiTake[]>([]);
+  const recRef = useRef({ active: false, start: 0, loopMs: 4800, events: [] as MidiRecordEvent[] });
+
+  useEffect(() => {
+    recRef.current.loopMs = loopLengthMs({ bpm: loopBpm, bars: loopBars });
+  }, [loopBpm, loopBars]);
+
+  /** Sammelt jede Note (Keyboard/Tastatur/MIDI) relativ zum Loop-Start. */
+  const recordNote = useCallback((note: number, vel: number) => {
+    const r = recRef.current;
+    if (!r.active) return;
+    r.events.push({
+      note,
+      vel: Math.max(0, Math.min(127, Math.round(vel * 127))),
+      at: wrapToLoop(performance.now() - r.start, r.loopMs),
+    });
+    setRecCount(r.events.length);
+  }, []);
+
+  const toggleRecord = useCallback(() => {
+    const r = recRef.current;
+    if (r.active) {
+      r.active = false;
+      setRecording(false);
+      return;
+    }
+    r.events = [];
+    r.start = performance.now();
+    r.active = true;
+    setRecCount(0);
+    setRecording(true);
+  }, []);
+
+  const keepTake = useCallback(() => {
+    const r = recRef.current;
+    if (r.events.length === 0) {
+      toast("Noch keine MIDI-Events aufgenommen – zuerst Record starten.", "warn");
+      return;
+    }
+    const take = createTake(r.events, recMode, r.loopMs, {
+      bpm: loopBpm, grid: qGrid, strength: qStrength / 100, swing: qSwing / 100,
+    });
+    setTakes((prev) => [take, ...prev].slice(0, 8));
+    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}.`);
+  }, [recMode, loopBpm, qGrid, qStrength, qSwing]);
+
   /* Transfer-Feinarheit je Slot erst aufklappen */
   const [transferSlot, setTransferSlot] = useState<number | null>(null);
   /* Pro-Lizenz (offline verifiziert) – Gate für WAV-Export */
@@ -151,8 +209,9 @@ export default function CreativeMode() {
   const triggerNoteDown = useCallback((midi: number, vel = 0.85) => {
     creativeSynth.noteOn(midi, vel);
     setPressedMidis((prev) => (prev.includes(midi) ? prev : [...prev, midi]));
+    recordNote(midi, vel); // Composer A1: Aufnahme (reagiert nur bei aktivem Record)
     handleNoteInput(midi);
-  }, [handleNoteInput]);
+  }, [handleNoteInput, recordNote]);
 
   const triggerNoteUp = useCallback((midi: number) => {
     creativeSynth.noteOff(midi);
@@ -339,6 +398,60 @@ export default function CreativeMode() {
               )}
             </div>
           ))}
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 1b. COMPOSER · MIDI-RECORDING (Paket A1)                      */}
+      {/* ============================================================ */}
+      <Panel title="Composer · MIDI-Recording (Paket A1)" icon="disc" tone="text-blu"
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented small value={recMode} onChange={(v) => setRecMode(v as RecordMode)} options={[
+              { id: "replace", label: "Replace" },
+              { id: "overdub", label: "Overdub" },
+              { id: "take", label: "Take" },
+            ]} />
+            <Segmented small value={String(qGrid)} onChange={(v) => setQGrid(parseFloat(v))} options={[
+              { id: "0.125", label: "1/32" },
+              { id: "0.25", label: "1/16" },
+              { id: "0.5", label: "1/8" },
+            ]} />
+          </div>
+        }>
+        <div className="p-2.5 grid gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Btn kind={recording ? "primary" : "ghost"} onClick={toggleRecord}>
+              <Icon name={recording ? "stop" : "disc"} size={12} /> {recording ? "Aufnahme läuft" : "Record"}
+            </Btn>
+            <Btn kind="ghost" onClick={keepTake}><Icon name="save" size={12} /> Keep Take</Btn>
+            <span className={`text-[11px] ${recording ? "text-red" : "opacity-70"}`}>
+              {recording
+                ? `${recCount} Events · Loop ${Math.round(recRef.current.loopMs)} ms`
+                : "Record starten und beliebig einspielen – auch OHNE Aufnahme klingt es weiter."}
+            </span>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <Fader label="Quantisierung (Strength)" value={qStrength} min={0} max={100} step={1} unit=" %" onChange={setQStrength} />
+            <Fader label="Swing" value={qSwing} min={0} max={75} step={1} unit=" %" onChange={setQSwing} />
+          </div>
+          {takes.length > 0 && (
+            <div className="grid gap-1">
+              <div className="text-[10px] uppercase opacity-70">Takes · Persistenz (MusicalProject) folgt mit A2</div>
+              {takes.map((t, i) => (
+                <div key={t.id} className="flex items-center justify-between rounded border px-2 py-1 text-[11px]">
+                  <span>#{takes.length - i} · {t.mode} · {t.events.length} Events</span>
+                  <span className="opacity-70">{t.quantized ? "quantisiert" : "roh"} · {new Date(t.createdAt).toLocaleTimeString()}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <Hint>
+            Keep Take erzeugt den Take mit angewandtem Grid/Strength/Swing – die Roh-Events bleiben
+            unverändert erhalten (nichts wird überschrieben). Der Modus bestimmt, was beim nächsten
+            Durchlauf mit dem Loop passiert: Replace ersetzt, Overdub ergänzt, Take bleibt separat.
+            Versionen (PatternVersion) und Speicherung in der Bibliothek kommen mit Paket A2.
+          </Hint>
         </div>
       </Panel>
 
