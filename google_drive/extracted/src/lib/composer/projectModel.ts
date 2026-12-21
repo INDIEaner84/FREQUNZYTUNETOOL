@@ -202,6 +202,54 @@ export function addSection(
 }
 
 /** Abschnitt umbenennen (immutable; leer → automatischer Name). */
+/** Pattern umbenennen (leer/Whitespace → bestehender Name bleibt). */
+export function renamePattern(
+  p: ComposerProject,
+  patternId: string,
+  name: string,
+  now = Date.now(),
+): ComposerProject {
+  const trimmed = name.trim();
+  if (!trimmed) return p;
+  const patterns = p.patterns.map((x) =>
+    x.id === patternId ? { ...x, name: trimmed } : x,
+  );
+  if (patterns.every((x, i) => x === p.patterns[i])) return p;
+  return { ...p, patterns, updatedAt: now };
+}
+
+/** Abschnitt löschen (inkl. seiner Slots; Patterns bleiben erhalten). */
+export function deleteSection(
+  p: ComposerProject,
+  sectionId: string,
+  now = Date.now(),
+): ComposerProject {
+  if (!p.sections.some((s) => s.id === sectionId)) return p;
+  return {
+    ...p,
+    sections: p.sections.filter((s) => s.id !== sectionId),
+    updatedAt: now,
+  };
+}
+
+/** Pattern löschen + alle Slot-Referenzen darauf aus allen Sections. */
+export function deletePattern(
+  p: ComposerProject,
+  patternId: string,
+  now = Date.now(),
+): ComposerProject {
+  if (!p.patterns.some((x) => x.id === patternId)) return p;
+  return {
+    ...p,
+    patterns: p.patterns.filter((x) => x.id !== patternId),
+    sections: p.sections.map((s) => ({
+      ...s,
+      slots: s.slots.filter((sl) => sl.patternId !== patternId),
+    })),
+    updatedAt: now,
+  };
+}
+
 export function renameSection(
   p: ComposerProject,
   sectionId: string,

@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   addPattern, addSection, addTake, appendPatternVersion, assignPatternToSection,
-  createPattern, createProject, currentVersion, redoPatternVersion, renameSection,
+  createPattern, createProject, currentVersion, deletePattern, deleteSection,
+  redoPatternVersion, renamePattern, renameSection,
   undoPatternVersion,
 } from "../projectModel";
 import type { MidiRecordEvent } from "@/lib/composer/midiRecording";
@@ -151,5 +152,49 @@ describe("addTake", () => {
     const p1 = addTake(p0, take);
     expect(p1.takes).toHaveLength(1);
     expect(p0.takes).toHaveLength(0);
+  });
+});
+
+describe("renamePattern / deleteSection / deletePattern (UI-Iteration §11.8)", () => {
+  it("benennt ein Pattern um; leerer Name ändert nichts", () => {
+    const p = createProject("T");
+    const pat = createPattern("melody", "Take 1");
+    const withPat = addPattern(p, pat);
+    const renamed = renamePattern(withPat, pat.id, "Hook Melodie");
+    expect(renamed.patterns[0].name).toBe("Hook Melodie");
+    const unchanged = renamePattern(renamed, pat.id, "   ");
+    expect(unchanged.patterns[0].name).toBe("Hook Melodie");
+    expect(unchanged).toBe(renamed);
+  });
+
+  it("löscht einen Abschnitt samt Slots, andere Abschnitte bleiben", () => {
+    const p = addSection(addSection(createProject("T"), "Intro", 4), "Hook", 4);
+    const pat = createPattern("melody", "M");
+    const withPat = addPattern(p, pat);
+    const assigned = assignPatternToSection(withPat, p.sections[1].id, {
+      trackKind: "melody",
+      patternId: pat.id,
+      versionIdx: 0,
+    });
+    const out = deleteSection(assigned, assigned.sections[1].id);
+    expect(out.sections).toHaveLength(1);
+    expect(out.sections[0].name).toBe("Intro");
+    expect(out.patterns).toHaveLength(1);
+    expect(deleteSection(out, "gibts-nicht")).toBe(out);
+  });
+
+  it("löscht ein Pattern und alle Slot-Referenzen darauf", () => {
+    const p = addSection(createProject("T"), "A", 4);
+    const pat = createPattern("drum", "Beat");
+    const withPat = addPattern(p, pat);
+    const assigned = assignPatternToSection(withPat, p.sections[0].id, {
+      trackKind: "drum",
+      patternId: pat.id,
+      versionIdx: 0,
+    });
+    const out = deletePattern(assigned, pat.id);
+    expect(out.patterns).toHaveLength(0);
+    expect(out.sections[0].slots).toHaveLength(0);
+    expect(deletePattern(out, "gibts-nicht")).toBe(out);
   });
 });

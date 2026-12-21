@@ -16,7 +16,8 @@ import {
 } from "@/lib/composer/midiRecording";
 import {
   addPattern, addSection, addTake, appendPatternVersion, assignPatternToSection,
-  createPattern, createProject, renameSection,
+  createPattern, createProject, deletePattern, deleteSection,
+  renamePattern, renameSection,
   type ComposerProject, type PatternKind,
 } from "@/lib/composer/projectModel";
 import { idb } from "@/lib/storage";
@@ -72,6 +73,8 @@ export default function CreativeMode() {
   const [project, setProject] = useState<ComposerProject>(() => createProject("Mein Song"));
   const takes = project.takes;
   const [newPatternKind, setNewPatternKind] = useState<PatternKind>("melody");
+  /** UI-Iteration §11.8: Pattern, das gerade im Rename-Modus ist. */
+  const [renamingPat, setRenamingPat] = useState<string | null>(null);
 
   /* Auto-Save in die bestehende IndexedDB (composer-Store, DB v4) + letztes Projekt laden. */
   useEffect(() => {
@@ -646,7 +649,14 @@ export default function CreativeMode() {
                   />
                   <span className="text-dim">· {sec.bars} Takte</span>
                 </span>
-                <span className="text-[9.5px] text-dim">{sec.slots.length} Spur(en) platziert</span>
+                <span className="flex items-center gap-2">
+                  <span className="text-[9.5px] text-dim">{sec.slots.length} Spur(en) platziert</span>
+                  <Btn kind="ghost"
+                    onClick={() => setProject((p) => deleteSection(p, sec.id))}
+                    title="Abschnitt löschen (Patterns bleiben erhalten)">
+                    <Icon name="trash" size={11} />
+                  </Btn>
+                </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {project.patterns.length === 0 && (
@@ -656,23 +666,81 @@ export default function CreativeMode() {
                   const assigned = sec.slots.find((s) => s.patternId === pat.id);
                   const vIdx = assigned ? assigned.versionIdx : Math.max(0, pat.currentVersion);
                   return (
-                    <button key={pat.id} type="button"
-                      onClick={() => setProject((p) => assignPatternToSection(p, sec.id, {
-                        trackKind: pat.kind, patternId: pat.id, versionIdx: vIdx,
-                      }))}
-                      title={`${pat.kind} · ${pat.versions.length} Version(en) – Klick platziert/entfernt`}
-                      className={`num text-[10.5px] px-2 py-1 rounded border transition ${
-                        assigned
-                          ? "border-teal text-ink bg-[#0e2b28]"
-                          : "border-line bg-bg text-mut hover:text-ink hover:border-teal"
-                      }`}>
-                      {pat.name} <span className="opacity-70">v{vIdx + 1}</span>
-                    </button>
+                    <span key={pat.id} className="inline-flex items-center">
+                      <button type="button"
+                        onClick={() => setProject((p) => assignPatternToSection(p, sec.id, {
+                          trackKind: pat.kind, patternId: pat.id, versionIdx: vIdx,
+                        }))}
+                        title={`${pat.kind} · ${pat.versions.length} Version(en) – Klick platziert/entfernt`}
+                        className={`num text-[10.5px] px-2 py-1 rounded-l border transition ${
+                          assigned
+                            ? "border-teal text-ink bg-[#0e2b28]"
+                            : "border-line bg-bg text-mut hover:text-ink hover:border-teal"
+                        }`}>
+                        {pat.name} <span className="opacity-70">v{vIdx + 1}</span>
+                      </button>
+                      {assigned && pat.versions.length > 1 && (
+                        <button type="button"
+                          onClick={() => setProject((p) => assignPatternToSection(p, sec.id, {
+                            trackKind: pat.kind, patternId: pat.id,
+                            versionIdx: (assigned.versionIdx + 1) % pat.versions.length,
+                          }))}
+                          title="Nächste Version dieses Patterns platzieren"
+                          className="num text-[9.5px] px-1.5 py-1 border border-l-0 border-teal text-mut hover:text-ink">
+                          ↻
+                        </button>
+                      )}
+                    </span>
                   );
                 })}
               </div>
             </div>
           ))}
+          {/* UI-Iteration §11.8: globale Pattern-Verwaltung (Umbenennen, Version, Löschen) */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-line">
+            <span className="text-[9.5px] text-dim uppercase tracking-wider">Patterns:</span>
+            {project.patterns.length === 0 && (
+              <span className="text-[10.5px] opacity-60">noch keine – erst Keep Take.</span>
+            )}
+            {project.patterns.map((pat) => (
+              <span key={pat.id}
+                className="inline-flex items-center gap-1.5 rounded border border-line px-2 py-1">
+                {renamingPat === pat.id ? (
+                  <input
+                    key={`${pat.id}-${pat.name}`}
+                    defaultValue={pat.name}
+                    autoFocus
+                    aria-label="Patternname"
+                    onBlur={(e) => {
+                      setProject((p) => renamePattern(p, pat.id, e.target.value));
+                      setRenamingPat(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                    }}
+                    className="num bg-transparent border-b border-teal outline-none w-28 text-[10.5px] text-ink"
+                  />
+                ) : (
+                  <span className="num text-[10.5px] text-ink">{pat.name}</span>
+                )}
+                <span className="num text-[9.5px] text-dim">
+                  v{pat.currentVersion + 1}/{pat.versions.length}
+                </span>
+                <button type="button"
+                  onClick={() => setRenamingPat(pat.id)}
+                  title="Pattern umbenennen"
+                  className="text-mut hover:text-ink">
+                  <Icon name="edit" size={10} />
+                </button>
+                <button type="button"
+                  onClick={() => setProject((p) => deletePattern(p, pat.id))}
+                  title="Pattern löschen (inkl. Platzierungen)"
+                  className="text-mut hover:text-red">
+                  <Icon name="trash" size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
           <Hint>
             Patterns sind die gesicherten Entwürfe aus Keep/Retro-Keep – ein Klick platziert sie
             in den Abschnitt (nochmals Klick entfernt). Die Platzierung speichert sich automatisch;
