@@ -12,8 +12,14 @@ import {
 import { computePlaygroundFrequencies, type PlaygroundFilterType, type PlaygroundWave } from "@/lib/audio/playground";
 import {
   createTake, loopLengthMs, wrapToLoop,
-  type MidiRecordEvent, type MidiTake, type RecordMode,
+  type MidiRecordEvent, type RecordMode,
 } from "@/lib/composer/midiRecording";
+import {
+  addPattern, addSection, addTake, appendPatternVersion, assignPatternToSection,
+  createPattern, createProject, renameSection,
+  type ComposerProject, type PatternKind,
+} from "@/lib/composer/projectModel";
+import { idb } from "@/lib/storage";
 import { RollingMidiBuffer } from "@/lib/composer/rollingBuffer";
 import { findRelatedTake } from "@/lib/composer/patternCapture";
 import {
@@ -62,7 +68,24 @@ export default function CreativeMode() {
   const [qSwing, setQSwing] = useState(0); // %
   const [recording, setRecording] = useState(false);
   const [recCount, setRecCount] = useState(0);
-  const [takes, setTakes] = useState<MidiTake[]>([]);
+  /* Projekt = Single Source of Truth (Takes/Patterns/Sections) – Paket A2/D2-UI */
+  const [project, setProject] = useState<ComposerProject>(() => createProject("Mein Song"));
+  const takes = project.takes;
+  const [newPatternKind, setNewPatternKind] = useState<PatternKind>("melody");
+
+  /* Auto-Save in die bestehende IndexedDB (composer-Store, DB v4) + letztes Projekt laden. */
+  useEffect(() => {
+    void idb.putComposer(project).catch(() => { /* ohne indexedDB still bleiben */ });
+  }, [project]);
+  useEffect(() => {
+    void idb.listComposer()
+      .then((list) => {
+        if (list.length === 0) return;
+        const last = [...list].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        setProject(last);
+      })
+      .catch(() => { /* jsdom/o. indexedDB: Default-Projekt behalten */ });
+  }, []);
 
   /* --- C1 Harmony Builder: Echtzeit-Erkennung + kontextuelle Vorschläge --- */
   const liveChord = useMemo(() => recognizeChord(pressedMidis), [pressedMidis]);
@@ -146,9 +169,15 @@ export default function CreativeMode() {
     });
     const related = findRelatedTake(takes, take.events); // B2: sortiert nur, speichert immer
     const fit = chordHistory.length > 0 ? harmonicFit(take.events, chordHistory) : null; // D1
-    setTakes((prev) => [take, ...prev].slice(0, 8));
-    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}${fit !== null ? ` · Passung ${(fit * 100).toFixed(0)} %` : ""}${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
-  }, [recMode, loopBpm, qGrid, qStrength, qSwing, takes, chordHistory]);
+    setProject((p) => {
+      // Keep = gesicherter Entwurf → Pattern mit erster Version (Owner-Modell §5)
+      const pat = createPattern(newPatternKind, `Take ${p.takes.length + 1}`);
+      const p1 = addPattern(p, pat);
+      const p2 = appendPatternVersion(p1, pat.id, take.events, { quantized: take.quantized, bars: loopBars });
+      return addTake(p2, take);
+    });
+    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}${fit !== null ? ` · Passung ${(fit * 100).toFixed(0)} %` : ""}${related ? " · ⚠ verwandt zu einem früheren Take" : ""} → Pattern angelegt.`);
+  }, [recMode, loopBpm, qGrid, qStrength, qSwing, takes, chordHistory, newPatternKind, loopBars]);
 
   /** B1: Retro-Keep – sichert die letzten 5 s OHNE laufende Aufnahme. */
   const retroKeep = useCallback(() => {
@@ -162,9 +191,14 @@ export default function CreativeMode() {
     });
     const related = findRelatedTake(takes, take.events); // B2
     const fit = chordHistory.length > 0 ? harmonicFit(take.events, chordHistory) : null; // D1
-    setTakes((prev) => [take, ...prev].slice(0, 8));
-    toast(`Retro-Keep: ${take.events.length} Events der letzten 5 s als Take gesichert${fit !== null ? ` · Passung ${(fit * 100).toFixed(0)} %` : ""}${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
-  }, [loopBpm, qGrid, qStrength, qSwing, takes, chordHistory]);
+    setProject((p) => {
+      const pat = createPattern(newPatternKind, `Take ${p.takes.length + 1}`);
+      const p1 = addPattern(p, pat);
+      const p2 = appendPatternVersion(p1, pat.id, take.events, { quantized: take.quantized, bars: loopBars });
+      return addTake(p2, take);
+    });
+    toast(`Retro-Keep: ${take.events.length} Events der letzten 5 s als Take gesichert${fit !== null ? ` · Passung ${(fit * 100).toFixed(0)} %` : ""}${related ? " · ⚠ verwandt zu einem früheren Take" : ""} → Pattern angelegt.`);
+  }, [loopBpm, qGrid, qStrength, qSwing, takes, chordHistory, newPatternKind, loopBars]);
 
   /** D2: aktuelle Takes als Standard-MIDI-Datei (.mid) exportieren. */
   const exportTakesMidi = useCallback(() => {
@@ -530,7 +564,7 @@ export default function CreativeMode() {
           </div>
           {takes.length > 0 && (
             <div className="grid gap-1">
-              <div className="text-[10px] uppercase opacity-70">Takes · Persistenz (MusicalProject) folgt mit A2</div>
+              <div className="text-[10px] uppercase opacity-70">Takes · automatisch gesichert (Projekt + IndexedDB)</div>
               {takes.map((t, i) => (
                 <div key={t.id} className="flex items-center justify-between rounded border px-2 py-1 text-[11px]">
                   <span>#{takes.length - i} · {t.mode} · {t.events.length} Events</span>
@@ -543,7 +577,83 @@ export default function CreativeMode() {
             Keep Take erzeugt den Take mit angewandtem Grid/Strength/Swing – die Roh-Events bleiben
             unverändert erhalten (nichts wird überschrieben). Der Modus bestimmt, was beim nächsten
             Durchlauf mit dem Loop passiert: Replace ersetzt, Overdub ergänzt, Take bleibt separat.
-            Versionen (PatternVersion) und Speicherung in der Bibliothek kommen mit Paket A2.
+            Jeder Keep legt automatisch ein Pattern mit erster Version an; das Projekt wird
+            automatisch in der IndexedDB gespeichert (Pakete A2/B2/D2).
+          </Hint>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 1c. ARRANGEMENT · SONG BUILDER (D2-UI)                        */}
+      {/* ============================================================ */}
+      <Panel title="Arrangement · Song Builder (Paket D2)" icon="folder" tone="text-teal"
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[9.5px] text-dim uppercase tracking-wider">Neue Takes als:</span>
+            <Segmented small value={newPatternKind} onChange={(v) => setNewPatternKind(v as PatternKind)} options={[
+              { id: "melody", label: "Melodie" },
+              { id: "drum", label: "Beat" },
+              { id: "harmony", label: "Akkorde" },
+              { id: "bass", label: "Bass" },
+              { id: "other", label: "Sonstiges" },
+            ]} />
+            <Btn kind="ghost" onClick={() => setProject((p) => addSection(p, "", loopBars))}>
+              <Icon name="save" size={12} /> ＋ Abschnitt
+            </Btn>
+          </div>
+        }>
+        <div className="p-2.5 grid gap-2">
+          {project.sections.length === 0 && (
+            <span className="text-[11px] text-mut">
+              Noch keine Songstruktur – „＋ Abschnitt“ legt Intro/Strophe/Refrain an.
+              Patterns kommen automatisch mit jedem Keep Take.
+            </span>
+          )}
+          {project.sections.map((sec, si) => (
+            <div key={sec.id} className="rounded border border-line p-2 grid gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="num text-[11.5px] flex items-center gap-1.5">
+                  <span className="text-dim">{si + 1}.</span>
+                  <input
+                    key={`${sec.id}-${sec.name}`}
+                    defaultValue={sec.name}
+                    aria-label="Abschnittsname"
+                    onBlur={(e) => setProject((p) => renameSection(p, sec.id, e.target.value))}
+                    className="bg-transparent border-b border-line focus:border-teal outline-none w-36 text-ink"
+                  />
+                  <span className="text-dim">· {sec.bars} Takte</span>
+                </span>
+                <span className="text-[9.5px] text-dim">{sec.slots.length} Spur(en) platziert</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {project.patterns.length === 0 && (
+                  <span className="text-[10.5px] opacity-60">Noch keine Patterns – zuerst Keep Take.</span>
+                )}
+                {project.patterns.map((pat) => {
+                  const assigned = sec.slots.find((s) => s.patternId === pat.id);
+                  const vIdx = assigned ? assigned.versionIdx : Math.max(0, pat.currentVersion);
+                  return (
+                    <button key={pat.id} type="button"
+                      onClick={() => setProject((p) => assignPatternToSection(p, sec.id, {
+                        trackKind: pat.kind, patternId: pat.id, versionIdx: vIdx,
+                      }))}
+                      title={`${pat.kind} · ${pat.versions.length} Version(en) – Klick platziert/entfernt`}
+                      className={`num text-[10.5px] px-2 py-1 rounded border transition ${
+                        assigned
+                          ? "border-teal text-ink bg-[#0e2b28]"
+                          : "border-line bg-bg text-mut hover:text-ink hover:border-teal"
+                      }`}>
+                      {pat.name} <span className="opacity-70">v{vIdx + 1}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <Hint>
+            Patterns sind die gesicherten Entwürfe aus Keep/Retro-Keep – ein Klick platziert sie
+            in den Abschnitt (nochmals Klick entfernt). Die Platzierung speichert sich automatisch;
+            der Arrangement-Export (Slots → Song-Timeline) folgt, sobald genug Abschnitte da sind.
           </Hint>
         </div>
       </Panel>

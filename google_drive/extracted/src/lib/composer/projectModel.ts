@@ -201,10 +201,25 @@ export function addSection(
   return { ...p, sections: [...p.sections, section], updatedAt: now };
 }
 
+/** Abschnitt umbenennen (immutable; leer → automatischer Name). */
+export function renameSection(
+  p: ComposerProject,
+  sectionId: string,
+  name: string,
+  now = Date.now(),
+): ComposerProject {
+  const idx = p.sections.findIndex((s) => s.id === sectionId);
+  if (idx < 0) return p;
+  const sections = [...p.sections];
+  sections[idx] = { ...sections[idx], name: name.trim() || `Abschnitt ${idx + 1}` };
+  return { ...p, sections, updatedAt: now };
+}
+
 /**
  * Pattern-Version in einen Abschnitt platzieren (immutable).
- * Ersetzt den Slot desselben trackKind (eine Spur = ein Pattern pro
- * Abschnitt), sonst wird angehängt.
+ * Ein Pattern kann pro Abschnitt nur einmal liegen (Slot mit
+ * gleicher patternId wird ersetzt) – mehrere Patterns derselben
+ * Art bleiben nebeneinander möglich.
  */
 export function assignPatternToSection(
   p: ComposerProject,
@@ -215,7 +230,7 @@ export function assignPatternToSection(
   const idx = p.sections.findIndex((s) => s.id === sectionId);
   if (idx < 0) return p;
   const sec = p.sections[idx];
-  const rest = sec.slots.filter((x) => x.trackKind !== slot.trackKind);
+  const rest = sec.slots.filter((x) => x.patternId !== slot.patternId);
   const sections = [...p.sections];
   sections[idx] = { ...sec, slots: [...rest, slot] };
   return { ...p, sections, updatedAt: now };

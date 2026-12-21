@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   addPattern, addSection, addTake, appendPatternVersion, assignPatternToSection,
-  createPattern, createProject, currentVersion, redoPatternVersion, undoPatternVersion,
+  createPattern, createProject, currentVersion, redoPatternVersion, renameSection,
+  undoPatternVersion,
 } from "../projectModel";
 import type { MidiRecordEvent } from "@/lib/composer/midiRecording";
 
@@ -104,25 +105,39 @@ describe("Arrangement (D2: Sections + Slots)", () => {
     expect(p0.sections).toHaveLength(0);
   });
 
-  it("assignPatternToSection ersetzt den Slot desselben trackKind (eine Spur)", () => {
-    const pat = createPattern("drum", "Beat");
-    let p = addPattern(createProject("Song"), pat);
-    p = appendPatternVersion(p, pat.id, [ev(60, 0)], { quantized: false, bars: 4 });
+  it("assignPatternToSection: ein Pattern pro Abschnitt einmal, mehrere Patterns parallel", () => {
+    const patA = createPattern("drum", "Beat");
+    const patB = createPattern("melody", "Lick");
+    let p = addPattern(createProject("Song"), patA);
+    p = addPattern(p, patB);
+    p = appendPatternVersion(p, patA.id, [ev(60, 0)], { quantized: false, bars: 4 });
+    p = appendPatternVersion(p, patB.id, [ev(64, 0)], { quantized: false, bars: 4 });
     p = addSection(p, "Strophe", 8);
     const secId = p.sections[0].id;
 
-    p = assignPatternToSection(p, secId, { trackKind: "drum", patternId: pat.id, versionIdx: 0 });
-    p = assignPatternToSection(p, secId, { trackKind: "melody", patternId: pat.id, versionIdx: 0 });
+    p = assignPatternToSection(p, secId, { trackKind: "drum", patternId: patA.id, versionIdx: 0 });
+    p = assignPatternToSection(p, secId, { trackKind: "melody", patternId: patB.id, versionIdx: 0 });
     expect(p.sections[0].slots).toHaveLength(2);
 
-    p = assignPatternToSection(p, secId, { trackKind: "drum", patternId: pat.id, versionIdx: 0 });
-    expect(p.sections[0].slots).toHaveLength(2); // drum ersetzt, melody bleibt
-    expect(p.sections[0].slots.filter((s) => s.trackKind === "drum")).toHaveLength(1);
+    // gleiche patternId erneut → Slot wird ersetzt (nicht verdoppelt)
+    p = assignPatternToSection(p, secId, { trackKind: "drum", patternId: patA.id, versionIdx: 0 });
+    expect(p.sections[0].slots).toHaveLength(2);
+    expect(p.sections[0].slots.filter((s) => s.patternId === patA.id)).toHaveLength(1);
   });
 
   it("assignPatternToSection auf unbekanntem Abschnitt → unverändert", () => {
     const p = createProject("Song");
     expect(assignPatternToSection(p, "gibt-es-nicht", { trackKind: "drum", patternId: "x", versionIdx: 0 })).toBe(p);
+  });
+
+  it("renameSection benennt um (leer → Default) und ist immutable", () => {
+    const p0 = addSection(createProject("Song"), "Intro", 4);
+    const p1 = renameSection(p0, p0.sections[0].id, "Strophe");
+    expect(p1.sections[0].name).toBe("Strophe");
+    expect(p0.sections[0].name).toBe("Intro");
+    const p2 = renameSection(p1, p1.sections[0].id, "   ");
+    expect(p2.sections[0].name).toBe("Abschnitt 1");
+    expect(renameSection(p1, "unbekannt", "X")).toBe(p1);
   });
 });
 
