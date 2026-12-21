@@ -49,6 +49,20 @@ export interface ProjectMeta {
   keyMode?: "Dur" | "Moll";
 }
 
+/** Ein Slot im Arrangement: welche Pattern-Version in welcher Spur. */
+export interface ArrangementSlot {
+  trackKind: PatternKind;
+  patternId: string;
+  versionIdx: number;
+}
+
+export interface ArrangementSection {
+  id: string;
+  name: string;
+  bars: number;
+  slots: ArrangementSlot[];
+}
+
 export interface ComposerProject {
   id: string;
   name: string;
@@ -57,6 +71,8 @@ export interface ComposerProject {
   updatedAt: number;
   patterns: Pattern[];
   takes: MidiTake[];
+  /** Songstruktur (Intro/Strophe/…) – D2, wächst mit dem Song Builder. */
+  sections: ArrangementSection[];
 }
 
 let seq = 0;
@@ -76,6 +92,7 @@ export function createProject(
     updatedAt: now,
     patterns: [],
     takes: [],
+    sections: [],
   };
 }
 
@@ -166,4 +183,40 @@ export function addTake(p: ComposerProject, take: MidiTake, now = Date.now()): C
 /** Pattern ins Projekt aufnehmen (immutable). */
 export function addPattern(p: ComposerProject, pattern: Pattern, now = Date.now()): ComposerProject {
   return { ...p, patterns: [...p.patterns, pattern], updatedAt: now };
+}
+
+/** Abschnitt (z. B. Intro/Strophe) anhängen (immutable). */
+export function addSection(
+  p: ComposerProject,
+  name: string,
+  bars: number,
+  now = Date.now(),
+): ComposerProject {
+  const section: ArrangementSection = {
+    id: uid("sec"),
+    name: name.trim() || `Abschnitt ${p.sections.length + 1}`,
+    bars: Math.max(1, Math.round(bars)),
+    slots: [],
+  };
+  return { ...p, sections: [...p.sections, section], updatedAt: now };
+}
+
+/**
+ * Pattern-Version in einen Abschnitt platzieren (immutable).
+ * Ersetzt den Slot desselben trackKind (eine Spur = ein Pattern pro
+ * Abschnitt), sonst wird angehängt.
+ */
+export function assignPatternToSection(
+  p: ComposerProject,
+  sectionId: string,
+  slot: ArrangementSlot,
+  now = Date.now(),
+): ComposerProject {
+  const idx = p.sections.findIndex((s) => s.id === sectionId);
+  if (idx < 0) return p;
+  const sec = p.sections[idx];
+  const rest = sec.slots.filter((x) => x.trackKind !== slot.trackKind);
+  const sections = [...p.sections];
+  sections[idx] = { ...sec, slots: [...rest, slot] };
+  return { ...p, sections, updatedAt: now };
 }

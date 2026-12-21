@@ -221,3 +221,26 @@ export function suggestionMidis(s: ChordSuggestion): number[] {
 export function pitchClasses(events: readonly MidiRecordEvent[]): number[] {
   return pcsOf(events.map((e) => e.note));
 }
+
+/**
+ * D1 · Harmonische Passung einer Melodie zu den gespielten Akkorden:
+ * Anteil der Melodienoten, deren Pitch-Klasse in mindestens einem der
+ * Akkorde vorkommt (0..1). OHNE Zeitbezug – die Verlaufsliste trägt
+ * keine Zeitstempel; ehrlich als „Passung zu den gespielten Akkorden“
+ * benannt, nicht als Takt-genau-Analyse. Keine Chords → 0.
+ */
+export function harmonicFit(
+  melody: readonly MidiRecordEvent[],
+  chords: readonly ChordRecognition[],
+): number {
+  if (melody.length === 0 || chords.length === 0) return 0;
+  const chordPcs = new Set<number>();
+  for (const c of chords) {
+    for (const m of c.midis) chordPcs.add(((m % 12) + 12) % 12);
+  }
+  let hit = 0;
+  for (const e of melody) {
+    if (chordPcs.has(((e.note % 12) + 12) % 12)) hit++;
+  }
+  return hit / melody.length;
+}

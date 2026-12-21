@@ -17,9 +17,10 @@ import {
 import { RollingMidiBuffer } from "@/lib/composer/rollingBuffer";
 import { findRelatedTake } from "@/lib/composer/patternCapture";
 import {
-  recognizeChord, suggestNextChords,
+  harmonicFit, recognizeChord, suggestNextChords,
   type ChordRecognition, type ChordSuggestion,
 } from "@/lib/composer/harmony";
+import { exportMidi } from "@/lib/composer/midiExport";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -62,6 +63,46 @@ export default function CreativeMode() {
   const [recording, setRecording] = useState(false);
   const [recCount, setRecCount] = useState(0);
   const [takes, setTakes] = useState<MidiTake[]>([]);
+
+  /* --- C1 Harmony Builder: Echtzeit-Erkennung + kontextuelle Vorschläge --- */
+  const liveChord = useMemo(() => recognizeChord(pressedMidis), [pressedMidis]);
+  const [chordHistory, setChordHistory] = useState<ChordRecognition[]>([]);
+  const heldChordRef = useRef<ChordRecognition | null>(null);
+  const prevNoteCountRef = useRef(0);
+
+  /* Verlauf: ein gehaltener Akkord (≥3 Noten), der losgelassen wird, wandert in den Verlauf. */
+  useEffect(() => {
+    const c = recognizeChord(pressedMidis);
+    if (c) heldChordRef.current = c;
+    if (prevNoteCountRef.current >= 3 && pressedMidis.length === 0 && heldChordRef.current) {
+      const done = heldChordRef.current;
+      setChordHistory((h) => [...h.slice(-7), done]);
+      heldChordRef.current = null;
+    }
+    prevNoteCountRef.current = pressedMidis.length;
+  }, [pressedMidis]);
+
+  const chordContext = liveChord
+    ?? (chordHistory.length > 0 ? chordHistory[chordHistory.length - 1] : null);
+  const suggestions = useMemo(
+    () => suggestNextChords(chordContext, chordHistory, rootPc, scale === "major" ? "Dur" : "Moll"),
+    [chordContext, chordHistory, rootPc, scale],
+  );
+
+  const playChordMidis = useCallback((midis: number[]) => {
+    midis.forEach((m) => creativeSynth.noteOn(m, 0.85));
+    window.setTimeout(() => midis.forEach((m) => creativeSynth.noteOff(m)), 750);
+  }, []);
+
+  /* Vorschlag annehmen: hörbar machen + in den Verlauf übernehmen (bleibt wählbar). */
+  const acceptSuggestion = useCallback((s: ChordSuggestion) => {
+    playChordMidis(s.midis);
+    setChordHistory((h) => [...h.slice(-7), {
+      rootPc: s.rootPc, quality: s.quality, bassPc: s.rootPc, inversion: 0,
+      label: s.label, midis: s.midis,
+    }]);
+  }, [playChordMidis]);
+
   const recRef = useRef({ active: false, start: 0, loopMs: 4800, events: [] as MidiRecordEvent[] });
   /* B1: Retrospective Capture – sammelt IMMER (auch ohne Record) */
   const retroRef = useRef(new RollingMidiBuffer());
@@ -104,9 +145,10 @@ export default function CreativeMode() {
       bpm: loopBpm, grid: qGrid, strength: qStrength / 100, swing: qSwing / 100,
     });
     const related = findRelatedTake(takes, take.events); // B2: sortiert nur, speichert immer
+    const fit = chordHistory.length > 0 ? harmonicFit(take.events, chordHistory) : null; // D1
     setTakes((prev) => [take, ...prev].slice(0, 8));
-    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
-  }, [recMode, loopBpm, qGrid, qStrength, qSwing, takes]);
+    toast(`Take gesichert: ${take.events.length} Events · ${recMode}${take.quantized ? " · quantisiert" : " · roh"}${fit !== null ? ` · Passung ${(fit * 100).toFixed(0)} %` : ""}${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
+  }, [recMode, loopBpm, qGrid, qStrength, qSwing, takes, chordHistory]);
 
   /** B1: Retro-Keep – sichert die letzten 5 s OHNE laufende Aufnahme. */
   const retroKeep = useCallback(() => {
@@ -119,50 +161,34 @@ export default function CreativeMode() {
       bpm: loopBpm, grid: qGrid, strength: qStrength / 100, swing: qSwing / 100,
     });
     const related = findRelatedTake(takes, take.events); // B2
+    const fit = chordHistory.length > 0 ? harmonicFit(take.events, chordHistory) : null; // D1
     setTakes((prev) => [take, ...prev].slice(0, 8));
-    toast(`Retro-Keep: ${take.events.length} Events der letzten 5 s als Take gesichert${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
-  }, [loopBpm, qGrid, qStrength, qSwing, takes]);
+    toast(`Retro-Keep: ${take.events.length} Events der letzten 5 s als Take gesichert${fit !== null ? ` · Passung ${(fit * 100).toFixed(0)} %` : ""}${related ? " · ⚠ verwandt zu einem früheren Take" : ""}.`);
+  }, [loopBpm, qGrid, qStrength, qSwing, takes, chordHistory]);
 
-  /* --- C1 Harmony Builder: Echtzeit-Erkennung + kontextuelle Vorschläge --- */
-  const liveChord = useMemo(() => recognizeChord(pressedMidis), [pressedMidis]);
-  const [chordHistory, setChordHistory] = useState<ChordRecognition[]>([]);
-  const heldChordRef = useRef<ChordRecognition | null>(null);
-  const prevNoteCountRef = useRef(0);
-
-  /* Verlauf: ein gehaltener Akkord (≥3 Noten), der losgelassen wird, wandert in den Verlauf. */
-  useEffect(() => {
-    const c = recognizeChord(pressedMidis);
-    if (c) heldChordRef.current = c;
-    if (prevNoteCountRef.current >= 3 && pressedMidis.length === 0 && heldChordRef.current) {
-      const done = heldChordRef.current;
-      setChordHistory((h) => [...h.slice(-7), done]);
-      heldChordRef.current = null;
+  /** D2: aktuelle Takes als Standard-MIDI-Datei (.mid) exportieren. */
+  const exportTakesMidi = useCallback(() => {
+    if (takes.length === 0) {
+      toast("Noch keine Takes zum Exportieren – zuerst aufnehmen oder Retro-Keep.", "warn");
+      return;
     }
-    prevNoteCountRef.current = pressedMidis.length;
-  }, [pressedMidis]);
+    const bytes = exportMidi(
+      takes.map((t, i) => ({ name: `Take ${takes.length - i} (${t.mode})`, events: t.events })),
+      loopBpm,
+    );
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/midi" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "muscal-composer.mid";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast(`MIDI exportiert: ${takes.length} Spur(en) · ${loopBpm} BPM (.mid).`);
+  }, [takes, loopBpm]);
 
-  const chordContext = liveChord
-    ?? (chordHistory.length > 0 ? chordHistory[chordHistory.length - 1] : null);
-  const suggestions = useMemo(
-    () => suggestNextChords(chordContext, chordHistory, rootPc, scale === "major" ? "Dur" : "Moll"),
-    [chordContext, chordHistory, rootPc, scale],
-  );
-
-  const playChordMidis = useCallback((midis: number[]) => {
-    midis.forEach((m) => creativeSynth.noteOn(m, 0.85));
-    window.setTimeout(() => midis.forEach((m) => creativeSynth.noteOff(m)), 750);
-  }, []);
-
-  /* Vorschlag annehmen: hörbar machen + in den Verlauf übernehmen (bleibt wählbar). */
-  const acceptSuggestion = useCallback((s: ChordSuggestion) => {
-    playChordMidis(s.midis);
-    setChordHistory((h) => [...h.slice(-7), {
-      rootPc: s.rootPc, quality: s.quality, bassPc: s.rootPc, inversion: 0,
-      label: s.label, midis: s.midis,
-    }]);
-  }, [playChordMidis]);
-
-  /* Transfer-Feinarheit je Slot erst aufklappen */
+    /* Transfer-Feinarheit je Slot erst aufklappen */
   const [transferSlot, setTransferSlot] = useState<number | null>(null);
   /* Pro-Lizenz (offline verifiziert) – Gate für WAV-Export */
   const license = useLicense();
@@ -488,6 +514,9 @@ export default function CreativeMode() {
             <Btn kind="ghost" onClick={keepTake}><Icon name="save" size={12} /> Keep Take</Btn>
             <Btn kind="ghost" onClick={retroKeep} title="Letzte 5 Sekunden nachträglich sichern – auch ohne Record">
               <Icon name="refresh" size={12} /> Retro-Keep (5 s)
+            </Btn>
+            <Btn kind="ghost" onClick={exportTakesMidi} title="Alle Takes als Standard-MIDI-Datei exportieren">
+              <Icon name="download" size={12} /> .mid
             </Btn>
             <span className={`text-[11px] ${recording ? "text-amber" : "opacity-70"}`}>
               {recording

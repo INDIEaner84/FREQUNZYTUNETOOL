@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  CHORD_TEMPLATES, NOTE_NAMES, recognizeChord, suggestNextChords,
+  CHORD_TEMPLATES, NOTE_NAMES, harmonicFit, recognizeChord, suggestNextChords,
   type ChordRecognition,
 } from "../harmony";
 
@@ -116,5 +116,28 @@ describe("Templates/Notennamen", () => {
   it("NOTENAMES- und Template-Konsistenz", () => {
     expect(NOTE_NAMES[0]).toBe("C");
     expect(CHORD_TEMPLATES.every((t) => t.intervals[0] === 0)).toBe(true);
+  });
+});
+
+describe("harmonicFit (D1 · Passung Melodie ↔ gespielte Akkorde)", () => {
+  const cC = rec([60, 64, 67])!;
+  const cAm = rec([57, 60, 64])!;
+  const ev = (note: number, at = 0) => ({ note, vel: 100, at });
+
+  it("Melodie aus Akkordtönen → hohe Passung", () => {
+    expect(harmonicFit([ev(60), ev(64), ev(67)], [cC])).toBe(1);
+  });
+  it("Mischung aus passenden und fremden Tönen", () => {
+    // C(✓) D(✗) E(✓) F(✗) → 0.5
+    expect(harmonicFit([ev(60), ev(62), ev(64), ev(65)], [cC])).toBe(0.5);
+  });
+  it("fremde Melodie → 0; leere Eingaben → 0", () => {
+    expect(harmonicFit([ev(61), ev(63)], [cC])).toBe(0);
+    expect(harmonicFit([], [cC])).toBe(0);
+    expect(harmonicFit([ev(60)], [])).toBe(0);
+  });
+  it("Akkord-Menge ist die Vereinigung aller Verlauf-Akkorde", () => {
+    // A(✓ aus Am) C(✓ aus beiden) E(✓) G(✓ aus C) → 1
+    expect(harmonicFit([ev(57), ev(60), ev(64), ev(67)], [cC, cAm])).toBe(1);
   });
 });
