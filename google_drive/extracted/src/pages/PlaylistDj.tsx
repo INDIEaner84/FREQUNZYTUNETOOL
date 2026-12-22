@@ -28,7 +28,12 @@ import {
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
   togglePlay, toggleTrackTag, undoPlaylist, updatePlaylistTrack, useApp,
+  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks,
 } from "@/lib/store";
+import {
+  addSongCue, addSongSection, removeSongCue, removeSongSection,
+  renameSongSection, updateSongMeta,
+} from "@/lib/songLibrary";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
 import { FeelControlStrip } from "@/ui/FeelControlStrip";
@@ -216,6 +221,12 @@ export default function PlaylistDj() {
   const [activeTag, setActiveTag] = useState<string>("Alle");
   const [onlyFavs, setOnlyFavs] = useState(false);
   const [editingTagTrackId, setEditingTagTrackId] = useState<string | null>(null);
+  /** Phase 1 Ecosystem: aufgeklappter Song-Objekt-Bereich pro Track. */
+  const [editingSongId, setEditingSongId] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadSongsFromStore();
+  }, []);
   const [, liveTick] = useState(0);
 
   useEffect(() => {
@@ -575,7 +586,17 @@ export default function PlaylistDj() {
                     const harmDist = next ? camelotDistance(tr.camelot, next.camelot) : null;
                     const srcA4 = tr.tuningConfidence >= 0.25 ? tr.detectedA4Hz : 440;
                     const ct = centsFromRatio(cfg.autoTuneEnabled ? cfg.targetA4Hz / srcA4 : 1);
+                    const song = tr.songId ? app.songs.find((x) => x.id === tr.songId) : undefined;
+                    const openSongDetails = () => {
+                      if (editingSongId === tr.id) { setEditingSongId(null); return; }
+                      setEditingSongId(tr.id);
+                      if (!song) {
+                        // Legacy-Track ohne songId: anhand Dateiname verknüpfen (ehrlich: weniger stabil)
+                        void upsertSongsForTracks([tr], [`file:${tr.name}`]);
+                      }
+                    };
                     return (
+                      <>
                       <tr key={tr.id} className="border-t border-line/60 hover:bg-panel2/40 align-top">
                         <td className="px-3 py-2 whitespace-nowrap">
                           <div className="flex items-center gap-1">
@@ -636,11 +657,104 @@ export default function PlaylistDj() {
                           <div className="text-[9px] text-teal">{ct >= 0 ? "+" : ""}{ct.toFixed(1)} ct</div>
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <Btn kind="ghost" onClick={openSongDetails}
+                            title="Song-Objekt: Metadaten, Abschnitte, Cues, Historie">
+                            <Icon name="note" size={12} /> Song
+                          </Btn>
                           <Btn kind="ghost" onClick={() => loadLibraryTrackIntoStudio(tr.id)}>Studio</Btn>
                           <Btn kind="ghost" onClick={() => exportSingleLibraryTrackWav(tr.id)}>WAV</Btn>
                           <Btn kind="ghost" onClick={() => removePlaylistTrack(tr.id)}><Icon name="trash" size={12} /></Btn>
                         </td>
                       </tr>
+                      {editingSongId === tr.id && (
+                        <tr key={`${tr.id}-song`} className="border-t border-line/40 bg-bg/70">
+                          <td colSpan={8} className="px-3 py-2.5">
+                            {!song ? (
+                              <span className="text-[10.5px] text-mut">Song-Objekt wird angelegt … (Dateiname als Wiedererkennung)</span>
+                            ) : (
+                              <div className="grid gap-2">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <span className="text-[9.5px] text-dim uppercase tracking-wider">Song-Objekt</span>
+                                  <label className="flex items-center gap-1 text-[9.5px] text-dim">Titel
+                                    <input key={`t-${song.id}-${song.meta.title}`} defaultValue={song.meta.title}
+                                      aria-label="Songtitel" onBlur={(e) => upsertSongLocal(updateSongMeta(song, { title: e.target.value }))}
+                                      className="bg-transparent border-b border-line focus:border-teal outline-none w-40 text-[10.5px] text-ink" />
+                                  </label>
+                                  <label className="flex items-center gap-1 text-[9.5px] text-dim">Interpret
+                                    <input key={`a-${song.id}-${song.meta.artist}`} defaultValue={song.meta.artist}
+                                      aria-label="Interpret" onBlur={(e) => upsertSongLocal(updateSongMeta(song, { artist: e.target.value }))}
+                                      className="bg-transparent border-b border-line focus:border-teal outline-none w-28 text-[10.5px] text-ink" />
+                                  </label>
+                                  <label className="flex items-center gap-1 text-[9.5px] text-dim">Album
+                                    <input key={`al-${song.id}-${song.meta.album}`} defaultValue={song.meta.album}
+                                      aria-label="Album" onBlur={(e) => upsertSongLocal(updateSongMeta(song, { album: e.target.value }))}
+                                      className="bg-transparent border-b border-line focus:border-teal outline-none w-28 text-[10.5px] text-ink" />
+                                  </label>
+                                  <label className="flex items-center gap-1 text-[9.5px] text-dim">Genre
+                                    <input key={`g-${song.id}-${song.meta.genre}`} defaultValue={song.meta.genre}
+                                      aria-label="Genre" onBlur={(e) => upsertSongLocal(updateSongMeta(song, { genre: e.target.value }))}
+                                      className="bg-transparent border-b border-line focus:border-teal outline-none w-24 text-[10.5px] text-ink" />
+                                  </label>
+                                  <span className="num text-[9.5px] text-dim">
+                                    {song.analysis
+                                      ? `${song.analysis.bpm} BPM · ${song.analysis.camelot ?? "—"}${song.analysis.confidence != null ? ` · K ${Math.round(song.analysis.confidence * 100)} %` : ""}`
+                                      : "keine Analyse gespeichert"}
+                                  </span>
+                                  <span className="text-[9px] text-teal">gespeichert ✓</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[9.5px] text-dim uppercase tracking-wider">Abschnitte:</span>
+                                  {song.sections.length === 0 && (
+                                    <span className="text-[10px] opacity-60">keine – manuell anlegen (Auto-Erkennung mit Konfidenz folgt in P3)</span>
+                                  )}
+                                  {song.sections.map((sec) => (
+                                    <span key={sec.id} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5">
+                                      <input key={`${sec.id}-${sec.label}`} defaultValue={sec.label}
+                                        aria-label="Abschnittsname"
+                                        onBlur={(e) => upsertSongLocal(renameSongSection(song, sec.id, e.target.value))}
+                                        className="num bg-transparent outline-none w-24 text-[10px] text-ink" />
+                                      <span className="num text-[9px] text-dim">
+                                        {Math.round(sec.startSec)}–{Math.round(sec.endSec)}s{sec.confidence != null ? ` · ${Math.round(sec.confidence * 100)}%` : ""}
+                                      </span>
+                                      <button type="button" aria-label="Abschnitt löschen"
+                                        onClick={() => upsertSongLocal(removeSongSection(song, sec.id))}
+                                        className="text-dim hover:text-red"><Icon name="trash" size={9} /></button>
+                                    </span>
+                                  ))}
+                                  <button type="button"
+                                    onClick={() => upsertSongLocal(addSongSection(song, {
+                                      startSec: Math.max(0, playTime), endSec: Math.max(0, playTime) + 8, origin: "manual",
+                                    }))}
+                                    className="text-[9.5px] px-1.5 py-0.5 rounded border border-dashed border-line2 text-dim hover:text-ink">
+                                    ＋ Abschnitt @{Math.round(playTime)}s
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[9.5px] text-dim uppercase tracking-wider">Cues:</span>
+                                  {song.cues.map((c) => (
+                                    <span key={c.id} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5">
+                                      <span className="num text-[10px] text-ink">{c.label}</span>
+                                      <span className="num text-[9px] text-dim">{c.sec.toFixed(1)}s · {c.origin}</span>
+                                      <button type="button" aria-label="Cue entfernen"
+                                        onClick={() => upsertSongLocal(removeSongCue(song, c.id))}
+                                        className="text-dim hover:text-red"><Icon name="trash" size={9} /></button>
+                                    </span>
+                                  ))}
+                                  <button type="button"
+                                    onClick={() => upsertSongLocal(addSongCue(song, { sec: Math.max(0, playTime), origin: "custom" }))}
+                                    className="text-[9.5px] px-1.5 py-0.5 rounded border border-dashed border-line2 text-dim hover:text-ink">
+                                    ＋ Cue @{Math.round(playTime)}s
+                                  </button>
+                                </div>
+                                <div className="text-[9.5px] text-dim">
+                                  Historie: {song.history.length} Einträge · zuletzt: {song.history.at(-1)?.what ?? "—"}
+                                </div>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                      </>
                     );
                   })}
                 </tbody>

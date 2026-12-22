@@ -1,0 +1,167 @@
+/**
+ * Phase 1 SongObject – stabile IDs, History, Konfidenz-Regeln.
+ */
+import { describe, it, expect } from "vitest";
+import {
+  addSongCue, addSongSection, buildSongFromTrack, createSongObject, fileSourceRef, linkMidiRef,
+  recordSongLearning, removeSongCue, removeSongSection, renameSongSection,
+  setSongAnalysis, songIdFor, updateSongMeta, updateSongSection, validateSong,
+} from "../songLibrary";
+
+const makeSong = () => createSongObject({
+  source: { kind: "file", ref: fileSourceRef("hit.wav", 1024, 1700000000000) },
+  title: "Hit",
+  now: 1000,
+});
+
+describe("Stabile IDs", () => {
+  it("gleiche Datei-Ref → gleiche SongId (Wiedererkennung beim Re-Import)", () => {
+    const ref = fileSourceRef("hit.wav", 1024, 1700000000000);
+    expect(songIdFor(ref)).toBe(songIdFor(ref));
+    expect(songIdFor(ref)).toMatch(/^song_[0-9a-z]+$/);
+    const a = createSongObject({ source: { kind: "file", ref }, title: "A", now: 1 });
+    const b = createSongObject({ source: { kind: "file", ref }, title: "B", now: 2 });
+    expect(a.id).toBe(b.id);
+    expect(songIdFor(fileSourceRef("other.wav", 1, 1))).not.toBe(a.id);
+  });
+
+  it("Umbenennen ändert Labels, nie die ID", () => {
+    const s = makeSong();
+    const r = renameSongSection(addSongSection(s, { startSec: 0, endSec: 8, label: "Intro", origin: "manual" }), s.sections[0]?.id ?? "", "Aufbau");
+    // frische Section anlegen (obiger rename nutzte leere ID → unverändert)
+    const s2 = addSongSection(s, { startSec: 0, endSec: 8, label: "Intro", origin: "manual" });
+    const renamed = renameSongSection(s2, s2.sections[0].id, "Aufbau");
+    expect(renamed.id).toBe(s.id);
+    expect(renamed.sections[0].label).toBe("Aufbau");
+    expect(renamed.sections[0].id).toBe(s2.sections[0].id);
+    void r;
+  });
+});
+
+describe("History statt stiller Änderung", () => {
+  it("jede Änderung hängt einen lesbaren Eintrag an", () => {
+    let s = makeSong();
+    expect(s.history).toHaveLength(1);
+    s = updateSongMeta(s, { artist: "Nova" }, 2000);
+    expect(s.history.at(-1)?.what).toContain("Interpret");
+    s = addSongSection(s, { startSec: 0, endSec: 4, origin: "manual" }, 3000);
+    expect(s.history.at(-1)?.what).toContain("Abschnitt");
+    s = addSongCue(s, { sec: 12.5, label: "Drop", origin: "custom" }, 4000);
+    expect(s.history.at(-1)?.what).toContain("Cue");
+    s = removeSongCue(s, s.cues[0].id, 5000);
+    expect(s.history.at(-1)?.what).toContain("entfernt");
+    // unveränderte Meta-Änderung erzeugt KEINEN History-Muell
+    const before = s.history.length;
+    const same = updateSongMeta(s, { artist: s.meta.artist }, 6000);
+    expect(same.history).toHaveLength(before);
+  });
+
+  it("Immutable: Original bleibt unangetastet", () => {
+    const s = makeSong();
+    const s2 = updateSongMeta(s, { title: "Neu" });
+    expect(s.meta.title).toBe("Hit");
+    expect(s2.meta.title).toBe("Neu");
+  });
+});
+
+describe("Analyse & Konfidenz (eine Pipeline, nichts erfinden)", () => {
+  it("setSongAnalysis speichert bpm/key/camelot + confidence wie übergeben", () => {
+    const s = setSongAnalysis(makeSong(), {
+      bpm: 124, keyPc: 7, keyMode: "Dur", camelot: "9B", confidence: 0.83,
+    }, 2000);
+    expect(s.analysis).toEqual({
+      bpm: 124, keyPc: 7, keyMode: "Dur", camelot: "9B", confidence: 0.83, analyzedAt: 2000,
+    });
+  });
+
+  it("Auto-Abschnitte MÜSSEN gültige Konfidenz tragen (validateSong)", () => {
+    const ok = addSongSection(makeSong(), { startSec: 0, endSec: 8, confidence: 0.7, origin: "auto" });
+    expect(validateSong(ok)).toEqual([]);
+    const bad = { ...makeSong(), sections: [{
+      id: "x", startSec: 0, endSec: 8, label: "L", origin: "auto" as const,
+    }] };
+    expect(validateSong(bad).some((p) => p.includes("Konfidenz"))).toBe(true);
+  });
+
+  it("manuelne Abschnitte brauchen KEINE Konfidenz", () => {
+    const s = addSongSection(makeSong(), { startSec: 0, endSec: 8, origin: "manual" });
+    expect(validateSong(s)).toEqual([]);
+  });
+});
+
+describe("Abschnitte: Sortierung, Korrektur, Entfernen", () => {
+  it("Sections bleiben nach Start sortiert", () => {
+    let s = makeSong();
+    s = addSongSection(s, { startSec: 20, endSec: 32, label: "C", origin: "manual" });
+    s = addSongSection(s, { startSec: 0, endSec: 16, label: "A", origin: "manual" });
+    s = addSongSection(s, { startSec: 16, endSec: 24, label: "B", origin: "manual" });
+    expect(s.sections.map((x) => x.label)).toEqual(["A", "B", "C"]);
+  });
+
+  it("updateSongSection korrigiert Start/Ende (end nie < start)", () => {
+    const s = addSongSection(makeSong(), { startSec: 0, endSec: 16, origin: "manual" });
+    const fixed = updateSongSection(s, s.sections[0].id, { endSec: 4, startSec: 10 });
+    expect(fixed.sections[0].startSec).toBe(10);
+    expect(fixed.sections[0].endSec).toBe(16); // end=4 < start=10 wird verworfen
+    const same = updateSongSection(s, s.sections[0].id, {});
+    expect(same).toBe(s); // nichts geändert → identsches Objekt
+  });
+
+  it("removeSongSection entfernt nur die eine", () => {
+    let s = addSongSection(makeSong(), { startSec: 0, endSec: 4, origin: "manual" });
+    s = addSongSection(s, { startSec: 4, endSec: 8, origin: "manual" });
+    const out = removeSongSection(s, s.sections[0].id);
+    expect(out.sections).toHaveLength(1);
+    expect(out.sections[0].id).toBe(s.sections[1].id);
+    expect(removeSongSection(out, "gibts-nicht")).toBe(out);
+  });
+});
+
+describe("Verknüpfungen & Lernen", () => {
+  it("linkMidiRef dedupliziert (Referenz, keine Kopie)", () => {
+    const ref = { patternId: "pat_1", versionIdx: 0, offsetSec: 4 };
+    let s = linkMidiRef(makeSong(), ref);
+    s = linkMidiRef(s, ref);
+    expect(s.midiRefs).toHaveLength(1);
+  });
+
+  it("recordSongLearning sammelt Übungen + letztes Ergebnis", () => {
+    let s = recordSongLearning(makeSong(), "interval-3", 0.9, 2000);
+    s = recordSongLearning(s, "rhythm-1", 0.75, 3000);
+    expect(s.learning.exerciseIds).toEqual(["interval-3", "rhythm-1"]);
+    expect(s.learning.lastResult).toEqual({ at: 3000, score: 0.75 });
+    expect(s.history).toHaveLength(3);
+  });
+});
+
+describe("buildSongFromTrack (Brücke Import → SongObject)", () => {
+  const track = {
+    id: "pl_1_2", name: "Night Drive.mp3", artist: "Nova", album: "Neon", genre: "Synth",
+    duration: 214.5, sampleRate: 44100, bpm: 124, keyPc: 7, keyMode: "Dur" as const,
+    camelot: { code: "9B" }, tuningConfidence: 0.87,
+    cuePoints: [{ label: "Start", timeSec: 0.4 }, { label: "Drop", timeSec: 64.2 }],
+  };
+
+  it("übernimmt Metadaten + Analyse + Auto-Cues, berechnet selbst nichts neu", () => {
+    const ref = fileSourceRef("Night Drive.mp3", 5_000_000, 1_700_000_000_000);
+    const song = buildSongFromTrack(track, ref, 5000);
+    expect(song.id).toBe(songIdFor(ref));
+    expect(song.meta).toMatchObject({
+      title: "Night Drive.mp3", artist: "Nova", album: "Neon", genre: "Synth",
+      durationSec: 214.5, sampleRate: 44100,
+    });
+    expect(song.analysis).toEqual({
+      bpm: 124, keyPc: 7, keyMode: "Dur", camelot: "9B",
+      confidence: 0.87, analyzedAt: 5000,
+    });
+    expect(song.cues.map((c) => c.label)).toEqual(["Start", "Drop"]);
+    expect(song.cues.every((c) => c.origin === "auto")).toBe(true);
+    expect(validateSong(song)).toEqual([]);
+    expect(song.history).toHaveLength(1);
+  });
+
+  it("stabile ID auch bei erneutem Import derselben Datei", () => {
+    const ref = fileSourceRef("Night Drive.mp3", 5_000_000, 1_700_000_000_000);
+    expect(buildSongFromTrack(track, ref, 1).id).toBe(buildSongFromTrack(track, ref, 2).id);
+  });
+});

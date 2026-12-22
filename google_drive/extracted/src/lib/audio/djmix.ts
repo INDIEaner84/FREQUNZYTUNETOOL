@@ -99,6 +99,8 @@ export interface PlaylistTrack {
   lastPlayedAt?: number;
   /** Normierte 7-Band-Spektralenergie (0..1) für Cover-Art & Visuals – aus echter Analyse. */
   spectrumBands?: number[];
+  /** Stabile SongId (Store „songs“) – Phase 1 Ecosystem-Bibliothek. */
+  songId?: string;
   audibleStartSec?: number;
   audibleEndSec?: number;
   cuePoints?: { label: string; timeSec: number }[];

@@ -5,6 +5,7 @@
 import { THEMES, type ThemeId } from "@/ui/theme";
 import type { ComposerProject } from "@/lib/composer/projectModel";
 import type { ControllerMapping } from "@/lib/composer/controllerMapping";
+import type { SongObject } from "@/lib/songLibrary";
 
 /** Gültige Theme-IDs (Theme Engine) – für Fallback bei ungültigen Werten. */
 const VALID_THEMES = new Set<string>(THEMES.map((t) => t.id));
@@ -85,7 +86,7 @@ export interface StoredJam {
 }
 
 const DB_NAME = "indieaner-studio";
-const DB_VERSION = 5; // v4: composer-Store (A2); v5: controllerMap (§13.4)
+const DB_VERSION = 6; // v4 composer (A2); v5 controllerMap (§13.4); v6 songs (Ecosystem P1)
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 function openDb(): Promise<IDBDatabase> {
@@ -100,6 +101,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains("jams")) db.createObjectStore("jams", { keyPath: "id" });
       if (!db.objectStoreNames.contains("composer")) db.createObjectStore("composer", { keyPath: "id" });
       if (!db.objectStoreNames.contains("controllerMap")) db.createObjectStore("controllerMap", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("songs")) db.createObjectStore("songs", { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -138,6 +140,10 @@ export const idb = {
   deleteComposer: (id: string) => tx("composer", "readwrite", (s) => void s.delete(id)),
   putControllerMap: (m: ControllerMapping) => tx("controllerMap", "readwrite", (s) => void s.put(m)),
   getControllerMap: (id: string) => tx<ControllerMapping>("controllerMap", "readonly", (s) => s.get(id) as IDBRequest<ControllerMapping>),
+  putSong: (song: SongObject) => tx("songs", "readwrite", (s) => void s.put(song)),
+  getSong: (id: string) => tx<SongObject>("songs", "readonly", (s) => s.get(id) as IDBRequest<SongObject>),
+  listSongs: () => tx<SongObject[]>("songs", "readonly", (s) => s.getAll() as IDBRequest<SongObject[]>),
+  deleteSong: (id: string) => tx("songs", "readwrite", (s) => void s.delete(id)),
   putJam: (j: StoredJam) => tx("jams", "readwrite", (s) => void s.put(j)),
   getJam: (id: string) => tx<StoredJam>("jams", "readonly", (s) => s.get(id) as IDBRequest<StoredJam>),
   listJams: () => tx<StoredJam[]>("jams", "readonly", (s) => s.getAll() as IDBRequest<StoredJam[]>),
@@ -148,6 +154,7 @@ export const idb = {
     await tx("sessions", "readwrite", (s) => void s.clear());
     try { await tx("composer", "readwrite", (s) => void s.clear()); } catch { /* Store ggf. nicht angelegt */ }
     try { await tx("controllerMap", "readwrite", (s) => void s.clear()); } catch { /* Store ggf. nicht angelegt */ }
+    try { await tx("songs", "readwrite", (s) => void s.clear()); } catch { /* Store ggf. nicht angelegt */ }
   },
 };
 

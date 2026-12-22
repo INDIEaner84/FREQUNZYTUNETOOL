@@ -31,6 +31,10 @@ import {
   type ChainSettings, type Decision, type Finding, type ProfileId, type QaCheck, type RackStageId, type RefMatchOptions,
 } from "./audio/rules";
 import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
+import {
+  buildSongFromTrack, fileSourceRef, songIdFor, updateSongMeta, setSongAnalysis,
+  type SongObject,
+} from "./songLibrary";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
 import { encodeWav } from "./audio/wav";
@@ -154,6 +158,8 @@ export interface AppState {
   brainwavePreviewPeaks: { min: Float32Array; max: Float32Array } | null;
   brainwavePreviewDur: number;
   playlist: PlaylistTrack[];
+  /** Phase 1: persistente Audio-Song-Bibliothek (Store „songs“). */
+  songs: SongObject[];
   mixConfig: PlaylistMixConfig;
   mixResult: (MixRenderResult & { peaks: { min: Float32Array; max: Float32Array } }) | null;
   dj: LiveDjSnapshot;
@@ -223,6 +229,7 @@ let state: AppState = {
   brainwavePreviewPeaks: null,
   brainwavePreviewDur: 0,
   playlist: [],
+  songs: [],
   mixConfig: { ...DEFAULT_MIX_CONFIG },
   mixResult: null,
   dj: liveDj.getSnapshot(),
@@ -1152,7 +1159,7 @@ function setPlaylistSynced(playlist: PlaylistTrack[], extra?: Partial<AppState>,
   });
 }
 
-function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: number, meta?: ParsedMeta): PlaylistTrack {
+function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: number, meta?: ParsedMeta, songId?: string): PlaylistTrack {
   const analysis = analyzeAudio(channels, sampleRate);
   const tuning = analyzeTuning(channels, sampleRate);
   const bounds = detectSilenceBounds(channels, sampleRate, -50, 40);
@@ -1202,6 +1209,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     audibleStartSec: bounds.startSec,
     audibleEndSec: bounds.endSec,
     cuePoints,
+    ...(songId != null ? { songId } : {}),
   };
 }
 
@@ -1213,6 +1221,7 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
   if (arr.length === 0) { toast("Keine unterstützten Audiodateien gefunden.", "warn"); return; }
   set({ busy: { active: true, label: `Importiere ${arr.length} Track(s) in Bibliothek …`, fraction: 0.05 } });
   const added: PlaylistTrack[] = [];
+  const sourceRefs: string[] = [];
   for (let i = 0; i < arr.length; i++) {
     progress(`Analysiere ${arr[i].name} (${i + 1}/${arr.length})`, (i + 0.5) / arr.length);
     await new Promise((r) => setTimeout(r, 15));
@@ -1224,14 +1233,76 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
       const meta = parseBasicMetadata(headerBuf, arr[i].name);
       const src = await decodeAudioFile(arr[i]);
       if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
-      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta));
+      const ref = fileSourceRef(arr[i].name, arr[i].size, arr[i].lastModified);
+      sourceRefs.push(ref);
+      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta, songIdFor(ref)));
     } catch {
       toast(`Übersprungen: „${arr[i].name}“ konnte nicht dekodiert werden.`, "warn");
     }
   }
   const nextList = [...state.playlist, ...added];
   setPlaylistSynced(nextList, { busy: { active: false, label: "", fraction: 1 } });
-  if (added.length) toast(`${added.length} Track(s) in die Musikbibliothek geladen (inkl. BPM, Camelot, Hot-Cues & A4).`);
+  if (added.length) {
+    void upsertSongsForTracks(added, sourceRefs);
+    toast(`${added.length} Track(s) in die Musikbibliothek geladen (inkl. BPM, Camelot, Hot-Cues & A4).`);
+  }
+}
+
+/** Bestehenden Song mit frischen Importdaten fusionieren – eigene Änderungen bleiben. */
+function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now()): SongObject {
+  let out = existing;
+  const metaPatch: Partial<SongObject["meta"]> = {};
+  if (fresh.meta.title && fresh.meta.title !== existing.meta.title) metaPatch.title = fresh.meta.title;
+  if (fresh.meta.artist && fresh.meta.artist !== existing.meta.artist) metaPatch.artist = fresh.meta.artist;
+  if (fresh.meta.album && fresh.meta.album !== existing.meta.album) metaPatch.album = fresh.meta.album;
+  if (fresh.meta.genre && fresh.meta.genre !== existing.meta.genre) metaPatch.genre = fresh.meta.genre;
+  if (Object.keys(metaPatch).length) out = updateSongMeta(out, metaPatch, now);
+  if (fresh.analysis) {
+    const changed =
+      (fresh.analysis.bpm != null && fresh.analysis.bpm !== existing.analysis?.bpm) ||
+      (fresh.analysis.keyPc != null && fresh.analysis.keyPc !== existing.analysis?.keyPc);
+    if (changed || !existing.analysis) {
+      const { analyzedAt: _a, ...a } = fresh.analysis;
+      out = setSongAnalysis(out, a, now);
+    }
+  }
+  if (out.cues.length === 0 && fresh.cues.length > 0) {
+    out = { ...out, cues: fresh.cues }; // Auto-Cues nur einmal übernehmen
+  }
+  return out;
+}
+
+/** Phase 1: Import-Tracks als SongObjects in Store „songs“ + app.songs sichern. */
+export async function upsertSongsForTracks(tracks: PlaylistTrack[], refs: string[]): Promise<void> {
+  try {
+    const stored = await idb.listSongs();
+    const byId = new Map(stored.map((x) => [x.id, x]));
+    let nextSongs = state.songs;
+    for (let i = 0; i < tracks.length && i < refs.length; i++) {
+      const fresh = buildSongFromTrack(tracks[i], refs[i]);
+      const existing = byId.get(fresh.id) ?? nextSongs.find((x) => x.id === fresh.id);
+      const merged = existing ? mergeSongImport(existing, fresh) : fresh;
+      await idb.putSong(merged);
+      nextSongs = [...nextSongs.filter((x) => x.id !== merged.id), merged];
+    }
+    set({ songs: nextSongs });
+  } catch {
+    /* jsdom ohne indexedDB / Speicher voll → Playlist läuft weiter */
+  }
+}
+
+/** Gespeicherte Songs in den AppState laden (lazy, z. B. beim Playlist-Panel). */
+export async function loadSongsFromStore(): Promise<void> {
+  try {
+    const list = await idb.listSongs();
+    if (list.length) set({ songs: list });
+  } catch { /* still */ }
+}
+
+/** Ein Songobjekt lokal + im Store sichern (UI-Edits, immutable Logik dahinter). */
+export function upsertSongLocal(song: SongObject): void {
+  set({ songs: [...state.songs.filter((x) => x.id !== song.id), song] });
+  void idb.putSong(song).catch(() => { /* still */ });
 }
 
 export function addCurrentTrackToPlaylist(): void {
