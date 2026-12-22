@@ -109,7 +109,7 @@ export interface OneClickImproveState {
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
 }
 
-export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam";
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam" | "ueben";
 
 export interface AppState {
   experienceMode: ExperienceMode;
@@ -1818,6 +1818,15 @@ export function djRemoveCustomCue(id: DeckId, idx: number): void { liveDj.remove
   void syncDeckCuesToSong(id);
 }
 export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); }
+
+/** P4 PracticePassage: freier Deck-Loop, Tempo-Rampe, Auto-Fade. */
+export function djSetLoopRegion(id: DeckId, fromSec: number, toSec: number): void {
+  liveDj.setLoopRegion(id, fromSec, toSec);
+}
+export function djClearLoopRegion(id: DeckId): void { liveDj.clearLoopRegion(id); }
+export function djSetDeckRate(id: DeckId, rate: number): void { liveDj.setDeckRate(id, rate); }
+export function djResetDeckRate(id: DeckId): void { liveDj.resetDeckRate(id); }
+export function djFadeDeckOut(id: DeckId, durSec: number): void { liveDj.fadeDeckOut(id, durSec); }
 
 /* ---------------- Dual Experience Layer (Party / Pro · Scenes · Master Control) ---------------- */
 

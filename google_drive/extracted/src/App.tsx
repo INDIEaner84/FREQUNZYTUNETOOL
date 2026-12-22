@@ -36,6 +36,7 @@ import MusicPage from "./pages/MusicPage";
 import Home from "./pages/Home";
 import PartyMode from "./pages/PartyMode";
 import PlaylistDj from "./pages/PlaylistDj";
+import PracticeRoom from "./pages/PracticeRoom";
 import Presets from "./pages/Presets";
 import Projects from "./pages/Projects";
 import Reference from "./pages/Reference";
@@ -105,6 +106,7 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
 const ALL_PRO_NAV: NavItemDef[] = PRO_NAV_GROUPS.flatMap((g) => g.items);
 
 const TITLES: Record<PageId, [string, string]> = {
+  ueben: ["Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI"],
   studio: ["Mastering Studio", "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA"],
   analyse: ["Audio Intelligence & Stereo Lab", "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse"],
   musik: ["Music Intelligence (MICA)", "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI"],
@@ -525,6 +527,7 @@ export default function App() {
                 {app.page === "mastering" && <Mastering />}
                 {app.page === "referenz" && <Reference />}
                 {app.page === "playlist" && <PlaylistDj />}
+                {app.page === "ueben" && <PracticeRoom />}
                 {app.page === "presets" && <Presets />}
                 {app.page === "projekte" && <Projects />}
                 {app.page === "einstellungen" && <Settings />}

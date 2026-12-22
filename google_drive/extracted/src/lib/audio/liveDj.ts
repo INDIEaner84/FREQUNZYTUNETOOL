@@ -874,6 +874,55 @@ export class LiveDjPlayer {
     this.notify();
   }
 
+  /**
+   * P4: Abspielrate direkt setzen (PracticePassage-Tempo-Rampe).
+   * Position wird vor dem Wechsel gesichert, Rate weich angefahren.
+   */
+  setDeckRate(id: DeckId, rate: number): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.track || !Number.isFinite(rate) || rate <= 0) return;
+    const r = Math.max(0.25, Math.min(4, rate));
+    if (this.ctx && d.playing && d.src) {
+      const now = this.ctx.currentTime;
+      d.offsetSec = this.deckPosition(d);
+      d.startedAtCtx = now;
+      d.rate = r;
+      d.src.playbackRate.setTargetAtTime(r, now, 0.05);
+    } else {
+      d.rate = r;
+    }
+    this.notify();
+  }
+
+  /** P4: Rate auf den Track-Basiswert (Key/Tempo-Korrektur) zurücksetzen. */
+  resetDeckRate(id: DeckId): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.track) return;
+    const base = this.calcTrackRate(d.track);
+    if (this.ctx && d.playing && d.src) {
+      const now = this.ctx.currentTime;
+      d.offsetSec = this.deckPosition(d);
+      d.startedAtCtx = now;
+      d.rate = base;
+      d.src.playbackRate.setTargetAtTime(base, now, 0.05);
+    } else {
+      d.rate = base;
+    }
+    this.notify();
+  }
+
+  /** P4: sanfter Aus-Fade des Decks über `durSec` (PracticePassage-Auto-Stopp). */
+  fadeDeckOut(id: DeckId, durSec: number): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!this.ctx || !d.faderGain || !d.playing) return;
+    const now = this.ctx.currentTime;
+    const g = d.faderGain.gain;
+    const dur = Math.max(0.1, durSec);
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(Math.max(0.0001, g.value), now);
+    g.linearRampToValueAtTime(0.0001, now + dur);
+  }
+
   /** Echtzeit-Stereo-Pegel (0..1) direkt vom gemeinsamen Unified Master Bus. */
   getLevels(): { l: number; r: number; clip: boolean } {
     const f = masterBus.getVisualFrame();
