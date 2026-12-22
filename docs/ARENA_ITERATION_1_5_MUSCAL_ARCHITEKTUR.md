@@ -468,3 +468,28 @@ Vollständig in `docs/LIZENZEN.md` + `MUSCAL_ECOSYSTEM_AUDIT.md` (siehe Quellen 
 - **Nächste Schritte:** Coding-Arena startet mit Paket A (Tempo-Grundlage); Owner entscheidet 19a.1–19a.7 und PR-Reihenfolge
 
 **Abschlusskriterium (§LONG-RUN):** 1 ✅ alle Musikmodule untersucht (Phasen 1–13) · 2 ✅ Beziehungen dokumentiert (Phase 0.2) · 3 ✅ Song-/Timeline-Modell spezifiziert (Phasen 2–3) · 4 ✅ Zielarchitektur konsolidiert (Phase 17) · 5 ✅ Konflikte/offene Fragen dokumentiert (19a) · 6 ✅ priorisierte Roadmap (17) · 7 ✅ Umsetzungsauftrag vollständig (19b).
+
+---
+
+## ERWEITERUNG — PWA INTEGRATION MASTER EXTENSION (vervollständigt 2026-12-15)
+
+Vollständige PWA-Architekturprüfung in **`docs/MUSCAL_PWA_INTEGRATION_ARCHITEKTUR.md`**
+(Baseline, Zielarchitektur, Kompatibilitätsmatrizen, Offline A–E, Responsive UX,
+Verträge V-1…V-10, Roadmap P0–P4, Handover PA–PE). **Kernbefunde:**
+
+- ✅ PWA-Grundsubstanz vorhanden: `public/sw.js` (41 Z., Shell-Precache),
+  `manifest.webmanifest` (standalone), SW-Registrierung (`main.tsx`),
+  `beforeinstallprompt` (Settings), `storage.estimate()` (storage.ts).
+- ⚠️ Lücken: stilles SW-Update (`skipWaiting` ohne Dialog, §7-Verstoß) ·
+  Manifest-Name „Indieaner Mastering Studio" ≠ MUSCAL + falsche `sizes` ·
+  Google-Fonts extern (DSGVO/Offline) · kein `storage.persist()` (Eviction) ·
+  kein CSP · kein URL-Router (`setPage`-State) · DJ-Layout kaum responsiv
+  (PlaylistDj:3 Breakpoints) · Media-Session/Wake-Lock fehlen · WebHID nicht
+  vorhanden (bewusst nicht behauptet).
+- ✅ Audio-Basis stark: AudioWorklet **mit** ScriptProcessor-Fallback
+  (`masterBus.ts`, `eaiCapture.ts`); MIDI über `createMidiEngine` mit
+  Feature-Gate-Vertrag (Safari/iOS = kein MIDI → App muss dort sauber degradieren).
+- Alle Gerätezeilen als **Theorie [T]** gekennzeichnet — kein Geraetetest möglich.
+- **Abschlussgrenzen eingehalten:** nur analysiert/spezifiziert/dokumentiert;
+  **keine Implementierung, kein eigenmächtiger Commit** — Commit dieser Doku
+  nur nach ausdrücklicher Owner-Freigabe.
