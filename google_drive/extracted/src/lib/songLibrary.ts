@@ -373,6 +373,8 @@ export interface TrackLikeForSong {
   camelot: { code: string };
   tuningConfidence?: number;
   cuePoints?: { label: string; timeSec: number }[];
+  /** P3: Auto-Abschnitte mit heuristischer Konfidenz (0..1). */
+  structure?: { startSec: number; endSec: number; label: string; confidence: number }[];
 }
 
 export function buildSongFromTrack(
@@ -412,6 +414,15 @@ export function buildSongFromTrack(
         origin: "auto",
       }],
     };
+  }
+  for (const st of track.structure ?? []) {
+    out = addSongSection(out, {
+      startSec: st.startSec,
+      endSec: st.endSec,
+      label: st.label,
+      confidence: st.confidence,
+      origin: "auto",
+    }, now);
   }
   return out;
 }

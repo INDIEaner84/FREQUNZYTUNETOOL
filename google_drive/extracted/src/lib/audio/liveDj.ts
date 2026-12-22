@@ -98,6 +98,8 @@ interface InternalDeck {
   rate: number;
   eq: DeckEqState;
   customCues: { label: string; timeSec: number }[];
+  /** P3: freier Loop-Bereich (Start/Ende) statt fester Beat-Loops. */
+  freeLoop: boolean;
 }
 
 function defaultEq(): DeckEqState {
@@ -114,7 +116,7 @@ function makeDeck(id: DeckId): InternalDeck {
     lowNode: null, midNode: null, highNode: null, filterNode: null,
     normGain: null, faderGain: null, echoSend: null,
     playing: false, startedAtCtx: 0, offsetSec: 0, rate: 1, eq: defaultEq(),
-    customCues: [],
+    customCues: [], freeLoop: false,
   };
 }
 
@@ -268,7 +270,7 @@ export class LiveDjPlayer {
     if (!d.playing || !this.ctx) return Math.min(d.track.duration, Math.max(0, d.offsetSec));
     const elapsed = (this.ctx.currentTime - d.startedAtCtx) * d.rate;
     let pos = d.offsetSec + elapsed;
-    if (d.eq.loopBeats > 0 && d.src && d.src.loop && d.src.loopEnd > d.src.loopStart) {
+    if ((d.eq.loopBeats > 0 || d.freeLoop) && d.src && d.src.loop && d.src.loopEnd > d.src.loopStart) {
       const len = d.src.loopEnd - d.src.loopStart;
       if (pos >= d.src.loopStart) pos = d.src.loopStart + ((pos - d.src.loopStart) % len);
     }
@@ -299,6 +301,7 @@ export class LiveDjPlayer {
     d.rate = this.calcTrackRate(track);
     d.offsetSec = Math.max(0, Math.min(track.duration - 0.05, startSec));
     d.eq.loopBeats = 0;
+    d.freeLoop = false;
 
     // EQ/Filter zurücksetzen für sauberen Start
     if (d.lowNode && d.midNode && d.highNode && d.filterNode && d.normGain && d.echoSend) {
@@ -829,8 +832,10 @@ export class LiveDjPlayer {
     if (!d.src || !d.track) return;
     if (d.eq.loopBeats === 0) {
       d.src.loop = false;
+      d.freeLoop = false; // Beat-Loop „aus“ beendet auch die freie Region
       return;
     }
+    d.freeLoop = false; // fester Beat-Loop ersetzt die freie Region
     const pos = this.deckPosition(d);
     const beatSec = d.track.bpm > 30 ? 60 / d.track.bpm : 0.5;
     const len = beatSec * d.eq.loopBeats;
@@ -840,6 +845,33 @@ export class LiveDjPlayer {
       d.src.loopEnd = end;
       d.src.loop = true;
     }
+  }
+
+  /**
+   * P3: frei definierbare Loop-Region (Audit §5) – Start/Ende in
+   * Sekunden, ersetzt den festen Beat-Loop; min. 0.1 s.
+   */
+  setLoopRegion(id: DeckId, startSec: number, endSec: number): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.src || !d.track) return;
+    const lo = Math.max(0, Math.min(startSec, endSec));
+    const hi = Math.min(d.track.duration, Math.max(startSec, endSec));
+    if (hi - lo < 0.1) return;
+    d.src.loopStart = lo;
+    d.src.loopEnd = hi;
+    d.src.loop = true;
+    d.eq.loopBeats = 0;
+    d.freeLoop = true;
+    this.notify();
+  }
+
+  /** P3: freie Loop-Region aufheben. */
+  clearLoopRegion(id: DeckId): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.src) return;
+    d.src.loop = false;
+    d.freeLoop = false;
+    this.notify();
   }
 
   /** Echtzeit-Stereo-Pegel (0..1) direkt vom gemeinsamen Unified Master Bus. */

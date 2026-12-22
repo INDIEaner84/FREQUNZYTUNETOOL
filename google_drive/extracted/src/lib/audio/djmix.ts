@@ -101,6 +101,8 @@ export interface PlaylistTrack {
   spectrumBands?: number[];
   /** Stabile SongId (Store „songs“) – Phase 1 Ecosystem-Bibliothek. */
   songId?: string;
+  /** P3: automatisch erkannte Abschnitte (heuristische Konfidenz, kein ML). */
+  structure?: { startSec: number; endSec: number; label: string; confidence: number }[];
   audibleStartSec?: number;
   audibleEndSec?: number;
   cuePoints?: { label: string; timeSec: number }[];

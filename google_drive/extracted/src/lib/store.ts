@@ -32,10 +32,11 @@ import {
 } from "./audio/rules";
 import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
 import {
-  buildSongFromTrack, fileSourceRef, songIdFor, updateSongMeta, setSongAnalysis,
-  rememberSongTab, tabForSong,
+  addSongCue, buildSongFromTrack, fileSourceRef, removeSongCue, songIdFor,
+  updateSongMeta, setSongAnalysis, rememberSongTab, tabForSong,
   type SongContext, type SongContextTab, type SongObject,
 } from "./songLibrary";
+import { sectionConfidence } from "./audio/deckFeatures";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
 import { encodeWav } from "./audio/wav";
@@ -1172,11 +1173,19 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
   const bounds = detectSilenceBounds(channels, sampleRate, -50, 40);
   let bpm = 120, keyPc = 9, keyName = "A", keyMode: "Dur" | "Moll" = "Moll";
   let music: MusicAnalysis | null = null;
+  let structure: PlaylistTrack["structure"];
   let cuePoints: { label: string; timeSec: number }[] = [{ label: "Start", timeSec: bounds.startSec }];
   try {
     music = analyzeMusic(channels, sampleRate);
     bpm = music.bpm; keyPc = music.keyPc; keyName = music.keyName; keyMode = music.keyMode;
     cuePoints = deriveAutoCues(music.sections, bounds.startSec);
+    // P3: Auto-Abschnitte mit HEURISTISCHER Konfidenz (kein ML, siehe deckFeatures)
+    structure = music.sections.map((sec, i, arr) => ({
+      startSec: sec.start,
+      endSec: sec.end,
+      label: sec.label || `Abschnitt ${i + 1}`,
+      confidence: sectionConfidence(sec, arr[i - 1] ?? null),
+    }));
   } catch { /* Fallback */ }
   const prof = deriveTrackProfile(analysis, music);
   const parsed = meta ?? parseBasicMetadata(null, name);
@@ -1217,6 +1226,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     audibleEndSec: bounds.endSec,
     cuePoints,
     ...(songId != null ? { songId } : {}),
+    ...(structure != null ? { structure } : {}),
   };
 }
 
@@ -1276,10 +1286,51 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
   if (out.cues.length === 0 && fresh.cues.length > 0) {
     out = { ...out, cues: fresh.cues }; // Auto-Cues nur einmal übernehmen
   }
+  if (out.sections.length === 0 && fresh.sections.length > 0) {
+    out = {
+      ...out,
+      sections: fresh.sections,
+      history: [...out.history, {
+        at: now,
+        what: `${fresh.sections.length} Auto-Abschnitte übernommen (heuristische Konfidenz)`,
+      }],
+    };
+  }
   return out;
 }
 
 /** Phase 1: Import-Tracks als SongObjects in Store „songs“ + app.songs sichern. */
+/**
+ * P3: Eigene Deck-Cues im SongObject persistent machen (eine Quelle;
+ * Duplikate nach label+Zeit vermeiden, entfernte Cues werden gelöscht).
+ */
+async function syncDeckCuesToSong(id: DeckId): Promise<void> {
+  try {
+    const snap = liveDj.getSnapshot();
+    const deck = id === "A" ? snap.deckA : snap.deckB;
+    if (!deck.trackId) return;
+    const track = state.playlist.find((t) => t.id === deck.trackId);
+    if (!track?.songId) return;
+    const song = state.songs.find((x) => x.id === track.songId);
+    if (!song) return;
+    const key = (label: string, sec: number) => `${label}|${sec.toFixed(2)}`;
+    let out = song;
+    const want = new Set(deck.customCues.map((c) => key(c.label, c.timeSec)));
+    const have = new Set(out.cues.filter((c) => c.origin === "custom").map((c) => key(c.label, c.sec)));
+    for (const c of deck.customCues) {
+      if (!have.has(key(c.label, c.timeSec))) {
+        out = addSongCue(out, { sec: c.timeSec, label: c.label, origin: "custom" });
+      }
+    }
+    for (const c of out.cues) {
+      if (c.origin === "custom" && !want.has(key(c.label, c.sec))) {
+        out = removeSongCue(out, c.id);
+      }
+    }
+    if (out !== song) upsertSongLocal(out);
+  } catch { /* still */ }
+}
+
 /**
  * P2: Songkontext setzen (Tab merken) – Player/Position bleiben im
  * globalen `player` unberührt, der Seitenwechsel verliert nichts.
@@ -1758,9 +1809,14 @@ export function djLoadToDeck(id: DeckId, index: number, autoplay = true): void {
 export function djToggleDeckPlay(id: DeckId): void { liveDj.toggleDeckPlay(id); }
 export function djSeekDeck(id: DeckId, sec: number): void { liveDj.seekDeck(id, sec); }
 /** Eigener Cue am aktuellen Punkt des Decks (auch pausiertes Deck). */
-export function djAddCustomCue(id: DeckId, sec?: number): void { liveDj.addCustomCue(id, sec); }
+export function djAddCustomCue(id: DeckId, sec?: number): void {
+  liveDj.addCustomCue(id, sec);
+  void syncDeckCuesToSong(id);
+}
 /** Eigenen Cue entfernen (0-basierter Index im Snapshot). */
-export function djRemoveCustomCue(id: DeckId, idx: number): void { liveDj.removeCustomCue(id, idx); }
+export function djRemoveCustomCue(id: DeckId, idx: number): void { liveDj.removeCustomCue(id, idx); 
+  void syncDeckCuesToSong(id);
+}
 export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); }
 
 /* ---------------- Dual Experience Layer (Party / Pro · Scenes · Master Control) ---------------- */

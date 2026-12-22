@@ -34,6 +34,7 @@ import {
   addSongCue, addSongSection, removeSongCue, removeSongSection,
   renameSongSection, updateSongMeta, tabDef, tabForSong, SONG_CONTEXT_TABS,
 } from "@/lib/songLibrary";
+import { snapToBeat } from "@/lib/audio/deckFeatures";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
 import { FeelControlStrip } from "@/ui/FeelControlStrip";
@@ -66,6 +67,8 @@ function DeckPanel({ id, deck, active, accentColor }: {
   id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
 }) {
   /* Cues: automatisch erkannte vs. selbst gesetzte („Eigene“) */
+  const [deckZoom, setDeckZoom] = useState(1);
+  const [snapEnabled, setSnapEnabled] = useState(false);
   const [cueSrc, setCueSrc] = useState<"auto" | "custom">("auto");
   const rem = Math.max(0, deck.duration - deck.position);
   const accentText = accentColor === "amber" ? "text-amber" : "text-teal";
@@ -77,8 +80,18 @@ function DeckPanel({ id, deck, active, accentColor }: {
         <Led on={deck.playing} color={accentColor === "amber" ? "amber" : ""} />
         <span className={`font-display text-[11px] font-bold tracking-[0.14em] uppercase ${accentText}`}>DECK {id}</span>
         {active && <span className="num text-[9px] px-1.5 py-px rounded bg-panel3 border border-line text-ink">AKTIV</span>}
-        <span className="ml-auto num text-[10.5px] text-mut">
-          {deck.bpm > 0 ? `${deck.effectiveBpm || deck.bpm} BPM · ${deck.camelot}` : "bereit"}
+        <span className="ml-auto flex items-center gap-1.5">
+          <span className="num text-[10.5px] text-mut">
+            {deck.bpm > 0 ? `${deck.effectiveBpm || deck.bpm} BPM · ${deck.camelot}` : "bereit"}
+          </span>
+          <span className="flex items-center gap-0.5" title="Waveform-Zoom (P3)">
+            {[1, 2, 4, 8].map((z) => (
+              <button key={z} type="button" onClick={() => setDeckZoom(z)}
+                className={`num text-[9px] px-1 py-0.5 rounded border transition ${
+                  deckZoom === z ? "border-teal text-teal bg-[#142c2a]" : "border-line text-dim hover:text-ink"
+                }`}>{z}×</button>
+            ))}
+          </span>
         </span>
       </div>
       <div>
@@ -87,7 +100,8 @@ function DeckPanel({ id, deck, active, accentColor }: {
           peaks={deck.peaks} duration={deck.duration} position={deck.position}
           loopStart={deck.loopStart} loopEnd={deck.loopEnd}
           color={accentColor === "amber" ? "#ffb454" : "#3bd6c6"}
-          onSeek={(s) => djSeekDeck(id, s)}
+          zoom={deckZoom}
+          onSeek={(s) => djSeekDeck(id, snapEnabled ? snapToBeat(s, deck.effectiveBpm || deck.bpm) : s)}
         />
         <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">
           <span className="text-ink">{fmtTimeShort(deck.position)}</span>
@@ -120,6 +134,11 @@ function DeckPanel({ id, deck, active, accentColor }: {
             title="Cue am aktuellen Punkt setzen"
             className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-teal disabled:opacity-35 transition">＋ Cue</button>
         )}
+        <button type="button" disabled={!deck.trackId} onClick={() => setSnapEnabled(!snapEnabled)}
+          title="Seeking auf den nächsten Beat runden"
+          className={`num text-[10px] px-1.5 py-0.5 rounded border transition disabled:opacity-35 ${
+            snapEnabled ? "border-amber text-amber bg-[#2e2512]" : "border-line bg-bg text-mut hover:text-ink"
+          }`}>Snap</button>
         <span className="text-[9.5px] text-dim uppercase tracking-wider ml-auto mr-1"><Term id="beat_loop">Loop</Term>:</span>
         {([0, 4, 8, 16] as const).map((b) => (
           <button key={b} type="button" disabled={!deck.playing}
@@ -132,6 +151,23 @@ function DeckPanel({ id, deck, active, accentColor }: {
             {b === 0 ? "Aus" : `${b}B`}
           </button>
         ))}
+        <span className="text-[9.5px] text-dim uppercase tracking-wider ml-1" title="Freier Loop-Bereich (P3) – ersetzt den Beat-Loop">Region:</span>
+        <button type="button" disabled={!deck.trackId}
+          onClick={() => liveDj.setLoopRegion(id, deck.position, Math.min(deck.duration, deck.position + 4))}
+          title="Freie Loop-Region ab Playhead (4 s weit)"
+          className={`num text-[10px] px-1.5 py-0.5 rounded border transition disabled:opacity-35 ${
+            deck.loopEnd > deck.loopStart && deck.eq.loopBeats === 0
+              ? "border-teal bg-[#142c2a] text-teal" : "border-line bg-bg text-mut hover:text-ink"
+          }`}>⟲ +4s @Play</button>
+        <button type="button" disabled={!(deck.loopEnd > deck.loopStart)}
+          onClick={() => liveDj.setLoopRegion(id,
+            deck.loopStart > 0 ? deck.loopStart : Math.max(0, deck.position - 4), deck.position)}
+          title="Region-Ende am aktuellen Playhead setzen"
+          className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35 transition">Ende @Play</button>
+        <button type="button" disabled={!(deck.loopEnd > deck.loopStart)}
+          onClick={() => liveDj.clearLoopRegion(id)}
+          title="Freie Region aufheben"
+          className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-red disabled:opacity-35 transition">✕</button>
       </div>
       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-line/60">
         {([["lowDb", "lowKill", "Low"], ["midDb", "midKill", "Mid"], ["highDb", "highKill", "High"]] as const).map(([valKey, killKey, label]) => (

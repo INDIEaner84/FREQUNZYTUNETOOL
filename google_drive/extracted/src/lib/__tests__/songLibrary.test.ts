@@ -192,3 +192,31 @@ describe("P2 Kontext-Navigation (Tab-Merker)", () => {
     expect(tabDef("analyse").page).toBe("analyse");
   });
 });
+
+describe("P3: Auto-Abschnitte mit Konfidenz ins SongObject", () => {
+  it("buildSongFromTrack übernimmt structure als origin=auto inkl. confidence", () => {
+    const track = {
+      id: "pl_9", name: "Struct.wav", duration: 120, sampleRate: 44100,
+      bpm: 120, keyPc: 0, keyMode: "Dur" as const, camelot: { code: "8B" },
+      structure: [
+        { startSec: 0, endSec: 30, label: "A", confidence: 0.55 },
+        { startSec: 30, endSec: 75, label: "B", confidence: 0.82 },
+      ],
+    };
+    const song = buildSongFromTrack(track, fileSourceRef("Struct.wav", 1, 1), 42);
+    expect(song.sections).toHaveLength(2);
+    expect(song.sections[0]).toMatchObject({ label: "A", origin: "auto", confidence: 0.55 });
+    expect(song.sections[1]).toMatchObject({ label: "B", origin: "auto", confidence: 0.82 });
+    expect(validateSong(song)).toEqual([]);
+    expect(song.sections.map((x) => x.startSec)).toEqual([0, 30]);
+  });
+
+  it("ohne structure bleiben die Abschnitte leer (nichts erfinden)", () => {
+    const track = {
+      id: "pl_10", name: "Ohne.wav", duration: 60, sampleRate: 44100,
+      bpm: 100, keyPc: 5, keyMode: "Moll" as const, camelot: { code: "4A" },
+    };
+    const song = buildSongFromTrack(track, "file:Ohne.wav:1:1", 1);
+    expect(song.sections).toHaveLength(0);
+  });
+});
