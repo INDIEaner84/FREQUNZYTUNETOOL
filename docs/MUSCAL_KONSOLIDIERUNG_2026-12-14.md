@@ -225,6 +225,14 @@ origin ∈ auto | user
 
 **Teststand nach Retro-Nachschlag: 377/377 (34 Dateien) · tsc 0 · Build 1.102,82 kB.**
 
+> **ARENA ITERATION 1/5 (Architekturphase):** vollständige Long-Run-Dokumentation
+> Phasen 0–20 mit frischer Baseline, Lücken-Matrix und gebündeltem Coding-Arena-
+> Umsetzungsauftrag (Pakete A–G) in **`docs/ARENA_ITERATION_1_5_MUSCAL_ARCHITEKTUR.md`**
+> — dieses Dokument bleibt Architektur-SSOT, dort die Ausarbeitung. **Kernkorrekturen:**
+> `playbackPositionRef`/`makeWaveformCues` existieren nicht (Realnamen: `usePlayPosition`
+> [ungenutzt] bzw. Deck-Cues = `track.cuePoints`); `triggerTransitionTo` = private
+> LiveDJ-Methode (externe Steuerung = `djTriggerTransitionNow`).
+
 ## 12 · Empfohlene nächste Meilensteine (aktualisiert)
 
 - ~~SongObject `chords[]`/`notes[]`/`analysisVersion`~~ ✅ erledigt (Paket A)
