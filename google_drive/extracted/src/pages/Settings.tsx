@@ -4,6 +4,8 @@ import { creativeSynth } from "@/lib/audio/creative";
 import { masterBus } from "@/lib/audio/masterBus";
 import { getAudioContext } from "@/lib/audio/render";
 import { GLOSSARY_LIST, type GlossaryCategory } from "@/lib/glossary";
+import { storageEstimate, storagePersist } from "@/lib/storage";
+import { detectFeatures } from "@/lib/features";
 import { PRO_MAX_FREE_PROJECTS, PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
 import { setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
 import { useLicense } from "@/lib/useLicense";
@@ -35,6 +37,82 @@ const SHORTCUTS: [string, string][] = [
   ["1 / 2 / 3", "Mastering-Profil Neutral / Warm / Powerful"],
   ["Esc", "Alle Player stoppen"],
 ];
+
+function SpeicherSektion() {
+  const [info, setInfo] = useState<{ usage: number; quota: number } | null>(null);
+  const [persistState, setPersistState] = useState("");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    void storageEstimate().then(setInfo);
+  }, []);
+  const doPersist = async (): Promise<void> => {
+    const r = await storagePersist();
+    setPersistState(
+      r === "persisted"
+        ? "Speicherung dauerhaft gesichert."
+        : r === "prompt"
+          ? "Browser-Anfrage gesendet – bitte im Browser bestätigen, falls nachgefragt wird."
+          : r === "denied"
+            ? "Dauerhafte Speicherung wurde abgelehnt (Browser-Einstellung)."
+            : "Dieser Browser unterstützt keine dauerhafte Speicherung.",
+    );
+  };
+  const pct = info && info.quota > 0 ? Math.min(100, Math.round((info.usage / info.quota) * 1000) / 10) : null;
+  return (
+    <Panel title="Lokaler Speicher (IndexedDB)" icon="folder" tone="text-teal">
+      <button type="button" className="num text-[11px] text-mut hover:text-ink" onClick={() => setOpen((o) => !o)}>
+        {open ? "▾" : "▸"} Speicherverbrauch {info ? `(${fmtBytes(info.usage)} von ${fmtBytes(info.quota)})` : "…"}
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          {pct !== null && (
+            <div className="h-2 rounded bg-bg border border-line overflow-hidden">
+              <div className="h-full bg-teal" style={{ width: `${Math.max(1, pct)}%` }} />
+            </div>
+          )}
+          <p className="text-[10.5px] text-dim leading-snug">
+            Alle Songs, Patterns und Lernstände liegen lokal in diesem Browser. Es werden keine Daten hochgeladen.
+          </p>
+          <Btn className="text-[11px]" onClick={() => void doPersist()}>Dauerhafte Speicherung anfragen</Btn>
+          {persistState && <p className="text-[10.5px] text-teal">{persistState}</p>}
+          <FeatureStatus />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function FeatureStatus() {
+  const [f, setF] = useState<ReturnType<typeof detectFeatures> | null>(null);
+  useEffect(() => { setF(detectFeatures()); }, []);
+  if (!f) return null;
+  const rows: [string, boolean][] = [
+    ["MIDI (Keyboard/Controller)", f.midi],
+    ["AudioWorklet (Audio-Pfad)", f.worklet],
+    ["Media-Controls (System-Tasten)", f.mediaSession],
+    ["Dauerhafter Speicher", f.storagePersist],
+    ["Wake Lock (Bildschirm an)", f.wakeLock],
+  ];
+  return (
+    <div className="mt-3 pt-2 border-t border-line/60">
+      <p className="text-[10px] uppercase tracking-wider text-dim mb-1">Browser-Funktionen (transparent: was dieser Browser kann)</p>
+      {rows.map(([label, ok]) => (
+        <div key={label} className="flex items-center justify-between text-[10.5px] py-0.5">
+          <span className="text-mut">{label}</span>
+          <span className={ok ? "text-teal" : "text-dim"}>{ok ? "✓ verfügbar" : "× nicht verfügbar"}</span>
+        </div>
+      ))}
+      {!f.midi && <p className="text-[10px] text-dim mt-1">Ohne MIDI bleiben alle anderen Funktionen uneingeschränkt nutzbar.</p>}
+    </div>
+  );
+}
+
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
 
 export default function Settings() {
   const app = useApp();
@@ -442,6 +520,8 @@ export default function Settings() {
           </div>
         </div>
       </Panel>
+
+      <SpeicherSektion />
 
       <Hint>
         Alle Analysewerte dieser App entstehen aus echten Messungen am importierten Signal. Die Anwendung behauptet niemals

@@ -192,6 +192,8 @@ export interface SongObject {
     sampleRate: number;
     /** Geschätzte Taktart aus der Analyse (assumedMeter, ehrlich als Annahme benannt). */
     timeSignature?: string;
+    /** Optionale Lizenz-/Rechteinformation zum Song (vom Nutzer gesetzt, nie geraten). */
+    license?: string;
   };
   analysis?: SongAnalysisRef;
   sections: SongSection[];
@@ -208,6 +210,13 @@ export interface SongObject {
     lastResult?: { at: number; score: number };
   };
   history: SongHistoryEntry[];
+  /**
+   * Optionale Tempo-Map (P1.1): absolute Zeitpunkte mit BPM. Existiert keine,
+   * gilt konstant analysis.bpm. Quelle immer Nutzer/Analyse-Snapshot, nie geraten.
+   */
+  tempoMap?: { atSec: number; bpm: number }[];
+  /** Song-Snapshots (P1.4): vollständige Arbeitsstände zur Wiederherstellung. */
+  versions?: { at: number; by: string; note?: string; song: SongObject }[];
   createdAt: number;
   updatedAt: number;
 }
@@ -551,6 +560,57 @@ export interface TrackLikeForSong {
   chords?: SongChord[];
   /** Geschätzte Taktart (music.assumedMeter). */
   timeSignature?: string;
+}
+
+/**
+ * BPM an einer absoluten Sekundenposition (P1.1).
+ * Konstantes BPM als Fallback; erste tempoMap-Einträge mit atSec<=sec gewinnen.
+ */
+export function bpmAt(song: SongObject, sec: number): number {
+  const base = song.analysis?.bpm ?? 0;
+  const map = song.tempoMap;
+  if (!map || map.length === 0) return base;
+  let bpm = base;
+  for (const p of map) {
+    if (p.atSec <= sec) bpm = p.bpm || bpm;
+    else break;
+  }
+  return bpm || base;
+}
+
+/** Beat-Position (0-basiert, ab Songbeginn) an absoluter Zeit (P1.1). */
+export function beatAt(song: SongObject, sec: number): number {
+  const map = song.tempoMap;
+  if (!map || map.length === 0) {
+    const bpm = song.analysis?.bpm ?? 0;
+    return bpm > 0 ? (sec * bpm) / 60 : 0;
+  }
+  let beats = 0;
+  let prevSec = 0;
+  let prevBpm = map[0]?.bpm || song.analysis?.bpm || 0;
+  for (const p of map) {
+    if (p.atSec >= sec) break;
+    beats += ((p.atSec - prevSec) * prevBpm) / 60;
+    prevSec = p.atSec;
+    prevBpm = p.bpm || prevBpm;
+  }
+  beats += ((sec - prevSec) * prevBpm) / 60;
+  return beats;
+}
+
+/** Vollständigen Song-Snapshot erzeugen (P1.4). */
+export function snapshotSong(song: SongObject, by: string, note?: string, now = Date.now()): SongObject {
+  const snap = { at: now, by, note, song: JSON.parse(JSON.stringify(song)) as SongObject };
+  return { ...song, versions: [...(song.versions ?? []), snap], updatedAt: now };
+}
+
+/** Einen Snapshot wiederherstellen (liefert den Snapshot-Song inkl. versions-Liste). */
+export function restoreSongSnapshot(song: SongObject, index: number): SongObject | null {
+  const list = song.versions ?? [];
+  const snap = list[index];
+  if (!snap) return null;
+  const restored = JSON.parse(JSON.stringify(snap.song)) as SongObject;
+  return { ...restored, versions: list, updatedAt: Date.now() };
 }
 
 export function buildSongFromTrack(

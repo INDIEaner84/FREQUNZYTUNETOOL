@@ -30,8 +30,7 @@ import {
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
   togglePlay, toggleTrackTag, undoPlaylist, updatePlaylistTrack, useApp,
-  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage,
-} from "@/lib/store";
+  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage, showSetAnalysis } from "@/lib/store";
 import {
   addSongCue, addSongNote, addSongSection, removeSongCue, removeSongNote,
   removeSongSection, renameSongSection, updateSongMeta, tabDef, tabForSong,
@@ -362,6 +361,11 @@ export default function PlaylistDj() {
             <button type="button" onClick={() => djSetLive432(!djSnap.liveTuneEnabled, cfg.targetA4Hz)}
               className={`num text-[10px] px-2 h-6 rounded border transition ${djSnap.liveTuneEnabled ? "bg-[#2e2512] border-amber text-amber font-semibold" : "bg-panel2 border-line text-mut"}`}>
               <Term id="live_432" underline={false}>Live {cfg.targetA4Hz.toFixed(0)} Hz {djSnap.liveTuneEnabled ? "AN" : "AUS"}</Term>
+            </button>
+            <button type="button" onClick={() => showSetAnalysis()}
+              className="num text-[10px] px-2 h-6 rounded border transition bg-panel2 border-line text-mut hover:text-ink hover:border-amber"
+              title="Energie-, BPM- und Harmonieverlauf dieses Sets aus gespeicherten Daten">
+              Set-Analyse
             </button>
             <StereoVuMeter width={80} />
           </div>

@@ -728,6 +728,7 @@ export class LiveDjPlayer {
     const clamped = Math.max(0, Math.min(d.track.duration - 0.05, sec));
     if (d.playing) this.startDeck(d, d.trackIndex, clamped);
     else { d.offsetSec = clamped; this.notify(); }
+    this.updateMediaPosition();
   }
 
   /** Eigener Cue am aktuellen Deck-Punkt (oder explizit sec) – wird sortiert und nummeriert. */
@@ -1015,6 +1016,19 @@ export class LiveDjPlayer {
         album: "Indieaner Live-DJ Studio",
       });
     } catch { /* ignore */ }
+  }
+
+  /** Fortschritt für Media-Controls (P2.6): duration/position/playbackRate. */
+  private updateMediaPosition(): void {
+    const ms = typeof navigator !== "undefined" && "mediaSession" in navigator ? navigator.mediaSession : null;
+    if (!ms || typeof ms.setPositionState !== "function") return;
+    try {
+      const d = this.getDeck("A");
+      const track = d.track ?? this.getDeck("B").track;
+      if (!track || track.duration <= 0) return;
+      const pos = Math.min(track.duration, Math.max(0, d.offsetSec || 0));
+      ms.setPositionState({ duration: track.duration, position: pos, playbackRate: d.rate || 1 });
+    } catch { /* Browser-Unterschiede ignorieren */ }
   }
 
   getSnapshot(): LiveDjSnapshot {

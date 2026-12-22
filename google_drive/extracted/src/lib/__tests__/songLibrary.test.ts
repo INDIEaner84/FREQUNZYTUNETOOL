@@ -7,8 +7,7 @@ import {
   createSongObject, fileSourceRef, linkMidiRef,
   rememberSongTab, tabDef, tabForSong, SONG_CONTEXT_TABS,
   recordSongLearning, removeSongCue, removeSongNote, removeSongSection, renameSongSection,
-  setSongAnalysis, songIdFor, toTimeMarkers, updateSongMeta, updateSongSection, validateSong,
-} from "../songLibrary";
+  setSongAnalysis, songIdFor, toTimeMarkers, updateSongMeta, updateSongSection, validateSong, type SongObject } from "../songLibrary";
 
 const makeSong = () => createSongObject({
   source: { kind: "file", ref: fileSourceRef("hit.wav", 1024, 1700000000000) },
@@ -381,5 +380,53 @@ describe("Long-Run G: Song-JSON-Backup (Export-Format/Restore-Merge)", () => {
     expect(r2).toEqual({ imported: 0, merged: 1, invalid: 0 });
     const after = getState().songs.find((x) => x.id === song.id)!;
     expect(after.cues.some((c) => c.label === "Eigener")).toBe(true);
+  });
+});
+
+describe("Welle 1–2: Tempo-Map, Snapshots, Lizenzfeld", () => {
+  const base = (over: Partial<SongObject> = {}): SongObject => ({
+    id: "s_tmp",
+    source: { kind: "file", ref: "file:x.wav:1:1" },
+    meta: { title: "T", artist: "", album: "", genre: "", durationSec: 60, sampleRate: 44100 },
+    analysis: { bpm: 120, keyPc: 0, keyMode: "Dur", camelot: "8B", confidence: 0.9, analyzedAt: 1 },
+    sections: [], cues: [], midiRefs: [], takes: [], learning: { exerciseIds: [] }, history: [],
+    createdAt: 1, updatedAt: 1,
+    ...over,
+  });
+
+  it("bpmAt/beatAt: konstantes BPM als Fallback, TempoMap gewinnt", async () => {
+    const { bpmAt, beatAt } = await import("../songLibrary");
+    const s1 = base();
+    expect(bpmAt(s1, 30)).toBe(120);
+    expect(beatAt(s1, 60)).toBeCloseTo(120, 5); // 120 BPM → 2 Schläge/Sek * 60
+
+    const s2 = base({ tempoMap: [{ atSec: 0, bpm: 120 }, { atSec: 30, bpm: 140 }] });
+    expect(bpmAt(s2, 10)).toBe(120);
+    expect(bpmAt(s2, 40)).toBe(140);
+    // 30s@120 = 60 beats + 10s@140 = 23.333 beats
+    expect(beatAt(s2, 40)).toBeCloseTo(60 + (10 * 140) / 60, 4);
+  });
+
+  it("snapshotSong/restoreSongSnapshot: Snapshot-Liste bleibt, Inhalt wird wiederhergestellt", async () => {
+    const { snapshotSong, restoreSongSnapshot } = await import("../songLibrary");
+    const v1 = base({ meta: { ...base().meta, title: "Original" } });
+    const snapped = snapshotSong(v1, "user", "vor Experiment");
+    expect(snapped.versions).toHaveLength(1);
+    // Titel ändern (arbeitender Song)
+    const edited: SongObject = { ...snapped, meta: { ...snapped.meta, title: "Experiment" } };
+    // Restore des Snapshots → wieder "Original", versions-Liste bleibt erhalten
+    const restored = restoreSongSnapshot(edited, 0);
+    expect(restored).not.toBeNull();
+    expect(restored!.meta.title).toBe("Original");
+    expect(restored!.versions).toHaveLength(1);
+    expect(restoreSongSnapshot(edited, 99)).toBeNull();
+  });
+
+  it("license-Feld wandert über Backup-Roundtrip (validateSong)", async () => {
+    const { validateSong } = await import("../songLibrary");
+    const s = base({ meta: { ...base().meta, license: "CC-BY-4.0" } });
+    const json = JSON.parse(JSON.stringify(s)) as SongObject;
+    expect(validateSong(json)).toHaveLength(0); // keine Validierungsfehler
+    expect(json.meta.license).toBe("CC-BY-4.0");
   });
 });

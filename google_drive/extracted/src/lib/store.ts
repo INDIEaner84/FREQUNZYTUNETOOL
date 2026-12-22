@@ -2,7 +2,7 @@
  * Zentraler App-Store (useSyncExternalStore) + Orchestrierung des Datenflusses:
  * Import → Dekodierung → Analyse → Befunde → Regel-Engine → DSP → Re-Analyse → QA → Export.
  */
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { analyzeAudio, computeWavePeaks, type Analysis } from "./audio/analysis";
 import { BRAINWAVE_PRESETS, mixBrainwaveIntoTrack, synthesizeBrainwave, type BrainwaveLayer } from "./audio/brainwave";
 import { generateDemoTrack, type DemoVariant } from "./audio/demo";
@@ -35,8 +35,7 @@ import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, d
 import {
   addSongCue, buildSongFromTrack, fileSourceRef, removeSongCue, songIdFor, validateSong,
   updateSongMeta, setSongAnalysis, rememberSongTab, tabForSong,
-  type SongContext, type SongContextTab, type SongObject,
-} from "./songLibrary";
+  type SongContext, type SongContextTab, type SongObject, restoreSongSnapshot, snapshotSong } from "./songLibrary";
 import { sectionConfidence } from "./audio/deckFeatures";
 import { applyAttempt } from "./learning/engine";
 import type { LearningState } from "./learning/types";
@@ -351,7 +350,88 @@ export function toast(msg: string, kind: Toast["kind"] = "ok"): void {
 }
 
 /* ---------------- Navigation ---------------- */
-export const setPage = (page: PageId): void => set({ page });
+/** Song-Snapshot speichern (P1.4) – mit History-Eintrag. */
+export function snapshotSongById(id: string, note?: string): void {
+  const song = state.songs.find((x) => x.id === id);
+  if (!song) return;
+  const next = snapshotSong(song, "user", note);
+  upsertSongLocal(next);
+  toast("Song-Snapshot gespeichert.");
+}
+
+/** Snapshot wiederherstellen (P1.4) – Original wird ersetzt, Snapshot-Liste bleibt. */
+export function restoreSongSnapshotById(id: string, index: number): boolean {
+  const song = state.songs.find((x) => x.id === id);
+  if (!song) return false;
+  const restored = restoreSongSnapshot(song, index);
+  if (!restored) return false;
+  upsertSongLocal(restored);
+  toast("Snapshot wiederhergestellt.");
+  return true;
+}
+
+/**
+ * Set-Analyse (P4.1): Energie-/BPM-/Harmonieverlauf aus ECHTEN Set-Daten
+ * (transitions[] + Playlist-Energie). Keine Simulation – nur gespeicherte Werte.
+ */
+export function getSetAnalysis(): {
+  transitions: number;
+  avgBpmDelta: number;
+  keyPath: string[];
+  avgKeyDistance: number | null;
+  energyPath: { name: string; energy: number }[];
+} | null {
+  const tr = state.transitions;
+  if (tr.length === 0 && state.playlist.length === 0) return null;
+  const avgBpmDelta = tr.length
+    ? tr.reduce((a, t) => a + Math.abs(t.bpmTo - t.bpmFrom), 0) / tr.length
+    : 0;
+  const keyPath: string[] = [];
+  for (const t of tr) {
+    if (t.keyFrom) keyPath.push(t.keyFrom);
+    if (t.keyTo) keyPath.push(t.keyTo);
+  }
+  const dists = tr.map((t) => t.keyDistance).filter((d): d is number => d != null);
+  const avgKeyDistance = dists.length ? dists.reduce((a, b) => a + b, 0) / dists.length : null;
+  const energyPath = state.playlist
+    .map((t) => ({ name: t.name, energy: t.energy ?? 0 }))
+    .filter((e) => e.energy > 0);
+  return { transitions: tr.length, avgBpmDelta, keyPath, avgKeyDistance, energyPath };
+}
+
+/** Set-Analyse als kompakte Toast-Zusammenfassung (echte Daten). */
+export function showSetAnalysis(): void {
+  const a = getSetAnalysis();
+  if (!a) {
+    toast("Noch keine Set-Daten – spiele einige Übergänge ein oder lade Tracks.");
+    return;
+  }
+  const parts = [`${a.transitions} Übergänge`];
+  if (a.transitions > 0) parts.push(`Ø BPM-Δ ${a.avgBpmDelta.toFixed(1)}`);
+  if (a.avgKeyDistance != null) parts.push(`Ø Camelot-Distanz ${a.avgKeyDistance.toFixed(1)}`);
+  if (a.energyPath.length > 0) {
+    const e = a.energyPath;
+    parts.push(`Energie ${e[0]?.energy.toFixed(2)} → ${e[e.length - 1]?.energy.toFixed(2)}`);
+  }
+  toast(`Set-Analyse: ${parts.join(" · ")}`);
+}
+
+const PAGE_IDS: readonly PageId[] = ["studio", "analyse", "musik", "tuning", "mastering", "referenz", "playlist", "presets", "projekte", "einstellungen", "hilfe", "capture", "creative", "jam", "ueben", "academy"];
+
+/** URL-Hash (#/seite) auslesen – Grundlage für Back/Refresh/Deep-Links (P2.3). */
+export function pageFromHash(): PageId | null {
+  if (typeof location === "undefined") return null;
+  const raw = location.hash.replace(/^#\/?/, "");
+  return (PAGE_IDS as readonly string[]).includes(raw) ? (raw as PageId) : null;
+}
+
+export const setPage = (page: PageId): void => {
+  set({ page });
+  // Hash nachziehen (nur wenn abweichend, um Events zu vermeiden)
+  if (typeof location !== "undefined" && location.hash !== `#/${page}`) {
+    location.hash = `#/${page}`;
+  }
+};
 
 /* ---------------- Import & Analyse ---------------- */
 
@@ -1298,7 +1378,14 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
   if (fresh.meta.album && fresh.meta.album !== existing.meta.album) metaPatch.album = fresh.meta.album;
   if (fresh.meta.genre && fresh.meta.genre !== existing.meta.genre) metaPatch.genre = fresh.meta.genre;
   if (fresh.meta.timeSignature && !existing.meta.timeSignature) metaPatch.timeSignature = fresh.meta.timeSignature;
+  if (fresh.meta.license && !existing.meta.license) metaPatch.license = fresh.meta.license;
   if (Object.keys(metaPatch).length) out = updateSongMeta(out, metaPatch, now);
+  if ((!out.tempoMap || out.tempoMap.length === 0) && fresh.tempoMap && fresh.tempoMap.length > 0) {
+    out = { ...out, tempoMap: fresh.tempoMap };
+  }
+  if ((!out.versions || out.versions.length === 0) && fresh.versions && fresh.versions.length > 0) {
+    out = { ...out, versions: fresh.versions };
+  }
   if (fresh.analysis) {
     const changed =
       (fresh.analysis.bpm != null && fresh.analysis.bpm !== existing.analysis?.bpm) ||
@@ -2443,8 +2530,5 @@ export function useApp(): AppState {
 }
 
 /** rAF-basierter Positions-Hook für flüssige Playheads. */
-export function usePlayPosition(): number {
-  const cb = useCallback(() => player.currentTime(), []);
-  void cb;
-  return player.currentTime();
-}
+/* usePlayPosition entfernt: aktiver Positions-Hook ist usePlayhead aus @/ui/transport
+ * (18 Nutzer); dieser tote Zwillings-Hook lieferte keine Re-Rendering-Aktualisierung. */

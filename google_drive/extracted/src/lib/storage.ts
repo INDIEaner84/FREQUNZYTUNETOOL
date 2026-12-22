@@ -173,6 +173,20 @@ export const idb = {
   },
 };
 
+/**
+ * Speicher-Persistenz anfragen (P0.1): schützt IDB vor Browser-Eviction.
+ * Rückgabe: "persisted" | "prompt" | "denied" | "unsupported" (ehrlich).
+ */
+export async function storagePersist(): Promise<"persisted" | "prompt" | "denied" | "unsupported"> {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      if (await navigator.storage.persist()) return "persisted";
+      return "prompt";
+    }
+  } catch { /* nicht unterstützt */ }
+  return "unsupported";
+}
+
 export async function storageEstimate(): Promise<{ usage: number; quota: number } | null> {
   try {
     if (navigator.storage?.estimate) {

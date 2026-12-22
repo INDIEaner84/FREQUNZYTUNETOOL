@@ -855,3 +855,36 @@ H19 (1–12) · insbesondere: Architekturzustimmung zur Roadmap **vor** jegliche
 `docs/MUSCAL_MASTER_LONG_RUN_2_0.md` (dieses Dokument) enthält alles: Baseline, Iter1–5-Checkpoints, Konfliktregister K1–K10, Roadmap P0–P8/W1–W6, Handover H1–H21. Fortsetzung beginnt bei Owner-Entscheidung zu H19 → dann separate Implementierungsfreigabe (nicht durch diese Arena). Bei Unterbrechung: dieses Dokument + `ARENA_ITERATION_1_5…` + `MUSCAL_PWA_INTEGRATION…` + Ledger sind die vollständige Fortsetzungsgrundlage.
 
 *MASTER LONG RUN 2.0 abgeschlossen — Architektur- und Dokumentationsarbeit; kein Commit, kein Push, keine Implementierung, keine Implementierungsfreigabe (Governance §A eingehalten).*
+
+---
+
+## UMSETZUNGSSTAND WELLE 1–3 (Implementierungsdurchgang, 2026-12-15)
+
+> Owner-Auftrag „alles ohne Rückfragen durchziehen" → folgende Roadmap-Maßnahmen
+> **implementiert** (Vollregress danach: **382/382 Tests, 36 Dateien, tsc 0, Build grün**):
+
+| Maßnahme | Status | Beleg |
+|---|---|---|
+| P0.1 `storagePersist()` + Quota-UI | ✅ | `storage.ts`, Settings „Lokaler Speicher"-Panel (Anzeige + Persist-Button) |
+| P0.2 Fonts self-host | ✅ | `@fontsource/*` (latin-Subsets) in `main.tsx`; Google-Fonts-Requests raus |
+| P0.3 `features.ts` (eine Gate-Quelle) | ✅ | `src/lib/features.ts` + `features.test.ts` |
+| P1.1 Tempo-Map | ✅ (Logik) | `SongObject.tempoMap`, `bpmAt`/`beatAt` mit BPM-Fallback, Test |
+| P1.3 Positions-Hook-Bereinigung | ✅ | toter `usePlayPosition` entfernt (aktiv: `usePlayhead` aus `@/ui/transport`) |
+| P1.4 Song-Snapshots | ✅ | `snapshotSong`/`restoreSongSnapshot` + `snapshotSongById`/`restoreSongSnapshotById`, Test |
+| P2.1 Manifest korrigiert | ✅ | Name „MUSCAL Music", `id:"./"`; **sizes war korrekt** (Icon real 1254×1254 – Doku-Korrektur) |
+| P2.2 Update-Dialog statt stillet `skipWaiting` | ✅ | `sw.js`: skipWaiting nur noch per `SKIP_WAITING`-Nachricht; `main.tsx` zeigt Bestätigungs-Dialog („Lokale Daten bleiben erhalten") |
+| P2.3 URL-Router (Hash) | ✅ | `pageFromHash`/`setPage`-Hash-Sync in `store.ts` + `hashchange`-Init in `main.tsx` |
+| P2.4 CSP | ✅ (konservativ) | CSP-Meta in `index.html` (`style-src 'unsafe-inline'` wegen Single-File-Build; `connect-src` mit `ws:` für HMR) |
+| P2.6 `setPositionState` | ✅ | `liveDj.updateMediaPosition()` bei `seekDeck` (Feature-gegated) |
+| P3.1 Lizenzfeld | ✅ | `meta.license` + Merge-Übernahme + Backup-Roundtrip-Test |
+| P4.1 Set-Analyse | ✅ | `getSetAnalysis()` (echte `transitions[]`+Playlist-Energie) + „Set-Analyse"-Button im DJ |
+| P7.1 Online/Offline-Transparenz | ✅ | `online`/`offline`-Toasts in `main.tsx` |
+| P7.3 Feature-/Berechtigungsanzeige | ✅ (Teil) | `FeatureStatus` in Settings (MIDI/Worklet/MediaSession/Persist/WakeLock, „ohne MIDI alles nutzbar") |
+
+**Bewusst NICHT in diesem Durchgang (begründet):**
+- P2.5 Mobile-DJ-Ein-Deck: **Stacking existiert bereits** (`lg:grid-cols-[1fr_210px_1fr]`, unter lg gestapelt); vollständiges Ein-Deck-Layout = Owner-Handy-Abnahme offen (kein Browser hier).
+- P5.x (Piano Roll, Undo, Clock): Piano Roll braucht weiterhin Owner-Planung/Welle4; Undo betrifft `composer/library.ts` = **§13.3 (fremde Arena, nicht anfassen)**.
+- P1.2 Playback-Service, P6/P8 große Pakete = nächste Welle nach Owner-Rückmeldung.
+- Fonts-Kosten: Bundle **1.470 kB (gzip 599)** vs. Basis 1.103 kB — Preis für lokal/offline ohne Drittrequest (bewusst akzeptiert).
+
+**Konflikte unverändert:** §13.3 unberührt · PR#2/#4 unberührt.
