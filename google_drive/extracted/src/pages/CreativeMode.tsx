@@ -37,6 +37,9 @@ import {
   resolveControlChange, setBinding,
   type ControllerMapping, type TransportAction,
 } from "@/lib/composer/controllerMapping";
+import {
+  JITTER_GATE_MS, measureTimerJitter, type JitterStats,
+} from "@/lib/composer/latencyGate";
 import { useLicense } from "@/lib/useLicense";
 import {
   exportLoopSlotWav, setExperienceMode, setPage, toast, togglePlayground,
@@ -350,6 +353,23 @@ export default function CreativeMode() {
   const saveCtrlMap = useCallback((next: ControllerMapping) => {
     setCtrlMap(next);
     void idb.putControllerMap(next).catch(() => { /* still, UI bleibt responsiv */ });
+  }, []);
+
+  /* --- §13.1 Latenz-/Jitter-Gate (Scheduling-Messung, 5 s) --- */
+  const [jitterResult, setJitterResult] = useState<JitterStats | null>(null);
+  const [jitterRunning, setJitterRunning] = useState(false);
+  const startJitterMeasurement = useCallback(async () => {
+    setJitterRunning(true);
+    try {
+      const stats = await measureTimerJitter({ durationMs: 5000, intervalMs: 100 });
+      setJitterResult(stats);
+      toast(stats.stable
+        ? `Jitter-Gate bestanden: P95 ${stats.p95ErrMs.toFixed(1)} ms ≤ ${stats.gateMs} ms.`
+        : `Jitter-Gate NICHT bestanden: P95 ${stats.p95ErrMs.toFixed(1)} ms > ${stats.gateMs} ms.`,
+        stats.stable ? "ok" : "warn");
+    } finally {
+      setJitterRunning(false);
+    }
   }, []);
   const [lastTap, setLastTap] = useState<{ ms: number; rating: string; dir: string } | null>(null);
   const [rhythmScore, setRhythmScore] = useState(0);
@@ -1018,6 +1038,48 @@ export default function CreativeMode() {
               <Icon name="refresh" size={12} /> Vorschläge zurücksetzen
             </Btn>
           </div>
+        </div>
+      </Panel>
+
+      {/* ============================================================ */}
+      {/* 2d. LATENZ-/JITTER-GATE (§13.1 – Scheduling, ehrlich abgegrenzt) */}
+      {/* ============================================================ */}
+      <Panel title="Latenz-Gate · Scheduling-Jitter (§13.1)" icon="zap" tone="text-amb">
+        <div className="p-2.5 grid gap-2">
+          <span className="text-[10px] text-mut">
+            Misst den Timer-/Scheduling-Jitter im Browser (Ist-Abstände geplanter Callbacks über 5 s).
+            <strong className="text-ink"> Keine Audio-Ausgabe-Latenz</strong> – die messbar erst der
+            native Takt-Dienst liefert (Phase E). Gate: P95-Fehler ≤ {JITTER_GATE_MS} ms =
+            brauchbar für Web-Scheduling.
+          </span>
+          <div className="flex items-center gap-3">
+            <Btn kind="ghost" disabled={jitterRunning} onClick={() => void startJitterMeasurement()}>
+              <Icon name="zap" size={12} />
+              {jitterRunning ? "Misse … (5 s)" : "Jitter messen (5 s)"}
+            </Btn>
+            {jitterResult && (
+              <span className="num text-[10.5px]">
+                <span className="text-dim">Mean</span>{" "}
+                <span className="text-ink">{jitterResult.meanErrMs.toFixed(1)} ms</span>
+                <span className="text-dim"> · Max</span>{" "}
+                <span className="text-ink">{jitterResult.maxErrMs.toFixed(1)} ms</span>
+                <span className="text-dim"> · P95</span>{" "}
+                <span className={jitterResult.stable ? "text-teal" : "text-red"}>
+                  {jitterResult.p95ErrMs.toFixed(1)} ms
+                </span>
+                <span className="text-dim"> · n={jitterResult.count}</span>
+                <span className={jitterResult.stable ? "text-teal" : "text-red"}>
+                  {" "}· Gate {jitterResult.stable ? "✓" : "✗"}
+                </span>
+              </span>
+            )}
+          </div>
+          {jitterResult && !jitterResult.stable && (
+            <span className="text-[10px] text-amb">
+              P95 über dem Gate: Scheduling unter Last instabil – native Takt-Dienst-Option
+              (Phase E) gemäß §13.1 prüfen; kein Anspruch auf sub-ms-Audio-Latenz.
+            </span>
+          )}
         </div>
       </Panel>
 
