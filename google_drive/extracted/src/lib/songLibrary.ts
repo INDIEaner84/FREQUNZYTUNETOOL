@@ -450,7 +450,7 @@ export const SONG_CONTEXT_TABS: readonly SongContextTabDef[] = [
   { id: "jam", label: "Jam", page: "jam" },
   { id: "composer", label: "Composer", page: "creative" },
   { id: "dj", label: "DJ-Mix", page: "playlist" },
-  { id: "lernen", label: "Lernen", page: "hilfe" },
+  { id: "lernen", label: "Lernen", page: "academy" },
 ];
 
 export interface SongContext {

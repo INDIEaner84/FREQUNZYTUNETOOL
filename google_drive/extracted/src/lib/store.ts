@@ -37,6 +37,10 @@ import {
   type SongContext, type SongContextTab, type SongObject,
 } from "./songLibrary";
 import { sectionConfidence } from "./audio/deckFeatures";
+import { applyAttempt } from "./learning/engine";
+import type { LearningState } from "./learning/types";
+import { exerciseById } from "./learning/catalog";
+import { recordSongLearning } from "./songLibrary";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
 import { encodeWav } from "./audio/wav";
@@ -109,7 +113,7 @@ export interface OneClickImproveState {
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
 }
 
-export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam" | "ueben";
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam" | "ueben" | "academy";
 
 export interface AppState {
   experienceMode: ExperienceMode;
@@ -164,6 +168,10 @@ export interface AppState {
   songs: SongObject[];
   /** P2: kontextuelle Navigation – aktiver Song + Tab (sessionlokal). */
   songContext: SongContext;
+  /** P5 Academy: Fortschritt je Übung (eine Quelle, IDB v7). */
+  learningState: LearningState;
+  /** Letzte Scores je Übung (max. 10) für adaptiveNextLevel. */
+  learningHistory: Record<string, number[]>;
   /** P2: zuletzt gewählter Tab je Song (Wiederherstellung beim Zurückkehren). */
   songTabs: Record<string, SongContextTab>;
   mixConfig: PlaylistMixConfig;
@@ -237,6 +245,8 @@ let state: AppState = {
   playlist: [],
   songs: [],
   songContext: { songId: null, tab: "uebersicht" },
+  learningState: { progress: {} },
+  learningHistory: {},
   songTabs: {},
   mixConfig: { ...DEFAULT_MIX_CONFIG },
   mixResult: null,
@@ -1329,6 +1339,35 @@ async function syncDeckCuesToSong(id: DeckId): Promise<void> {
     }
     if (out !== song) upsertSongLocal(out);
   } catch { /* still */ }
+}
+
+/**
+ * P5 Academy: Versuch werten und speichern – applyAttempt (Stufe/Bestwert/
+ * Streak) + IDB-Persistenz. Bei gesetztem Songkontext wird der Lernstand
+ * am Song verankert (P1 recordSongLearning, Skala 0..1).
+ */
+export function recordLearningAttempt(exerciseId: string, score: number): void {
+  const ex = exerciseById(exerciseId);
+  const level = ex?.level ?? 1;
+  const prev = state.learningState;
+  const hist = [...(state.learningHistory[exerciseId] ?? []), score].slice(-10);
+  const next = applyAttempt(prev, { id: exerciseId, level }, score, hist.slice(0, -1), Date.now());
+  set({ learningState: next, learningHistory: { ...state.learningHistory, [exerciseId]: hist } });
+  void idb.putLearning({ id: "state", progress: next.progress }).catch(() => { /* ohne indexedDB still */ });
+
+  const songId = state.songContext.songId;
+  if (songId) {
+    const song = state.songs.find((x) => x.id === songId);
+    if (song) upsertSongLocal(recordSongLearning(song, exerciseId, score / 100));
+  }
+}
+
+/** P5: Lernstand beim Start aus IDB laden (eine Quelle). */
+export async function loadLearningFromStore(): Promise<void> {
+  try {
+    const rec = await idb.getLearning();
+    if (rec?.progress) set({ learningState: { progress: rec.progress } });
+  } catch { /* ohne indexedDB: leerer Stand */ }
 }
 
 /**

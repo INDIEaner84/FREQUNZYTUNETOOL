@@ -6,6 +6,7 @@ import { THEMES, type ThemeId } from "@/ui/theme";
 import type { ComposerProject } from "@/lib/composer/projectModel";
 import type { ControllerMapping } from "@/lib/composer/controllerMapping";
 import type { SongObject } from "@/lib/songLibrary";
+import type { LearningState } from "@/lib/learning/types";
 
 /** Gültige Theme-IDs (Theme Engine) – für Fallback bei ungültigen Werten. */
 const VALID_THEMES = new Set<string>(THEMES.map((t) => t.id));
@@ -85,8 +86,14 @@ export interface StoredJam {
   cells: Record<string, boolean>;
 }
 
+/** P5: einzelner Fortschritts-Eintrag im learning-Store (eine Quelle). */
+interface LearningRecord {
+  id: "state";
+  progress: LearningState["progress"];
+}
+
 const DB_NAME = "indieaner-studio";
-const DB_VERSION = 6; // v4 composer (A2); v5 controllerMap (§13.4); v6 songs (Ecosystem P1)
+const DB_VERSION = 7; // v4 composer (A2); v5 controllerMap (§13.4); v6 songs (P1); v7 learning (P5)
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 function openDb(): Promise<IDBDatabase> {
@@ -102,6 +109,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains("composer")) db.createObjectStore("composer", { keyPath: "id" });
       if (!db.objectStoreNames.contains("controllerMap")) db.createObjectStore("controllerMap", { keyPath: "id" });
       if (!db.objectStoreNames.contains("songs")) db.createObjectStore("songs", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("learning")) db.createObjectStore("learning", { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -141,6 +149,8 @@ export const idb = {
   putControllerMap: (m: ControllerMapping) => tx("controllerMap", "readwrite", (s) => void s.put(m)),
   getControllerMap: (id: string) => tx<ControllerMapping>("controllerMap", "readonly", (s) => s.get(id) as IDBRequest<ControllerMapping>),
   putSong: (song: SongObject) => tx("songs", "readwrite", (s) => void s.put(song)),
+  putLearning: (rec: LearningRecord) => tx("learning", "readwrite", (s) => void s.put(rec)),
+  getLearning: () => tx<LearningRecord | undefined>("learning", "readonly", (s) => s.get("state") as IDBRequest<LearningRecord | undefined>),
   getSong: (id: string) => tx<SongObject>("songs", "readonly", (s) => s.get(id) as IDBRequest<SongObject>),
   listSongs: () => tx<SongObject[]>("songs", "readonly", (s) => s.getAll() as IDBRequest<SongObject[]>),
   deleteSong: (id: string) => tx("songs", "readwrite", (s) => void s.delete(id)),
