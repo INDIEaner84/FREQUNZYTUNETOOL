@@ -3,10 +3,11 @@
  */
 import { describe, it, expect } from "vitest";
 import {
-  addSongCue, addSongSection, buildSongFromTrack, createSongObject, fileSourceRef, linkMidiRef,
+  addSongCue, addSongNote, addSongSection, ANALYSIS_VERSION, buildSongFromTrack,
+  createSongObject, fileSourceRef, linkMidiRef,
   rememberSongTab, tabDef, tabForSong, SONG_CONTEXT_TABS,
-  recordSongLearning, removeSongCue, removeSongSection, renameSongSection,
-  setSongAnalysis, songIdFor, updateSongMeta, updateSongSection, validateSong,
+  recordSongLearning, removeSongCue, removeSongNote, removeSongSection, renameSongSection,
+  setSongAnalysis, songIdFor, toTimeMarkers, updateSongMeta, updateSongSection, validateSong,
 } from "../songLibrary";
 
 const makeSong = () => createSongObject({
@@ -71,7 +72,9 @@ describe("Analyse & Konfidenz (eine Pipeline, nichts erfinden)", () => {
       bpm: 124, keyPc: 7, keyMode: "Dur", camelot: "9B", confidence: 0.83,
     }, 2000);
     expect(s.analysis).toEqual({
-      bpm: 124, keyPc: 7, keyMode: "Dur", camelot: "9B", confidence: 0.83, analyzedAt: 2000,
+      bpm: 124, keyPc: 7, keyMode: "Dur", camelot: "9B", confidence: 0.83,
+      analysisVersion: ANALYSIS_VERSION, // Konsolidierung: Re-Analyse-Nachweis
+      analyzedAt: 2000,
     });
   });
 
@@ -247,5 +250,87 @@ describe("P6: ChangeEvents (wer/was/wann)", () => {
       bpm: 100, keyPc: 5, keyMode: "Moll" as const, camelot: { code: "4A" },
     }, "file:B.wav:1:1", 5);
     expect(validateSong({ ...base, history: [...base.history, { at: 1, what: "x", by: "system" }] })).toEqual([]);
+  });
+});
+
+describe("Konsolidierung A: chords/notes/analysisVersion", () => {
+  const track = {
+    id: "pl_k", name: "K.wav", duration: 90, sampleRate: 44100,
+    bpm: 120, keyPc: 0, keyMode: "Dur" as const, camelot: { code: "8B" },
+    chords: [
+      { t: 0, dur: 4, label: "C", conf: 0.8 },
+      { t: 4, dur: 4, label: "G", conf: 0.7 },
+    ],
+    structure: [{ startSec: 0, endSec: 30, label: "Part 1", confidence: 0.6 }],
+  };
+
+  it("buildSongFromTrack übernimmt chords (B-Klasse) mit Konfidenz", () => {
+    const song = buildSongFromTrack(track, "file:K.wav:1:1", 1);
+    expect(song.chords).toHaveLength(2);
+    expect(song.chords![1]).toMatchObject({ label: "G", conf: 0.7 });
+    expect(validateSong(song)).toEqual([]);
+  });
+
+  it("setSongAnalysis trägt analysisVersion (Re-Analyse-Nachweis)", () => {
+    const song = buildSongFromTrack(track, "file:K.wav:1:1", 1);
+    const withA = setSongAnalysis(song, { bpm: 121, confidence: 0.88 }, 5);
+    expect(withA.analysis?.analysisVersion).toBe(ANALYSIS_VERSION);
+    expect(withA.analysis?.bpm).toBe(121);
+  });
+
+  it("Notizen: anlegen, verankern, entfernen (C-Klasse, immutable)", () => {
+    const song = buildSongFromTrack(track, "file:K.wav:1:1", 1);
+    const withNote = addSongNote(song, "  Bridge prüfen ", 42);
+    expect(withNote.notes).toHaveLength(1);
+    expect(withNote.notes![0]).toMatchObject({ text: "Bridge prüfen", sec: 42 });
+    expect(withNote.history.at(-1)?.what).toContain("Notiz hinzugefügt");
+    expect(validateSong(withNote)).toEqual([]);
+    // leere Notiz = no-op
+    expect(addSongNote(withNote, "   ")).toBe(withNote);
+    const removed = removeSongNote(withNote, withNote.notes![0].id);
+    expect(removed.notes).toHaveLength(0);
+    expect(song.notes ?? []).toHaveLength(0); // Original unverändert
+  });
+});
+
+describe("Konsolidierung B: TimeMarker-Vertrag", () => {
+  it("toTimeMarkers liefert alle Marker mit EINER songId, sortiert", () => {
+    let song = buildSongFromTrack({
+      id: "pl_tm", name: "TM.wav", duration: 60, sampleRate: 44100,
+      bpm: 120, keyPc: 5, keyMode: "Moll" as const, camelot: { code: "4A" },
+      cuePoints: [{ label: "Start", timeSec: 0 }],
+      structure: [{ startSec: 0, endSec: 30, label: "A", confidence: 0.6 }],
+      chords: [{ t: 0, dur: 4, label: "Am", conf: 0.75 }],
+    }, "file:TM.wav:1:1", 1);
+    song = addSongNote(song, "Hook", 12);
+    song = { ...song, midiRefs: [{ patternId: "p1", versionIdx: 0, offsetSec: 20 }] };
+
+    const markers = toTimeMarkers(song);
+    expect(markers.length).toBeGreaterThanOrEqual(5); // section+cue+chord+note+midi
+    expect(new Set(markers.map((m) => m.songId)).size).toBe(1);
+    expect(markers.map((m) => m.startSec)).toEqual([...markers.map((m) => m.startSec)].sort((a, b) => a - b));
+    const sec = markers.find((m) => m.kind === "section")!;
+    expect(sec.origin).toBe("auto");
+    expect(sec.confidence).toBe(0.6);
+    expect(sec.analysisVersion).toBeDefined();
+    const note = markers.find((m) => m.kind === "note")!;
+    expect(note.origin).toBe("user");
+    expect(note.label).toBe("Hook");
+    const midi = markers.find((m) => m.kind === "midi")!;
+    expect(midi.startSec).toBe(20);
+    const chord = markers.find((m) => m.kind === "chord")!;
+    expect(chord.endSec).toBe(4);
+  });
+
+  it("manuelle Sections werden als user-Marker markiert (kein Auto-Claim)", () => {
+    let song = buildSongFromTrack({
+      id: "pl_tm2", name: "T2.wav", duration: 40, sampleRate: 44100,
+      bpm: 100, keyPc: 0, keyMode: "Dur" as const, camelot: { code: "8B" },
+    }, "file:T2.wav:1:1", 1);
+    song = addSongSection(song, { startSec: 10, endSec: 20, label: "Mein Break", origin: "manual" }, 9);
+    const markers = toTimeMarkers(song);
+    const manual = markers.find((m) => m.kind === "section" && m.label === "Mein Break")!;
+    expect(manual.origin).toBe("user");
+    expect(manual.method).toBeUndefined(); // keine Analyse-Erfindung
   });
 });

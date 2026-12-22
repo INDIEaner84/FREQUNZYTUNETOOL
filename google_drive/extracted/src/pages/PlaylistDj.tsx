@@ -24,6 +24,7 @@ import {
   djSetShuffle, djTogglePlay, djTriggerTransitionNow, djStartLiveTransitionNow, exportMixCueSheet,
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
+  loadTransitionsFromStore, saveTransitionFromDecks, deleteTransition,
   movePlaylistTrack, player, randomizePlaylistTransitions, recalculateTransitionAt,
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
@@ -31,8 +32,9 @@ import {
   loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage,
 } from "@/lib/store";
 import {
-  addSongCue, addSongSection, removeSongCue, removeSongSection,
-  renameSongSection, updateSongMeta, tabDef, tabForSong, SONG_CONTEXT_TABS,
+  addSongCue, addSongNote, addSongSection, removeSongCue, removeSongNote,
+  removeSongSection, renameSongSection, updateSongMeta, tabDef, tabForSong,
+  SONG_CONTEXT_TABS,
 } from "@/lib/songLibrary";
 import { snapToBeat } from "@/lib/audio/deckFeatures";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
@@ -253,6 +255,12 @@ export default function PlaylistDj() {
 
   const [viewMode, setViewMode] = useState<"library" | "composition">("composition");
   const [histOpen, setHistOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [transType, setTransType] = useState<TransitionType>("equal_power");
+  const [transDur, setTransDur] = useState(4);
+  const [transMsg, setTransMsg] = useState<string | null>(null);
+
+  useEffect(() => { void loadTransitionsFromStore(); }, []);
   const [exportBits, setExportBits] = useState<16 | 24 | 32>(24);
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string>("Alle");
@@ -414,6 +422,73 @@ export default function PlaylistDj() {
       {/* ============================================================ */}
       {/* 2. MUSCAL MIX INTELLIGENCE: PERSÖNLICHKEIT & DRAMATURGIE     */}
       {/* ============================================================ */}
+      {/* Konsolidierung: Übergangsobjekte – Fakten statt „gut/schlecht“ */}
+      <Panel title="Übergangsobjekte (A → B)" right={
+        <div className="flex items-center gap-2">
+          <select value={transType} onChange={(e) => setTransType(e.target.value as TransitionType)}
+            className="bg-bg border border-line rounded px-1.5 py-1 text-[10.5px] text-ink">
+            {TRANSITION_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+          <label className="num text-[10.5px] text-mut flex items-center gap-1">
+            {transDur.toFixed(1)} s
+            <input type="range" min={1} max={12} step={0.5} value={transDur}
+              onChange={(e) => setTransDur(Number(e.target.value))} className="w-24" />
+          </label>
+          <Btn kind="primary" className="h-7 text-[11px]"
+            onClick={() => {
+              const ok = saveTransitionFromDecks(transType, transDur);
+              setTransMsg(ok ? "gespeichert" : "beide Decks brauchen einen Track");
+              window.setTimeout(() => setTransMsg(null), 2000);
+            }}>
+            Übergang speichern
+          </Btn>
+          {transMsg && <span className="num text-[10px] text-teal">{transMsg}</span>}
+        </div>
+      }>
+        <div className="px-3.5 pb-3">
+          {app.transitions.length === 0 ? (
+            <p className="text-[11px] text-dim">
+              Noch keine Übergänge gespeichert. Positionen/BPM/Tonart beider Decks werden als
+              Fakten archiviert – ohne Qualitätsbehauptung.
+            </p>
+          ) : (
+            <ul className="grid gap-1">
+              {app.transitions.slice(0, 8).map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center gap-2 border-t border-line/50 pt-1 text-[11px]">
+                  <span className="text-ink truncate max-w-48" title={t.fromTrackName}>{t.fromTrackName}</span>
+                  <span className="text-dim">→</span>
+                  <span className="text-ink truncate max-w-48" title={t.toTrackName}>{t.toTrackName}</span>
+                  <span className="num text-[10px] px-1.5 py-0.5 rounded border border-line text-mut">
+                    {TRANSITION_TYPES.find((x) => x.id === t.type)?.short ?? t.type}
+                  </span>
+                  <span className="num text-[10px] text-dim">
+                    Δ{Math.abs(t.bpmTo - t.bpmFrom).toFixed(1)} BPM
+                    {t.keyFrom && t.keyTo && (
+                      <> · Key {t.keyFrom}→{t.keyTo}
+                        {t.keyDistance != null ? ` (Δ${t.keyDistance})` : ""}
+                      </>
+                    )}
+                    · {t.fromSec.toFixed(0)}s→{t.toSec.toFixed(0)}s · {t.durSec.toFixed(1)} s
+                  </span>
+                  <span className="ml-auto flex gap-1.5">
+                    <button type="button" disabled={djSnap.transitioning}
+                      onClick={() => djStartLiveTransitionNow(t.durSec, t.type)}
+                      title="Diesen Übergang jetzt als XF-Rampe ausführen"
+                      className="num text-[10px] px-1.5 py-0.5 rounded border border-line text-mut hover:text-ink disabled:opacity-40">
+                      Anwenden
+                    </button>
+                    <button type="button" onClick={() => deleteTransition(t.id)}
+                      aria-label="Übergang löschen"
+                      className="num text-[10px] px-1.5 py-0.5 rounded border border-line text-mut hover:text-red">
+                      ×
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Panel>
       <Panel title="MUSCAL Mix Intelligence – Persönlichkeit & Dramaturgie" icon="zap" tone="text-teal" term="mix_personality"
         right={
           <div className="flex items-center gap-2 text-[10px]">
@@ -813,7 +888,55 @@ export default function PlaylistDj() {
                                     ＋ Cue @{Math.round(playTime)}s
                                   </button>
                                 </div>
-                                <div className="text-[9.5px] text-dim">
+                                {song.chords && song.chords.length > 0 && (
+                                  <div className="text-[9.5px] text-dim mt-1.5" title="Akkordfolge aus der Analyse (B-Klasse)">
+                                    Akkorde: <span className="text-mut">
+                                      {song.chords.slice(0, 12).map((c) => c.label).join(" – ")}
+                                      {song.chords.length > 12 ? " …" : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                {/* Konsolidierung: persönliche Notizen (C-Klasse) */}
+                                <div className="mt-1.5">
+                                  <div className="text-[9.5px] text-dim uppercase tracking-wider mb-1">Notizen</div>
+                                  {(song.notes ?? []).length > 0 && (
+                                    <ul className="grid gap-0.5 mb-1">
+                                      {(song.notes ?? []).map((n) => (
+                                        <li key={n.id} className="flex items-start gap-2 text-[10.5px]">
+                                          <span className="text-mut flex-1">
+                                            {n.sec != null && (
+                                              <span className="num text-dim mr-1">@{Math.round(n.sec)}s</span>
+                                            )}
+                                            {n.text}
+                                          </span>
+                                          <button type="button" aria-label="Notiz entfernen"
+                                            onClick={() => upsertSongLocal(removeSongNote(song, n.id))}
+                                            className="text-[10px] px-1 text-dim hover:text-red">×</button>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                  <div className="flex gap-1.5">
+                                    <input value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" && noteDraft.trim()) {
+                                          upsertSongLocal(addSongNote(song, noteDraft, Math.round(playTime)));
+                                          setNoteDraft("");
+                                        }
+                                      }}
+                                      placeholder={`Notiz (optional @ ${Math.round(playTime)}s)`}
+                                      className="flex-1 bg-bg border border-line rounded px-1.5 py-1 text-[10.5px] text-ink placeholder:text-dim" />
+                                    <button type="button" disabled={!noteDraft.trim()}
+                                      onClick={() => {
+                                        upsertSongLocal(addSongNote(song, noteDraft, Math.round(playTime)));
+                                        setNoteDraft("");
+                                      }}
+                                      className="num text-[10px] px-2 py-1 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-40">
+                                      + Notiz
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="text-[9.5px] text-dim mt-1.5">
                                   <button type="button" onClick={() => setHistOpen(!histOpen)}
                                     className="underline decoration-dotted hover:text-ink">
                                     Historie ({song.history.length} Einträge)

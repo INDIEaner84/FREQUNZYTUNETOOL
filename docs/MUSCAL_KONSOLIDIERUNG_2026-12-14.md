@@ -201,4 +201,21 @@ origin ∈ auto | user
 - `docs/MUSCAL_KONSOLIDIERUNG_2026-12-14.md` (dieses Dokument) — Baseline, Matrix, Zielmodell, Timeline-Vertrag, OSS-Benchmark, Proof-Beschreibung.
 - `src/lib/__tests__/integrationProof.test.ts` — automatisierter Integrations-Proof (8 Schritte, eine Song-ID).
 
-*(Commit nur nach Owner-Freigabe.)*
+### Long-Run-Nachschlag („alles was offen ist", gleicher Tag)
+
+| Paket | Umgesetzt |
+|---|---|
+| **A Datenmodell** | `SongObject.chords[]` (B-Klasse, aus `music.chords` über `makePlaylistTrack → buildSongFromTrack`, Merge nur wenn leer), `SongObject.notes[]` + `addSongNote/removeSongNote` (C-Klasse, UI im Song-Details: Notizfeld @ Position, Liste, Löschen), `analysisVersion` (`ANALYSIS_VERSION = analyzeMusic-v1` in `SongAnalysisRef`, default in `setSongAnalysis`), `validateSong` prüft chords/notes; Chords-Anzeige im Song-Details |
+| **B Timeline-Vertrag** | `TimeMarker`/`TimeMarkerKind` + `toTimeMarkers(song)` in `songLibrary.ts` — sections/cues/chords/notes/midiRefs als eine sortierte Marker-Liste mit `songId`, `origin`, `method`, `confidence`, `analysisVersion`; Tests belegen Auto/user-Trennung |
+| **C Academy-MIDI** | MIDI-Keyboard-Eingabe über die **bestehende** `MidiEngine` (`audio/midi.ts`, keine zweite Quelle): „MIDI verbinden"-Button mit ehrlichem Status, `midiNote$`-Dispatcher; Pitch/Sequenz/Timing spielen auf echte Noten (fold auf C4..B4) |
+| **D Übergangsobjekte** | `TransitionRecipe` (Positionen, BPM, Camelot + `camelotDistance`, Typ, Dauer — **Fakten, keine Gut/Böse-Behauptung**), IDB **v8** Store `transitions`, `saveTransitionFromDecks/delete/load`, DJ-Panel „Übergangsobjekte (A → B)" mit Anwenden (= XF-Rampe) und Löschen; `parseCamelotCode` getestet |
+
+**Teststand nach Long-Run: 373/373 (34 Dateien) · tsc 0 · Build 1.096,87 kB.**
+
+## 12 · Empfohlene nächste Meilensteine (aktualisiert)
+
+- ~~SongObject `chords[]`/`notes[]`/`analysisVersion`~~ ✅ erledigt (Paket A)
+- ~~Marker-Typ als exportierten Vertrag~~ ✅ erledigt (Paket B)
+- ~~Academy-MIDI-Eingabe~~ ✅ erledigt (Paket C, Geräte-Test = Preview offen)
+- ~~Übergangsobjekt A→B~~ ✅ erledigt (Paket D, „Anwenden" = bestehende XF-Rampe)
+- **Offen:** Taktart-Erkennung (Analyse-Ausbau), Piano Roll, Preview-Abnahme (Owner), MIDI-Hardware-Test, große Bibliotheken (Index statt `find`).

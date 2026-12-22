@@ -19,7 +19,7 @@ import {
   type ParsedMeta, type UserMixPreferences,
 } from "./audio/intelligence";
 import { LiveDjPlayer, type DeckEqState, type DeckId, type LiveDjSnapshot, type RepeatMode } from "./audio/liveDj";
-import type { TransitionType } from "./audio/djmix";
+import { camelotDistance, parseCamelotCode, type TransitionRecipe, type TransitionType } from "./audio/djmix";
 import { masterBus, type PartySafeState, type RecordedSession } from "./audio/masterBus";
 import { analyzeMusic, deriveAutoCues, type MusicAnalysis } from "./audio/music";
 import {
@@ -171,6 +171,8 @@ export interface AppState {
   songContext: SongContext;
   /** P5 Academy: Fortschritt je Übung (eine Quelle, IDB v7). */
   learningState: LearningState;
+  /** Konsolidierung: gespeicherte Übergangsobjekte (IDB v8, eine Quelle). */
+  transitions: TransitionRecipe[];
   /** Letzte Scores je Übung (max. 10) für adaptiveNextLevel. */
   learningHistory: Record<string, number[]>;
   /** P2: zuletzt gewählter Tab je Song (Wiederherstellung beim Zurückkehren). */
@@ -248,6 +250,7 @@ let state: AppState = {
   songContext: { songId: null, tab: "uebersicht" },
   learningState: { progress: {} },
   learningHistory: {},
+  transitions: [],
   songTabs: {},
   mixConfig: { ...DEFAULT_MIX_CONFIG },
   mixResult: null,
@@ -1185,6 +1188,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
   let bpm = 120, keyPc = 9, keyName = "A", keyMode: "Dur" | "Moll" = "Moll";
   let music: MusicAnalysis | null = null;
   let structure: PlaylistTrack["structure"];
+  let chords: PlaylistTrack["chords"];
   let cuePoints: { label: string; timeSec: number }[] = [{ label: "Start", timeSec: bounds.startSec }];
   try {
     music = analyzeMusic(channels, sampleRate);
@@ -1197,6 +1201,10 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
       label: sec.label || `Abschnitt ${i + 1}`,
       confidence: sectionConfidence(sec, arr[i - 1] ?? null),
     }));
+    // Konsolidierung: Akkordfolge (B-Klasse) mitführen – Analyse-Ergebnis, keine Berechnung hier
+    if (music.chords.length > 0) {
+      chords = music.chords.map((c) => ({ t: c.t, dur: c.dur, label: c.label, conf: c.conf }));
+    }
   } catch { /* Fallback */ }
   const prof = deriveTrackProfile(analysis, music);
   const parsed = meta ?? parseBasicMetadata(null, name);
@@ -1238,6 +1246,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     cuePoints,
     ...(songId != null ? { songId } : {}),
     ...(structure != null ? { structure } : {}),
+    ...(chords != null ? { chords } : {}),
   };
 }
 
@@ -1316,6 +1325,17 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
       }],
     };
   }
+  if ((out.chords ?? []).length === 0 && (fresh.chords ?? []).length > 0) {
+    out = {
+      ...out,
+      chords: fresh.chords,
+      history: [...out.history, {
+        at: now,
+        what: `${fresh.chords!.length} Akkorde aus der Analyse übernommen`,
+        by: "system",
+      }],
+    };
+  }
   return out;
 }
 
@@ -1378,6 +1398,60 @@ export async function loadLearningFromStore(): Promise<void> {
     const rec = await idb.getLearning();
     if (rec?.progress) set({ learningState: { progress: rec.progress } });
   } catch { /* ohne indexedDB: leerer Stand */ }
+}
+
+/* ---------------- Konsolidierung: Übergangsobjekte (IDB v8) ---------------- */
+
+/** Übergangsobjekte laden (z. B. beim DJ-Panel-Mount). */
+export async function loadTransitionsFromStore(): Promise<void> {
+  try {
+    const list = await idb.listTransitions();
+    set({ transitions: [...list].sort((a, b) => b.createdAt - a.createdAt) });
+  } catch { /* ohne indexedDB: leer */ }
+}
+
+/**
+ * Aktuellen Übergang zwischen den beiden Decks als Objekt speichern.
+ * Es werden NUR Fakten (Positionen, BPM, Camelot) gespeichert – keine
+ * Qualitätsbehauptung. Liefert false, wenn ein Deck keinen Track hat.
+ */
+export function saveTransitionFromDecks(type: TransitionType, durSec: number): boolean {
+  const st = state;
+  const snap = st.dj;
+  const a = snap.deckA;
+  const b = snap.deckB;
+  if (!a.trackId || !b.trackId) return false;
+  const ta = st.playlist.find((t) => t.id === a.trackId);
+  const tb = st.playlist.find((t) => t.id === b.trackId);
+  if (!ta || !tb) return false;
+  const ka = parseCamelotCode(a.camelot);
+  const kb = parseCamelotCode(b.camelot);
+  const recipe: TransitionRecipe = {
+    id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: Date.now(),
+    fromTrackName: ta.name,
+    toTrackName: tb.name,
+    fromSongId: ta.songId,
+    toSongId: tb.songId,
+    fromSec: a.position,
+    toSec: b.position,
+    bpmFrom: a.bpm,
+    bpmTo: b.bpm,
+    ...(ka ? { keyFrom: ka.code } : {}),
+    ...(kb ? { keyTo: kb.code } : {}),
+    ...(ka && kb ? { keyDistance: camelotDistance(ka, kb) } : {}),
+    type,
+    durSec: Math.max(0.5, durSec),
+  };
+  void idb.putTransition(recipe).catch(() => { /* still */ });
+  set({ transitions: [recipe, ...st.transitions] });
+  return true;
+}
+
+/** Übergangsobjekt löschen. */
+export function deleteTransition(id: string): void {
+  void idb.deleteTransition(id).catch(() => { /* still */ });
+  set({ transitions: state.transitions.filter((t) => t.id !== id) });
 }
 
 /**

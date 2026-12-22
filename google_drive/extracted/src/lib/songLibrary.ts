@@ -31,6 +31,122 @@ export interface SongSection {
   origin: "auto" | "manual";
 }
 
+/** P-Konsolidierung: Akkord-Schätzung (B-Klasse) am Song – zeitlich in Sekunden. */
+export interface SongChord {
+  t: number;
+  dur: number;
+  label: string;
+  /** 0..1 aus der Analyse (ChordEstimate.conf). */
+  conf?: number;
+}
+
+/** C-Klasse: persönliche Notiz/Annotation (Nutzerobjekt, nie von Analysen überschrieben). */
+export interface SongNote {
+  id: string;
+  at: number;
+  text: string;
+  /** Optionale Verankerung an einer Songposition. */
+  sec?: number;
+}
+
+/**
+ * Schema-Version der Analyse-Ergebnisse im SongObject – dokumentiert,
+ * WELCHE Analyse geschrieben hat (Re-Analyse-Nachweis).
+ */
+export const ANALYSIS_VERSION = "analyzeMusic-v1";
+
+/* ---------------- Unified Musical Timeline (Vertrag) ---------------- */
+
+/** Marker-Arten der gemeinsamen Song-Timeline. */
+export type TimeMarkerKind =
+  | "section" | "cue" | "loop" | "transition" | "note" | "midi" | "chord" | "learning";
+
+/**
+ * Gemeinsamer Zeitmarker: verweist EINDEUTIG auf einen Song und eine
+ * Position (bzw. einen Bereich) – Integrationsvertrag für Bibliothek,
+ * DJ, Composer, MIDI, Jam und Academy. Reine Datenklasse (kein Verhalten).
+ */
+export interface TimeMarker {
+  songId: string;
+  startSec: number;
+  endSec?: number;
+  kind: TimeMarkerKind;
+  /** auto = Analyse/Import, user = Nutzerobjekt. */
+  origin: "auto" | "user";
+  label?: string;
+  /** Erkennungsmethode (nur bei auto). */
+  method?: string;
+  /** 0..1 (nur soweit berechnet). */
+  confidence?: number;
+  /** Schema-Version der zugrunde liegenden Analyse. */
+  analysisVersion?: string;
+}
+
+/**
+ * Baut alle Marker eines Songs als TimeMarker-Liste (eine Quelle:
+ * SongObject). Reihenfolge: sections → cues → chords → notes → midiRefs.
+ */
+export function toTimeMarkers(song: SongObject): TimeMarker[] {
+  const v = song.analysis?.analysisVersion ?? ANALYSIS_VERSION;
+  const out: TimeMarker[] = [];
+  for (const sec of song.sections) {
+    out.push({
+      songId: song.id,
+      startSec: sec.startSec,
+      endSec: sec.endSec,
+      kind: "section",
+      origin: sec.origin === "auto" ? "auto" : "user",
+      label: sec.label,
+      ...(sec.origin === "auto"
+        ? { method: "novelty/energy (heuristisch)", confidence: sec.confidence, analysisVersion: v }
+        : {}),
+    });
+  }
+  for (const c of song.cues) {
+    out.push({
+      songId: song.id,
+      startSec: c.sec,
+      kind: "cue",
+      origin: c.origin === "auto" ? "auto" : "user",
+      label: c.label,
+      ...(c.origin === "auto" ? { method: "deriveAutoCues", analysisVersion: v } : {}),
+    });
+  }
+  for (const ch of song.chords ?? []) {
+    out.push({
+      songId: song.id,
+      startSec: ch.t,
+      endSec: ch.t + Math.max(0, ch.dur),
+      kind: "chord",
+      origin: "auto",
+      label: ch.label,
+      method: "chroma-estimate",
+      ...(ch.conf != null ? { confidence: ch.conf } : {}),
+      analysisVersion: v,
+    });
+  }
+  for (const n of song.notes ?? []) {
+    out.push({
+      songId: song.id,
+      startSec: n.sec ?? 0,
+      ...(n.sec != null ? { endSec: n.sec } : {}),
+      kind: "note",
+      origin: "user",
+      label: n.text,
+    });
+  }
+  for (const ref of song.midiRefs) {
+    out.push({
+      songId: song.id,
+      startSec: ref.offsetSec,
+      kind: "midi",
+      origin: "user",
+      label: ref.patternId,
+    });
+  }
+  return out.sort((a, b) => a.startSec - b.startSec || a.kind.localeCompare(b.kind));
+}
+
 export interface SongCue {
   id: string;
   sec: number;
@@ -59,6 +175,8 @@ export interface SongAnalysisRef {
   keyMode?: "Dur" | "Moll";
   camelot?: string;
   confidence?: number;
+  /** Schema-Version der Analyse (default ANALYSIS_VERSION). */
+  analysisVersion?: string;
   analyzedAt: number;
 }
 
@@ -76,6 +194,10 @@ export interface SongObject {
   analysis?: SongAnalysisRef;
   sections: SongSection[];
   cues: SongCue[];
+  /** B-Klasse: Akkordfolge aus der Analyse (nur wenn geliefert). */
+  chords?: SongChord[];
+  /** C-Klasse: eigene Notizen/Annotationen. */
+  notes?: SongNote[];
   midiRefs: SongMidiRef[];
   /** IDs aus Store jams/composer (eigene Aufnahmen/Jams zum Song). */
   takes: string[];
@@ -174,7 +296,7 @@ export function setSongAnalysis(
 ): SongObject {
   return {
     ...s,
-    analysis: { ...a, analyzedAt: now },
+    analysis: { analysisVersion: ANALYSIS_VERSION, ...a, analyzedAt: now },
     history: [...s.history, { at: now, what: `Analyse gespeichert (${a.bpm ?? "?"} BPM, K${a.confidence != null ? Math.round(a.confidence * 100) + " %" : "?"})` }],
     updatedAt: now,
   };
@@ -303,6 +425,43 @@ export function removeSongCue(s: SongObject, cueId: string, now = Date.now()): S
   };
 }
 
+/* ---------------- Notizen (C-Klasse: Nutzerobjekte) ---------------- */
+
+/** Eigene Notiz/Annotation anlegen (optional an einer Position verankert). */
+export function addSongNote(
+  s: SongObject,
+  text: string,
+  sec?: number,
+  now = Date.now(),
+): SongObject {
+  const t = text.trim();
+  if (!t) return s;
+  const note: SongNote = {
+    id: uid("note"),
+    at: now,
+    text: t,
+    ...(sec != null && Number.isFinite(sec) ? { sec } : {}),
+  };
+  return {
+    ...s,
+    notes: [...(s.notes ?? []), note],
+    history: [...s.history, { at: now, what: `Notiz hinzugefügt${note.sec != null ? ` @ ${Math.round(note.sec)} s` : ""}` }],
+    updatedAt: now,
+  };
+}
+
+/** Notiz entfernen. */
+export function removeSongNote(s: SongObject, noteId: string, now = Date.now()): SongObject {
+  const notes = (s.notes ?? []).filter((n) => n.id !== noteId);
+  if (notes.length === (s.notes ?? []).length) return s;
+  return {
+    ...s,
+    notes,
+    history: [...s.history, { at: now, what: "Notiz entfernt" }],
+    updatedAt: now,
+  };
+}
+
 /* ---------------- Verknüpfungen & Lernen ---------------- */
 
 export function linkMidiRef(
@@ -350,8 +509,17 @@ export function validateSong(s: SongObject): string[] {
     }
   }
   for (const c of s.cues) if (c.sec < 0) problems.push(`Cue ${c.id}: negative Zeit`);
+  for (const c of s.chords ?? []) {
+    if (!(c.dur >= 0) || !Number.isFinite(c.t)) problems.push(`Akkord „${c.label}“: ungültige Zeit/Dauer`);
+    if (c.conf != null && (c.conf < 0 || c.conf > 1)) problems.push(`Akkord „${c.label}“: Konfidenz außerhalb 0..1`);
+  }
+  for (const n of s.notes ?? []) {
+    if (!n.text.trim()) problems.push(`Notiz ${n.id}: leerer Text`);
+    if (n.sec != null && n.sec < 0) problems.push(`Notiz ${n.id}: negative Zeit`);
+  }
   if (new Set(s.sections.map((x) => x.id)).size !== s.sections.length) problems.push("doppelte SectionId");
   if (new Set(s.cues.map((x) => x.id)).size !== s.cues.length) problems.push("doppelte CueId");
+  if (new Set((s.notes ?? []).map((x) => x.id)).size !== (s.notes ?? []).length) problems.push("doppelte NoteId");
   return problems;
 }
 
@@ -377,6 +545,8 @@ export interface TrackLikeForSong {
   cuePoints?: { label: string; timeSec: number }[];
   /** P3: Auto-Abschnitte mit heuristischer Konfidenz (0..1). */
   structure?: { startSec: number; endSec: number; label: string; confidence: number }[];
+  /** Konsolidierung: Akkordfolge aus der Analyse (B-Klasse). */
+  chords?: SongChord[];
 }
 
 export function buildSongFromTrack(
@@ -425,6 +595,9 @@ export function buildSongFromTrack(
       confidence: st.confidence,
       origin: "auto",
     }, now);
+  }
+  if (track.chords && track.chords.length > 0) {
+    out = { ...out, chords: track.chords.map((c) => ({ ...c })) };
   }
   return out;
 }

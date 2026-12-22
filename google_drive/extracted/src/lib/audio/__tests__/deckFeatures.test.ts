@@ -76,3 +76,23 @@ describe("sectionConfidence (Heuristik, kein ML)", () => {
     expect(sectionConfidence(seg(-80, 0), seg(-20, 5))).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("Konsolidierung D: parseCamelotCode (Übergangsobjekte)", () => {
+  it("parst gültige Codes und verneint ungültige", async () => {
+    const { parseCamelotCode } = await import("../djmix");
+    expect(parseCamelotCode("12A")).toEqual({ num: 12, letter: "A", code: "12A" });
+    expect(parseCamelotCode(" 8b ")).toEqual({ num: 8, letter: "B", code: "8B" });
+    expect(parseCamelotCode("0A")).toBeNull();
+    expect(parseCamelotCode("13B")).toBeNull();
+    expect(parseCamelotCode("C")).toBeNull();
+    expect(parseCamelotCode("")).toBeNull();
+  });
+
+  it("camelotDistance auf Distanz aus Code-Kette", async () => {
+    const { parseCamelotCode, camelotDistance } = await import("../djmix");
+    const a = parseCamelotCode("8A")!;
+    const b = parseCamelotCode("9A")!;
+    expect(camelotDistance(a, a)).toBe(0);
+    expect(camelotDistance(a, b)).toBeGreaterThanOrEqual(0);
+  });
+});

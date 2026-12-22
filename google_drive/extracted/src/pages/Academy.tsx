@@ -6,6 +6,7 @@
 // Audio-Engines, keine erfundenen Werte.
 import { useEffect, useRef, useState } from "react";
 import { creativeSynth, metronome } from "@/lib/audio/creative";
+import { createMidiEngine, type MidiEngine } from "@/lib/audio/midi";
 import { midiToHz, scoreSequence, scoreTiming } from "@/lib/learning/engine";
 import type { ScoreResult } from "@/lib/learning/types";
 import {
@@ -29,6 +30,9 @@ const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", 
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms));
 
+/** MIDI-Note auf die C4..B4-Tasten falten (Keyboard-Oktaven egal). */
+const foldToPiano = (note: number): number => 60 + (((note % 12) + 12) % 12);
+
 export default function Academy() {
   const app = useApp();
   const [selId, setSelId] = useState<string | null>(null);
@@ -36,11 +40,47 @@ export default function Academy() {
 
   useEffect(() => { void loadLearningFromStore(); }, []);
 
+  /* P-Konsolidierung: MIDI-Keyboard-Eingabe über die BESTEHENDE MidiEngine
+     (audio/midi.ts, eine Quelle) – Spiele abonnieren über midiNote$. */
+  const [midiEngine, setMidiEngine] = useState<MidiEngine | null>(null);
+  const [midiInfo, setMidiInfo] = useState<string>("kein Keyboard verbunden");
+  const midiNote$ = useRef<((note: number) => void) | null>(null);
+
+  const connectMidi = async () => {
+    if (midiEngine) { midiEngine.stop(); setMidiEngine(null); setMidiInfo("getrennt"); return; }
+    const eng = createMidiEngine();
+    eng.onNote = (ev) => {
+      if (ev.type === "noteon" && ev.velocity > 0) midiNote$?.current?.(ev.note);
+    };
+    const st = await eng.start();
+    if (st === "error" || st === "denied") {
+      eng.stop();
+      setMidiInfo(st === "denied" ? "Zugriff verweigert" : "nicht verfügbar (Browser/OS)");
+      return;
+    }
+    setMidiEngine(eng);
+    setMidiInfo(eng.inputs.length > 0
+      ? `${eng.inputs.length} Eingang(e) verbunden`
+      : "bereit – kein Gerät erkannt (Tastatur bleibt aktiv)");
+  };
+
+  useEffect(() => () => { midiEngine?.stop(); }, [midiEngine]);
+
   return (
     <div className="grid gap-4">
       <Panel title="Academy – Übungskatalog" right={
-        <span className="num text-[10.5px] text-dim">
-          {Object.keys(app.learningState.progress).length} Übung(en) mit Fortschritt
+        <span className="flex items-center gap-2">
+          <button type="button" onClick={() => void connectMidi()}
+            title="MIDI-Keyboard für die Spiele verbinden (bestehende MidiEngine)"
+            className={`num text-[10px] px-2 py-1 rounded border transition ${
+              midiEngine ? "border-teal text-teal bg-[#142c2a]" : "border-line text-mut hover:text-ink"
+            }`}>
+            {midiEngine ? "MIDI ✓" : "MIDI verbinden"}
+          </button>
+          <span className="num text-[10px] text-dim">{midiInfo}</span>
+          <span className="num text-[10.5px] text-dim">
+            {Object.keys(app.learningState.progress).length} Übung(en) mit Fortschritt
+          </span>
         </span>
       }>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -74,7 +114,7 @@ export default function Academy() {
         </p>
       </Panel>
 
-      {exercise && exercise.status === "spielbar" && <ExerciseRunner ex={exercise} />}
+      {exercise && exercise.status === "spielbar" && <ExerciseRunner ex={exercise} midiNote$={midiNote$} />}
       {exercise && exercise.status === "kern-da" && (
         <Panel title={`${exercise.title} – Kern vorhanden`}>
           <Hint>
@@ -88,10 +128,13 @@ export default function Academy() {
   );
 }
 
-function ExerciseRunner({ ex }: { ex: AcademyExercise }) {
-  if (ex.id === "timing_beat") return <TimingGame ex={ex} />;
-  if (ex.id === "pitch_match") return <PitchGame ex={ex} />;
-  if (ex.id === "seq_memory") return <SeqGame ex={ex} />;
+function ExerciseRunner({ ex, midiNote$ }: {
+  ex: AcademyExercise;
+  midiNote$: { current: ((note: number) => void) | null };
+}) {
+  if (ex.id === "timing_beat") return <TimingGame ex={ex} midiNote$={midiNote$} />;
+  if (ex.id === "pitch_match") return <PitchGame ex={ex} midiNote$={midiNote$} />;
+  if (ex.id === "seq_memory") return <SeqGame ex={ex} midiNote$={midiNote$} />;
   return null;
 }
 
@@ -117,7 +160,7 @@ function ProgressPanel({ exerciseId }: { exerciseId: string }) {
 
 /* ---------------- Beat-Timing (metronome + scoreTiming) ------------------ */
 
-function TimingGame({ ex }: { ex: AcademyExercise }) {
+function TimingGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current: ((n: number) => void) | null } }) {
   const [bpm, setBpm] = useState(100);
   const [running, setRunning] = useState(false);
   const [last, setLast] = useState<ReturnType<typeof scoreTiming> | null>(null);
@@ -148,6 +191,13 @@ function TimingGame({ ex }: { ex: AcademyExercise }) {
     if (running) { metronome.stop(); setRunning(false); }
     else { metronome.start(); setRunning(true); }
   };
+
+  // MIDI: Note = Tap (z. B. Drum-Pad), gleiche Bewertung wie Leertaste
+  useEffect(() => {
+    midiNote$.current = () => { if (running) tap(); };
+    return () => { midiNote$.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, bpm]);
 
   return (
     <Panel title="Beat-Timing" right={
@@ -183,7 +233,7 @@ function TimingGame({ ex }: { ex: AcademyExercise }) {
 
 /* ---------------- Pitch-Match (creativeSynth + scorePitch) --------------- */
 
-function PitchGame({ ex }: { ex: AcademyExercise }) {
+function PitchGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current: ((n: number) => void) | null } }) {
   const [target, setTarget] = useState(() => 60 + Math.floor(Math.random() * 12));
   const [last, setLast] = useState<ScoreResult | null>(null);
 
@@ -200,6 +250,13 @@ function PitchGame({ ex }: { ex: AcademyExercise }) {
       return n;
     });
   };
+
+  // MIDI-Keyboard: echte Note beantwortet (auf C4..B4 gefaltet)
+  useEffect(() => {
+    midiNote$.current = (n) => answer(foldToPiano(n));
+    return () => { midiNote$.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
 
   return (
     <Panel title="Tonhöhe treffen" right={
@@ -236,7 +293,7 @@ function PitchGame({ ex }: { ex: AcademyExercise }) {
 
 /* ---------------- Sequenz-Memory (creativeSynth + scoreSequence) --------- */
 
-function SeqGame({ ex }: { ex: AcademyExercise }) {
+function SeqGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current: ((n: number) => void) | null } }) {
   const app = useApp();
   const level = app.learningState.progress[ex.id]?.level ?? ex.level;
   const seqLen = 3 + Math.min(5, Math.max(0, level - 1)); // Stufe 1 → 3 Noten, max. 8
@@ -248,6 +305,13 @@ function SeqGame({ ex }: { ex: AcademyExercise }) {
   const aborted = useRef(false);
 
   useEffect(() => () => { aborted.current = true; }, []);
+
+  // MIDI-Keyboard: Noten speilen die Folge nach (nur in der Eingabephase)
+  useEffect(() => {
+    midiNote$.current = (n) => { if (phase === "input") press(foldToPiano(n)); };
+    return () => { midiNote$.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, actual, expected]);
 
   const showSequence = async () => {
     aborted.current = false;
