@@ -157,3 +157,28 @@ describe("Versionierte Plattformprofile & 6 Mastering-Charaktere", () => {
     }
   });
 });
+
+describe("Long-Run I: Song-Wissen als Trefferquelle (Notizen/Cues/Abschnitte)", () => {
+  it("Notiztext trifft auch wenn Track-Name nicht passt", async () => {
+    const { runLibraryQuery } = await import("../intelligence");
+    const t = mkTrack({ id: "pl_q1", name: "Unbekannter Titel", songId: "song_q1" });
+    const song = {
+      id: "song_q1",
+      source: { kind: "file" as const, ref: "file:x:1:1" },
+      meta: { title: "x", artist: "", album: "", genre: "", durationSec: 10, sampleRate: 44100 },
+      sections: [{ id: "s1", startSec: 0, endSec: 5, label: "Mein Break", origin: "manual" as const }],
+      cues: [{ id: "c1", sec: 1, label: "Drop hier", origin: "custom" as const }],
+      midiRefs: [], takes: [], learning: { exerciseIds: [] },
+      history: [], createdAt: 1, updatedAt: 1,
+      notes: [{ id: "n1", at: 1, text: "Bridge mit Reverse-Cymbal" }],
+    };
+    const r = runLibraryQuery("reverse-cymbal", [t], null, [song]);
+    expect(r.matchedIds).toContain("pl_q1");
+    expect(r.reasons["pl_q1"]).toContain("Notiz");
+    const r2 = runLibraryQuery("drop hier", [t], null, [song]);
+    expect(r2.matchedIds).toContain("pl_q1");
+    expect(r2.reasons["pl_q1"]).toContain("Cue: Drop hier");
+    const r3 = runLibraryQuery("gibt-es-nirgends", [t], null, [song]);
+    expect(r3.matchedIds).not.toContain("pl_q1");
+  });
+});

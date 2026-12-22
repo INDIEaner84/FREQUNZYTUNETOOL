@@ -11,6 +11,7 @@
  *  - Transparentes lokales Mix-Präferenzprofil (statistische Auswertung manueller Nutzer-Übergänge)
  */
 import type { Analysis } from "./analysis";
+import type { SongObject } from "../songLibrary";
 import { camelotDistance, type PlaylistTrack, type TransitionType } from "./djmix";
 import type { MusicAnalysis } from "./music";
 import type { MasterFxParams } from "./scenes";
@@ -466,7 +467,9 @@ export interface LibraryQueryResult {
 export function runLibraryQuery(
   rawQuery: string,
   tracks: PlaylistTrack[],
-  referenceTrack: PlaylistTrack | null
+  referenceTrack: PlaylistTrack | null,
+  /** Optional: Song-Wissen (Notizen/Cues/Abschnitte) als Trefferquelle. */
+  songs?: readonly SongObject[],
 ): LibraryQueryResult {
   const q = rawQuery.trim().toLowerCase();
   if (!q) {
@@ -589,16 +592,47 @@ export function runLibraryQuery(
   } else {
     // Klassische Text-, Tag-, Genre-, Künstler-, BPM- und Camelot-Suche
     appliedRules.push(`Text-/Tag-Suche: „${rawQuery.trim()}“`);
-    scored = scored.filter(({ tr }) =>
-      tr.name.toLowerCase().includes(q) ||
-      (tr.artist ?? "").toLowerCase().includes(q) ||
-      (tr.genre ?? "").toLowerCase().includes(q) ||
-      (tr.mood ?? "").toLowerCase().includes(q) ||
-      tr.camelot.code.toLowerCase().includes(q) ||
-      `${tr.bpm}`.includes(q) ||
-      `${tr.keyName} ${tr.keyMode}`.toLowerCase().includes(q) ||
-      (tr.tags ?? []).some((t) => t.toLowerCase().includes(q))
-    );
+    const songById = new Map((songs ?? []).map((x) => [x.id, x]));
+    const songHitNotes = (tr: PlaylistTrack): string[] => {
+      const song = tr.songId ? songById.get(tr.songId) : undefined;
+      if (!song) return [];
+      const hits: string[] = [];
+      for (const n of song.notes ?? []) {
+        if (n.text.toLowerCase().includes(q)) hits.push(`Notiz: „${n.text.slice(0, 48)}“`);
+      }
+      for (const c of song.cues) {
+        if (c.label.toLowerCase().includes(q)) hits.push(`Cue: ${c.label}`);
+      }
+      for (const sec of song.sections) {
+        if (sec.label.toLowerCase().includes(q)) hits.push(`Abschnitt: ${sec.label}`);
+      }
+      return hits;
+    };
+    let songKnowledgeHits = 0;
+    scored = scored.filter((s) => {
+      const { tr } = s;
+      const direct =
+        tr.name.toLowerCase().includes(q) ||
+        (tr.artist ?? "").toLowerCase().includes(q) ||
+        (tr.genre ?? "").toLowerCase().includes(q) ||
+        (tr.mood ?? "").toLowerCase().includes(q) ||
+        tr.camelot.code.toLowerCase().includes(q) ||
+        `${tr.bpm}`.includes(q) ||
+        `${tr.keyName} ${tr.keyMode}`.toLowerCase().includes(q) ||
+        (tr.tags ?? []).some((t) => t.toLowerCase().includes(q));
+      if (direct) return true;
+      // Song-Wissen: Notizen/Cues/Abschnitte treffen ebenfalls (eine Quelle: SongObject)
+      const hits = songHitNotes(tr);
+      if (hits.length > 0) {
+        songKnowledgeHits++;
+        s.notes.push(...hits.slice(0, 2));
+        return true;
+      }
+      return false;
+    });
+    if (songKnowledgeHits > 0) {
+      appliedRules.push(`Song-Wissen durchsucht (Notizen/Cues/Abschnitte): ${songKnowledgeHits} Treffer`);
+    }
   }
 
   // Zeitbudget anwenden (falls gewünscht)

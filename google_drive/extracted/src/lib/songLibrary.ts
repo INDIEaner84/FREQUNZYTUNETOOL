@@ -190,6 +190,8 @@ export interface SongObject {
     genre: string;
     durationSec: number;
     sampleRate: number;
+    /** Geschätzte Taktart aus der Analyse (assumedMeter, ehrlich als Annahme benannt). */
+    timeSignature?: string;
   };
   analysis?: SongAnalysisRef;
   sections: SongSection[];
@@ -547,6 +549,8 @@ export interface TrackLikeForSong {
   structure?: { startSec: number; endSec: number; label: string; confidence: number }[];
   /** Konsolidierung: Akkordfolge aus der Analyse (B-Klasse). */
   chords?: SongChord[];
+  /** Geschätzte Taktart (music.assumedMeter). */
+  timeSignature?: string;
 }
 
 export function buildSongFromTrack(
@@ -576,6 +580,9 @@ export function buildSongFromTrack(
     },
     history: [{ at: now, what: "Song aus Import angelegt (Analyse übernommen)", by: "system" }],
   };
+  if (track.timeSignature) {
+    out = { ...out, meta: { ...out.meta, timeSignature: track.timeSignature } };
+  }
   for (const cp of track.cuePoints ?? []) {
     out = {
       ...out,

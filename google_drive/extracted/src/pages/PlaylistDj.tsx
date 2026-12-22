@@ -25,6 +25,7 @@ import {
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
   loadTransitionsFromStore, saveTransitionFromDecks, deleteTransition,
+  exportSongLibrary, importSongLibrary,
   movePlaylistTrack, player, randomizePlaylistTransitions, recalculateTransitionAt,
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
@@ -248,6 +249,7 @@ export default function PlaylistDj() {
   const app = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const backupRef = useRef<HTMLInputElement>(null);
   const cfg = app.mixConfig;
   const list = app.playlist;
   const mix = app.mixResult;
@@ -292,8 +294,8 @@ export default function PlaylistDj() {
   const refTrack = activeDeck.trackIndex >= 0 ? list[activeDeck.trackIndex] : list[0] ?? null;
 
   const queryResult = useMemo(
-    () => runLibraryQuery(query, list, refTrack),
-    [query, list, refTrack]
+    () => runLibraryQuery(query, list, refTrack, app.songs),
+    [query, list, refTrack, app.songs]
   );
   const duplicates = useMemo(() => findDuplicateTracks(list), [list]);
 
@@ -331,6 +333,12 @@ export default function PlaylistDj() {
         onChange={(e) => { if (e.target.files?.length) void addFilesToPlaylist(e.target.files); e.currentTarget.value = ""; }} />
       <input ref={folderRef} type="file" multiple accept="audio/*" className="hidden"
         onChange={(e) => { if (e.target.files?.length) void addFilesToPlaylist(e.target.files); e.currentTarget.value = ""; }} />
+      <input ref={backupRef} type="file" accept="application/json,.json" className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void f.text().then(importSongLibrary).catch(() => { /* Lesefehler → store-Toast */ });
+          e.currentTarget.value = "";
+        }} />
 
       {app.busy.active && (
         <Panel className="px-4 py-3"><ProgressBar fraction={app.busy.fraction} label={app.busy.label} /></Panel>
@@ -547,6 +555,12 @@ export default function PlaylistDj() {
             <Btn onClick={() => fileRef.current?.click()}><Icon name="upload" size={12} /> Dateien</Btn>
             <Btn onClick={addCurrentTrackToPlaylist} disabled={!app.track}><Icon name="plus" size={12} /> Studio-Track</Btn>
             <Btn kind="blue" onClick={() => void addDemoSetToPlaylist()} disabled={app.busy.active}><Icon name="zap" size={12} /> 3-Track Demo</Btn>
+            <Btn onClick={exportSongLibrary} title="Alle Songs als JSON sichern (ohne Audio)"
+              className="ml-auto"><Icon name="download" size={12} /> Song-Backup</Btn>
+            <Btn onClick={() => backupRef.current?.click()}
+              title="Song-Backup wiederherstellen (Merge schützt eigene Änderungen)">
+              <Icon name="upload" size={12} /> Restore
+            </Btn>
           </div>
         }>
 

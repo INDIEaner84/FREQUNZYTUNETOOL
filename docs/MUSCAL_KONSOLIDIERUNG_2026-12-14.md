@@ -212,10 +212,27 @@ origin ∈ auto | user
 
 **Teststand nach Long-Run: 373/373 (34 Dateien) · tsc 0 · Build 1.096,87 kB.**
 
+### Retro-/Analog-Nachschlag (zweiter Durchgang, „was noch fehlt/übersehen")
+
+| Paket | Umgesetzt |
+|---|---|
+| **E Taktart** | `analyzeMusic.assumedMeter` → `meta.timeSignature` (Text mit „angenommen", nie als Fakt behauptet), `PlaylistTrack.timeSignature`, Merge übernimmt nur wenn leer, UI/Tests |
+| **F Retro/Analog-Themes** | 2 neue Themes: **`valve-glow`** (Vakuumröhren-Glühen, Kupfer/Bernstein) und **`flip-clock`** (Flip-Clock, hell, `isLight`) — vollständige Tokens in `theme-tokens.css`; **WCAG-2.1-Kontrast-Matrix (themeMatrix) bestanden**; alle Theme-Tests auf 20 angepasst (themeSystem/themeMatrix/studio_gen3) |
+| **G Song-Backup** | `exportSongLibrary` (JSON v1, ohne Audio) + `importSongLibrary` (Format-/Validierungsprüfung, **Merge schützt eigene Änderungen**, ehrliche Zusammenfassung), Buttons „Song-Backup/Restore" in der Bibliothek |
+| **I Song-Wissen in der Suche** | `runLibraryQuery(..., songs?)`: Notizen/Cues/Abschnitte des zugehörigen Songs treffen zusätzlich (Grund im `appliedRules`-Log ausgewiesen); Aufrufer mit `app.songs` angereichert |
+
+**Bereits vorhanden, geprüft (nicht offen):** HelpCenter-Volltextsuche, regelbasierte Sprachsuche der Bibliothek, Drive-Sync für Jams (`driveSync.ts`), Home/PartyMode auf derselben Engine,19+2 Themes.
+
+**Teststand nach Retro-Nachschlag: 377/377 (34 Dateien) · tsc 0 · Build 1.102,82 kB.**
+
 ## 12 · Empfohlene nächste Meilensteine (aktualisiert)
 
 - ~~SongObject `chords[]`/`notes[]`/`analysisVersion`~~ ✅ erledigt (Paket A)
 - ~~Marker-Typ als exportierten Vertrag~~ ✅ erledigt (Paket B)
 - ~~Academy-MIDI-Eingabe~~ ✅ erledigt (Paket C, Geräte-Test = Preview offen)
 - ~~Übergangsobjekt A→B~~ ✅ erledigt (Paket D, „Anwenden" = bestehende XF-Rampe)
-- **Offen:** Taktart-Erkennung (Analyse-Ausbau), Piano Roll, Preview-Abnahme (Owner), MIDI-Hardware-Test, große Bibliotheken (Index statt `find`).
+- ~~Taktart~~ ✅ als ehrliche Annahme übernommen (Paket E); **offen:** bessere Meter-Erkennung (Analyse-Ausbau)
+- ~~Retro/Analog-Themes~~ ✅ (valve-glow, flip-clock; WCAG-Matrix grün)
+- ~~Song-Backup/Restore~~ ✅ (JSON offline; Drive-Sync für Songs bewusst nicht, da OAuth-Setup des Owners nötig)
+- ~~Song-Wissen in der Suche~~ ✅ (Notizen/Cues/Abschnitte)
+- **Weiter offen:** Piano Roll, Preview-Abnahme (Owner), MIDI-Hardware-Test, große Bibliotheken (Index statt `find`), Barrierefreiheit (teilweise), Cover-Bilder (keine Datenquelle), gekoppelte Audio/MIDI-Clock.

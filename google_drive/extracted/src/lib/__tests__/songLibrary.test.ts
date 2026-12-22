@@ -334,3 +334,52 @@ describe("Konsolidierung B: TimeMarker-Vertrag", () => {
     expect(manual.method).toBeUndefined(); // keine Analyse-Erfindung
   });
 });
+
+describe("Long-Run E: Taktart (assumedMeter, ehrlich als Annahme)", () => {
+  it("buildSongFromTrack übernimmt timeSignature ins meta", () => {
+    const song = buildSongFromTrack({
+      id: "pl_ts", name: "TS.wav", duration: 40, sampleRate: 44100,
+      bpm: 120, keyPc: 0, keyMode: "Dur" as const, camelot: { code: "8B" },
+      timeSignature: "4/4 (angenommen – Downbeat alle 4 Schläge)",
+    }, "file:TS.wav:1:1", 1);
+    expect(song.meta.timeSignature).toContain("angenommen"); // keine Hehligkeitsbehauptung
+    expect(validateSong(song)).toEqual([]);
+  });
+
+  it("ohne Taktart bleibt das Feld leer (nichts erfinden)", () => {
+    const song = buildSongFromTrack({
+      id: "pl_ts2", name: "T2.wav", duration: 40, sampleRate: 44100,
+      bpm: 100, keyPc: 5, keyMode: "Moll" as const, camelot: { code: "4A" },
+    }, "file:T2.wav:1:1", 1);
+    expect(song.meta.timeSignature).toBeUndefined();
+  });
+});
+
+describe("Long-Run G: Song-JSON-Backup (Export-Format/Restore-Merge)", () => {
+  it("importSongLibrary: Formatprüfung, Validierung, Merge schützt eigene Cues", async () => {
+    const { importSongLibrary, getState, upsertSongLocal } = await import("../store");
+    const { addSongCue, buildSongFromTrack } = await import("../songLibrary");
+
+    // ungültiges JSON / falsches Format
+    expect(importSongLibrary("{kaputt")).toEqual({ imported: 0, merged: 0, invalid: 0 });
+    expect(importSongLibrary('{"format":"fremd","songs":[]}')).toEqual({ imported: 0, merged: 0, invalid: 0 });
+
+    const song = buildSongFromTrack({
+      id: "pl_bk", name: "Backup.wav", duration: 30, sampleRate: 44100,
+      bpm: 120, keyPc: 0, keyMode: "Dur" as const, camelot: { code: "8B" },
+    }, "file:Backup.wav:1:1", 1);
+    const backup = JSON.stringify({ format: "muscal-song-backup", version: 1, songs: [song] });
+
+    const r1 = importSongLibrary(backup);
+    expect(r1).toEqual({ imported: 1, merged: 0, invalid: 0 });
+    expect(getState().songs.some((x) => x.id === song.id)).toBe(true);
+
+    // Nutzer-Cue setzen, dann re-importieren → Merge behält den Cue
+    const stored = getState().songs.find((x) => x.id === song.id)!;
+    upsertSongLocal(addSongCue(stored, { sec: 5, origin: "custom", label: "Eigener" }));
+    const r2 = importSongLibrary(backup);
+    expect(r2).toEqual({ imported: 0, merged: 1, invalid: 0 });
+    const after = getState().songs.find((x) => x.id === song.id)!;
+    expect(after.cues.some((c) => c.label === "Eigener")).toBe(true);
+  });
+});

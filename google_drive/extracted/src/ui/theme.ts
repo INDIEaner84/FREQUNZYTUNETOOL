@@ -45,6 +45,8 @@ export type ThemeId =
   | "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
   /* Analog-Studioline 2026: sechs neue Studio-Familien mit Material-Texturen */
   | "dusty-analog" | "vintage-broadcast" | "tape-decay" | "analog-labor" | "industrial-audio" | "forgotten-90s"
+  /* Long-Run Retro-Nachschlag: Vakuumröhren + Flip-Clock */
+  | "valve-glow" | "flip-clock"
   /* Klassische Studio-Themes (weiterhin voll unterstützt) */
   | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
 export type MotionMode = "auto" | "full" | "reduced";
@@ -72,6 +74,8 @@ export const THEMES: ThemeDefinition[] = [
   { id: "analog-labor", name: "Analog Labor", tagline: "Oszilloskop · Grüne Phosphoranzeigen · Technische Skalen", swatch: ["#0d1210", "#7dff9a", "#e0c34a"] },
   { id: "industrial-audio", name: "Industrial Audio", tagline: "Schwarze Rackfronten · Rote LEDs · Schwere Schalter", swatch: ["#101113", "#ff6b4a", "#eceef1"] },
   { id: "forgotten-90s", name: "Forgotten 90s Studio", tagline: "Kleine LCDs · Pixelraster · Vergilbter Kunststoff", swatch: ["#1e1e1a", "#d8c352", "#9fd68a"] },
+  { id: "valve-glow", name: "Valve Glow", tagline: "Vakuumröhren-Glühen · Kupfer & Bernstein", swatch: ["#171009", "#ff9a4d", "#e8c37a"] },
+  { id: "flip-clock", name: "Flip Clock", tagline: "Mechanische Zifferblätter · Creme & Tiefschwarz", isLight: true, swatch: ["#efe9dc", "#1a1a1a", "#c8503c"] },
   /* --- Klassische Studio-Themes --- */
   { id: "noir", name: "Studio Noir", tagline: "Tiefes Blauschwarz · Amber & Teal", swatch: ["#0b0e14", "#ffb454", "#3bd6c6"] },
   { id: "graphite", name: "Graphite Pro", tagline: "Tactile Hardware · Gebürstetes Alu & Signal-Amber", swatch: ["#111316", "#ff9f2e", "#94a3b8"] },

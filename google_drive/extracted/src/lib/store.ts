@@ -33,7 +33,7 @@ import {
 } from "./audio/rules";
 import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
 import {
-  addSongCue, buildSongFromTrack, fileSourceRef, removeSongCue, songIdFor,
+  addSongCue, buildSongFromTrack, fileSourceRef, removeSongCue, songIdFor, validateSong,
   updateSongMeta, setSongAnalysis, rememberSongTab, tabForSong,
   type SongContext, type SongContextTab, type SongObject,
 } from "./songLibrary";
@@ -1189,6 +1189,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
   let music: MusicAnalysis | null = null;
   let structure: PlaylistTrack["structure"];
   let chords: PlaylistTrack["chords"];
+  let timeSignature: string | undefined;
   let cuePoints: { label: string; timeSec: number }[] = [{ label: "Start", timeSec: bounds.startSec }];
   try {
     music = analyzeMusic(channels, sampleRate);
@@ -1205,6 +1206,8 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     if (music.chords.length > 0) {
       chords = music.chords.map((c) => ({ t: c.t, dur: c.dur, label: c.label, conf: c.conf }));
     }
+    // Taktart: analyzeMusic liefert assumedMeter (Annahme, ehrlich als Text)
+    timeSignature = music.assumedMeter;
   } catch { /* Fallback */ }
   const prof = deriveTrackProfile(analysis, music);
   const parsed = meta ?? parseBasicMetadata(null, name);
@@ -1247,6 +1250,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     ...(songId != null ? { songId } : {}),
     ...(structure != null ? { structure } : {}),
     ...(chords != null ? { chords } : {}),
+    ...(timeSignature != null ? { timeSignature } : {}),
   };
 }
 
@@ -1293,6 +1297,7 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
   if (fresh.meta.artist && fresh.meta.artist !== existing.meta.artist) metaPatch.artist = fresh.meta.artist;
   if (fresh.meta.album && fresh.meta.album !== existing.meta.album) metaPatch.album = fresh.meta.album;
   if (fresh.meta.genre && fresh.meta.genre !== existing.meta.genre) metaPatch.genre = fresh.meta.genre;
+  if (fresh.meta.timeSignature && !existing.meta.timeSignature) metaPatch.timeSignature = fresh.meta.timeSignature;
   if (Object.keys(metaPatch).length) out = updateSongMeta(out, metaPatch, now);
   if (fresh.analysis) {
     const changed =
@@ -1452,6 +1457,63 @@ export function saveTransitionFromDecks(type: TransitionType, durSec: number): b
 export function deleteTransition(id: string): void {
   void idb.deleteTransition(id).catch(() => { /* still */ });
   set({ transitions: state.transitions.filter((t) => t.id !== id) });
+}
+
+/* ---------------- Song-Backup (JSON, offline – Audio nie enthalten) ---------------- */
+
+/**
+ * Alle Songs als JSON exportieren (NUR SongObject-Metadaten, nie Audio).
+ * Formatversion mitgeführt für künftige Migrationen.
+ */
+export function exportSongLibrary(): void {
+  const payload = {
+    format: "muscal-song-backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    songs: state.songs,
+  };
+  downloadText(
+    `muscal_songs_backup_${new Date().toISOString().slice(0, 10)}.json`,
+    JSON.stringify(payload, null, 2),
+  );
+  toast(`Song-Backup exportiert (${state.songs.length} Songs, ohne Audio).`);
+}
+
+/**
+ * Song-Backup wiederherstellen: Einträge validieren und über den
+ * bestehenden Merge (schützt Nutzer-Änderungen) einfügen.
+ * Liefert eine ehrliche Zusammenfassung.
+ */
+export function importSongLibrary(json: string): { imported: number; merged: number; invalid: number } {
+  let imported = 0;
+  let merged = 0;
+  let invalid = 0;
+  try {
+    const data = JSON.parse(json) as { format?: string; version?: number; songs?: SongObject[] };
+    if (data.format !== "muscal-song-backup" || !Array.isArray(data.songs)) {
+      toast("Kein gültiges MUSCAL-Song-Backup (format/version).", "warn");
+      return { imported: 0, merged: 0, invalid: 0 };
+    }
+    for (const raw of data.songs) {
+      if (!raw || typeof raw.id !== "string") { invalid++; continue; }
+      const song = raw as SongObject;
+      const problems = validateSong(song);
+      if (problems.length > 0) { invalid++; continue; }
+      const existing = state.songs.find((x) => x.id === song.id);
+      if (existing) {
+        upsertSongLocal(mergeSongImport(existing, song));
+        merged++;
+      } else {
+        upsertSongLocal(song);
+        imported++;
+      }
+    }
+  } catch {
+    toast("Backup konnte nicht gelesen werden (JSON-Fehler).", "warn");
+    return { imported: 0, merged: 0, invalid: 0 };
+  }
+  toast(`Backup: ${imported} neu, ${merged} zusammengeführt, ${invalid} ungültig.`);
+  return { imported, merged, invalid };
 }
 
 /**

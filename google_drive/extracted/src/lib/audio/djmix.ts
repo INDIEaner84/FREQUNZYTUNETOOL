@@ -141,6 +141,8 @@ export interface PlaylistTrack {
   structure?: { startSec: number; endSec: number; label: string; confidence: number }[];
   /** Konsolidierung: Akkordfolge der Analyse (B-Klasse, wird ins SongObject übernommen). */
   chords?: { t: number; dur: number; label: string; conf?: number }[];
+  /** Geschätzte Taktart (analyzeMusic.assumedMeter). */
+  timeSignature?: string;
   audibleStartSec?: number;
   audibleEndSec?: number;
   cuePoints?: { label: string; timeSec: number }[];

@@ -16,6 +16,7 @@ import { THEMES } from "@/ui/theme";
 const ENGINE = [
   "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
   "dusty-analog", "vintage-broadcast", "tape-decay", "analog-labor", "industrial-audio", "forgotten-90s",
+  "valve-glow", "flip-clock",
 ];
 
 function css(file: string): string {
@@ -91,13 +92,13 @@ function measure(): Row[] {
   });
 }
 
-describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 18 Themes)", () => {
+describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 20 Themes)", () => {
   const rows = measure();
 
-  it("hat alle 18 Themes aus THEMES vermessen (12 Engine + 5 Klassik + noir-Default)", () => {
-    expect(rows).toHaveLength(18);
-    expect(THEMES).toHaveLength(18);
-    expect(new Set(THEMES.map((t) => t.id)).size).toBe(18);
+  it("hat alle 20 Themes aus THEMES vermessen (14 Engine + 5 Klassik + noir-Default)", () => {
+    expect(rows).toHaveLength(20);
+    expect(THEMES).toHaveLength(20);
+    expect(new Set(THEMES.map((t) => t.id)).size).toBe(20);
   });
 
   it("LCD-Schrift auf LCD-Grund: ≥ 4,5:1 (AA) – Sollwert AAA ≥ 7:1", () => {
@@ -146,8 +147,8 @@ describe("Theme-Matrix – WCAG-2.1-Kontrast (rechnerisch, alle 18 Themes)", () 
         `${r.id.padEnd(13)} LCD ${r.lcd.toFixed(2).padStart(6)} · ink ${r.ink.toFixed(2).padStart(6)} · mut ${r.mut.toFixed(2).padStart(5)} · dim ${r.dim.toFixed(2).padStart(5)} · amber ${r.amber.toFixed(2).padStart(5)}`)
       .join("\n");
     // eslint-disable-next-line no-console
-    console.log("\nWCAG-2.1-Messung (Contrast Ratio, alle 18 Themes):\n" + table + "\n");
-    expect(rows).toHaveLength(18);
+    console.log("\nWCAG-2.1-Messung (Contrast Ratio, alle 20 Themes):\n" + table + "\n");
+    expect(rows).toHaveLength(20);
     const worst = Math.min(...rows.map((r) => Math.min(r.lcd, r.ink, r.mut)));
     expect(worst, "schlechtester AA-normal-Wert (lcd/ink/mut)").toBeGreaterThanOrEqual(4.5);
   });

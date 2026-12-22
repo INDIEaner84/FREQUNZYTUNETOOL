@@ -70,7 +70,7 @@ describe("Global Theme Engine – Token-Struktur", () => {
   it("Theme-IDs sind eindeutig (kein doppelter Eintrag)", () => {
     const ids = THEMES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(18);
+    expect(ids.length).toBe(20); // 18 + Long-Run: valve-glow, flip-clock
   });
 });
 
