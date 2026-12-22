@@ -447,7 +447,10 @@ export class LiveDjPlayer {
   }
 
   /** Führt einen echten Live-Web-Audio-Übergang von activeDeck zum anderen Deck aus! */
-  private triggerTransitionTo(nextIndex: number): void {
+  private triggerTransitionTo(
+    nextIndex: number,
+    override?: { durSec?: number; type?: TransitionType },
+  ): void {
     if (nextIndex < 0 || nextIndex >= this.playlist.length) return;
     const ctx = this.ensureGraph();
     const fromId = this.activeDeck;
@@ -458,11 +461,13 @@ export class LiveDjPlayer {
     const inTrack = this.playlist[nextIndex];
     if (!outTrack) { this.playTrack(nextIndex); return; }
 
-    const type: TransitionType = outTrack.transitionOut ?? "equal_power";
+    const type: TransitionType = override?.type ?? outTrack.transitionOut ?? "equal_power";
     const remaining = Math.max(1.2, (outTrack.audibleEndSec ?? outTrack.duration) - this.deckPosition(fromDeck));
-    const dur = type === "hard_cut"
-      ? 0.25
-      : Math.max(1.5, Math.min(outTrack.transitionSec || 6, remaining, inTrack.duration * 0.45));
+    const dur = override?.durSec != null
+      ? Math.max(0.5, override.durSec)
+      : type === "hard_cut"
+        ? 0.25
+        : Math.max(1.5, Math.min(outTrack.transitionSec || 6, remaining, inTrack.duration * 0.45));
 
     this.transitioning = true;
     this.transitionType = type;
@@ -565,6 +570,22 @@ export class LiveDjPlayer {
     }
 
     this.notify();
+  }
+
+  /**
+   * P6: zeitgesteuerte Live-XF-Rampe auf Knopfdruck – rampenweise
+   * Crossfade-Übergang über `durSec` mit beliebigem Typ, OHNE Auto-DJ
+   * (gleicher Kurven-/Automationsteil wie der Auto-DJ-Trigger).
+   */
+  startLiveTransition(nextIndex: number, durSec?: number, type?: TransitionType): void {
+    this.triggerTransitionTo(nextIndex, { durSec, type });
+  }
+
+  /** P6: XF-Rampe auf Knopfdruck auf den NÄCHSTEN Track (gleiche Wahl wie triggerTransitionNow). */
+  startLiveTransitionNow(durSec?: number, type?: TransitionType): void {
+    if (this.transitioning) return;
+    const nextIdx = this.pickNextIndex();
+    if (nextIdx >= 0) this.triggerTransitionTo(nextIdx, { durSec, type });
   }
 
   private triggerLiveNoiseRiser(ctx: AudioContext, dur: number): void {

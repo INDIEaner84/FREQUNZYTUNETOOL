@@ -49,6 +49,8 @@ export interface SongHistoryEntry {
   at: number;
   /** Menschlich lesbar, z. B. „Abschnitt 'Hook' umbenannt". */
   what: string;
+  /** P6: wer hat geändert – „system" = automatische Übernahme, fehlend/„user" = Nutzer. */
+  by?: "system" | "user";
 }
 
 export interface SongAnalysisRef {
@@ -402,7 +404,7 @@ export function buildSongFromTrack(
       confidence: track.tuningConfidence,
       analyzedAt: now,
     },
-    history: [{ at: now, what: "Song aus Import angelegt (Analyse übernommen)" }],
+    history: [{ at: now, what: "Song aus Import angelegt (Analyse übernommen)", by: "system" }],
   };
   for (const cp of track.cuePoints ?? []) {
     out = {
@@ -446,7 +448,7 @@ export const SONG_CONTEXT_TABS: readonly SongContextTabDef[] = [
   { id: "uebersicht", label: "Übersicht" },
   { id: "analyse", label: "Analyse", page: "analyse" },
   { id: "midi", label: "Noten & MIDI", page: "creative" },
-  { id: "ueben", label: "Nachspielen", plannedFor: "P4" },
+  { id: "ueben", label: "Nachspielen", page: "ueben" },
   { id: "jam", label: "Jam", page: "jam" },
   { id: "composer", label: "Composer", page: "creative" },
   { id: "dj", label: "DJ-Mix", page: "playlist" },

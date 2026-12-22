@@ -2,7 +2,7 @@
 
 > **Phase: nur Analyse, Bestandsaufnahme, Spezifikation.**
 > Keine Implementierung, keine Commits/Pushes/Merges in dieser Auditphase.
-> Stand: 2026-12-14 · Branch `arena/c973f30b-frequnzytunetool` · Repo-Bestand HEAD `b0e97e0` (+ uncommitteter §13.3-Block)
+> Stand: 2026-12-14 (P6) · Branch `arena/c973f30b-frequnzytunetool` · Roadmap P0–P6 vollständig umgesetzt (siehe §15) · §13.3-Block weiterhin uncommittet (Owner: „liegen lassen (später)")
 > Belege = Datei/Fundstelle im Repo; „Preview" = manuelle Browser-Abnahme (in dieser Umgebung nicht durchführbar → überall **OFFEN**, ehrlich).
 
 ---
@@ -181,7 +181,7 @@ Top: MUSIK │ DJ MIX │ PRO (bleibt)
 | Composer A–D (fertig) | **teilweise** | `midiRefs` verlinkt auf Pattern-Bibliothek; kein Ersatz, keine Änderung an `projectModel`-Verträgen |
 | Controller-Mapping/Jitter-Gate (heute) | nein | DJ-/Song-Transport kann dieselben Aktionen nutzen (§13.4) |
 | Drive-Sync | nein | SongObjekt-Export nutzt bestehenden GIS/Drive-Pfad, kein Fremd-SDK |
-| Offener §13.3-Commit (uncommitte Dateien) | **Achtung** | liegt uncommittet; Audit-Phase = kein Commit (Owner-Anweisung) |
+| Offener §13.3-Commit (uncommitte Dateien) | **Achtung** | Owner-Entscheid: „liegen lassen (später)" – bleibt uncommittet, selektives `git add` in allen Ecosystem-Commits |
 
 ---
 
@@ -190,35 +190,42 @@ Top: MUSIK │ DJ MIX │ PRO (bleibt)
 > Implementierung erst nach gesonderter Owner-Freigabe (§11 Composer + Audit-Anweisung).
 
 **Phase 0 — Audit-Abnahme (jetzt)**
+- ✅ umgesetzt: dieses Dokument + Ledger (Commit `1396ed7`).
 - Deliverable: dieses Dokument + Ledger-Eintrag.
 - Abnahme: Owner liest Befunde (v. a. „Playlist nicht persistent", „Academy-Engine ohne UI", „kein Audio+MIDI-Sync", „Smart Beat = NC-Lizenz").
 
 **Phase 1 — Songobjekt & Bibliothek (Blockiert: 0)**
+- ✅ umgesetzt: `1396ed7` (CI success).
 - `SongObject`-Modell + Store (gleiche IndexedDB) + Migration `app.playlist → Sicht auf SongObjects`; Dateiimport schreibt direkt SongObjects; Metadaten/BPM/Key/Cues/Sections übernehmen.
 - Tests: Roundtrip (speichern/laden, ID stabil), Konfidenz-Felder, Kompatibilität mit bestehenden Playlist-Funktionen (Sort/Query-Tests bleiben grün), keine zweite Analyse-Pipeline (nur `analyzeMusic`).
 - Abnahme: Neuladen behält Playlist; alter Testbestand ≥ 320 grün; tsc 0; Preview: Import → Neuladen → Song da (manuell OFFEN bis Owner).
 
 **Phase 2 — Kontext-Navigation + globaler Player-Halt (Blockiert: 1)**
+- ✅ umgesetzt: `5eeddcd` (CI success).
 - Playlist als Einstieg, Song-Workspace-Tabs, `app.songContext`; Player-Position/Selektion über Seitenwechsel erhalten.
 - Tests: State-Roundtrip (Wechsel A→B→A stellt Position/Tab wieder her), keine Route-Doppelung.
 - Abnahme: Sichtprüfung Tabs; bestehende Top-Nav (MUSIK/DJ MIX/PRO) unverändert.
 
 **Phase 3 — DJ-Pult-Lücken (Blockiert: 1; unabhängig von 2)**
+- ✅ umgesetzt: `a6b3fb0` (CI success) — Zoom, Snap, freie Region, confidence, Cue-Sync; TransitionPresets = bestehend.
 - Waveform-Zoom, Snap-to-Beat, freie Loop-Region, Abschnittsmarker mit confidence + manuelle Korrektur, TransitionPresets, Cues/Sections-Persistenz.
 - Tests: Zoom-/Snap-Mathematik (rein), Marker-Modell (immutable, history), Persistenz-Roundtrip; Beat-Loop-Altverhalten unverändert (Regression).
 - Abnahme: Preview Deck A/B (manuell OFFEN), Marker korrigierbar, Konfidenz sichtbar.
 
 **Phase 4 — Nachspielen (Blockiert: 1, 3)**
+- ✅ umgesetzt: `7a3fe25` (CI success) — PracticePassage, Rampe, Auto-Fade, MIDI-Bezug; Zähler im 200-ms-Takt (ehrlich).
 - `PracticePassage`, Audio+MIDI- parallele Wiedergabe, Visualisierung, Tempo-Rampe, Loop-Bereich.
 - Tests: Zeitachsen-Mapping (ms-Offset, Wrap), Sync-Toleranz-Dokumentation (ehrlich: Grenzen nennen), kein Anspruch sub-ms.
 - Abnahme: Passage wählen → Üben → Tempo-Rampe; Messung Jitter-Gate als Kennzahl.
 
 **Phase 5 — Academy-Spiele auf bestehender Engine (Blockiert: 1; parallel zu 3/4)**
+- ✅ umgesetzt: `acb9990` (CI success) — 3 Spiele spielbar, Rekonstruktion ehrlich „Kern da", Fortschritt IDB v7 + Song-Verankerung.
 - Übungskatalog-Datenmodell, UI-Spiele (Intervalle, Tonleitern, Rhythmus, Notenlesen, Rekonstruktion), Fortschritt-Persistenz (`learningProgress`), Lektions-Verknüpfung.
 - Tests: Engine unverändert (bestehende `engine.test` grün), Katalog-Regeln (Level-Auswahl deterministisch), Fortschritts-Roundtrip; **keine neue Scoring-Engine, kein ML**.
 - Abnahme: mindestens 2 Spiele spielbar in Preview; Fortschritt überlebt Neuladen.
 
 **Phase 6 — Integration & Härte (Blockiert: 1–5)**
+- ✅ umgesetzt: ChangeEvents mit `by` (System/Nutzer) + History-Panel, XF-Rampe 4 s (Live-Übergang ohne Auto-DJ), Doku-Update (§15). **Offen:** MIDI-Output-Gerätetest — kein Hardware in dieser Umgebung.
 - Song-History/ChangeEvents, Crossfade-Live-Automation, MIDI-Output-Gerätetest (nur mit Hardware, sonst „offen"), Doku-Aktualisierung (dieses Dokument → Ist-Zustand).
 - Tests: Gesamtregression (Zielzahl = aktueller Bestand + neue), tsc 0, Build, CI pro Commit, Ledger-Eintrag je Phase.
 
@@ -226,9 +233,26 @@ Top: MUSIK │ DJ MIX │ PRO (bleibt)
 
 ---
 
-### Anhang A · Offene Fragen an den Owner
-1. Phase 1–6 so reihenfolge? (Vorschlag oben)
-2. Songobjekt-Persistenz: eigener Store `songs` in derselben DB — ok?
-3. Priorität Academy-Spiele vs. DJ-Pult-Lücken (beide in Roadmap, Reihenfolge frei wählbar)?
-4. Smart Beat: Konzept-Übernahme nur (NC-Lizenz) — ausdrücklich bestätigen?
-5. Der uncommitte §13.3-Block: später separat freigeben oder verwerfen?
+## 15 · Umsetzungsstand P0–P6 (Ecosystem, 2026-12-14)
+
+| Phase | Commit | Kern |
+|---|---|---|
+| P0 Audit | `1396ed7` | Dieses Dokument + Ledger |
+| P1 Songobjekt | `1396ed7` | songLibrary, IDB v6, store `songs`, `songId` in Playlist |
+| P2 Kontext-Nav | `5eeddcd` | 8 Tabs, `songContext`/`songTabs`, Tab-Leiste |
+| P3 DJ-Pult | `a6b3fb0` | `deckFeatures` (Zoom/Snap/confidence), freie Loop-Region, Cue-Sync |
+| P4 Nachspielen | `7a3fe25` | `practiceFeatures`, PracticeRoom, Tempo-Rampe, Auto-Fade |
+| P5 Academy | `acb9990` | `learning/catalog`, Academy-Seite, IDB v7, Song-Verankerung |
+| P6 Integration | (dieser) | ChangeEvents `by` + History-Panel, XF-Rampe 4 s, Doku |
+
+**Teststand:** 364/364 (33 Dateien) · tsc 0 · Build ~1,09 MB (gzip ~319 kB) · CI success je Commit.
+**Weiter offen (ehrlich):** manuelle Preview-Abnahme (kein Browser), MIDI-Output-Gerätetest (kein Hardware), Audio-/Sichtprüfung der Spiele, §13.3-Block (Owner: später), Smart Beat = nur Konzept.
+
+---
+
+### Anhang A · Antworten des Owners (2026-12-14)
+1. ✅ „p1-first" beantwortet – Reihenfolge P1→P6 eingehalten, danach „alles" (P2–P6 ohne Zwischenfreigabe, Commit je Paket per ask_user).
+2. ✅ Store `songs` in derselben IDB (v6) – umgesetzt.
+3. ✅ Reihenfolge: P3 DJ-Pult → P4 Nachspielen → P5 Academy → P6 Integration.
+4. ✅ Bestätigt: Smart Beat = PolyForm-NC → Konzept-Übernahme nur (kein Code).
+5. ✅ „Liegen lassen (später)" – Block bleibt uncommittet (auch nicht als Neben-Effekt).

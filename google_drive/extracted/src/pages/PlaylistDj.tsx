@@ -21,7 +21,7 @@ import {
   addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
   applyDramaturgy, applyMixPersonality, applyOrderedIds, djNext, djPlayTrack,
   djAddCustomCue, djPrev, djRemoveCustomCue, djSeekDeck, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
-  djSetShuffle, djTogglePlay, djTriggerTransitionNow, exportMixCueSheet,
+  djSetShuffle, djTogglePlay, djTriggerTransitionNow, djStartLiveTransitionNow, exportMixCueSheet,
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
   movePlaylistTrack, player, randomizePlaylistTransitions, recalculateTransitionAt,
@@ -252,6 +252,7 @@ export default function PlaylistDj() {
   const playTime = usePlayhead(15);
 
   const [viewMode, setViewMode] = useState<"library" | "composition">("composition");
+  const [histOpen, setHistOpen] = useState(false);
   const [exportBits, setExportBits] = useState<16 | 24 | 32>(24);
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string>("Alle");
@@ -357,6 +358,11 @@ export default function PlaylistDj() {
               <span className="text-mut flex-1 min-w-48">{assistSuggestion.reason}</span>
               <Btn kind="primary" onClick={djTriggerTransitionNow} disabled={djSnap.transitioning} className="h-7 text-[11px]">
                 Übergang jetzt ausführen →
+              </Btn>
+              <Btn kind="ghost" onClick={() => djStartLiveTransitionNow(4)} disabled={djSnap.transitioning}
+                title="P6: rampenweise Crossfade-Übergang über 4 s (equal power), ohne Auto-DJ"
+                className="h-7 text-[11px]">
+                XF-Rampe 4 s
               </Btn>
             </div>
           )}
@@ -808,7 +814,28 @@ export default function PlaylistDj() {
                                   </button>
                                 </div>
                                 <div className="text-[9.5px] text-dim">
-                                  Historie: {song.history.length} Einträge · zuletzt: {song.history.at(-1)?.what ?? "—"}
+                                  <button type="button" onClick={() => setHistOpen(!histOpen)}
+                                    className="underline decoration-dotted hover:text-ink">
+                                    Historie ({song.history.length} Einträge)
+                                  </button>
+                                  {!histOpen && (
+                                    <span className="ml-1">· zuletzt: {song.history.at(-1)?.what ?? "—"}</span>
+                                  )}
+                                  {histOpen && (
+                                    <ul className="mt-1 grid gap-0.5 max-h-40 overflow-y-auto pr-1">
+                                      {[...song.history].reverse().map((h, i) => (
+                                        <li key={`${h.at}-${i}`} className="flex gap-2 border-t border-line/40 pt-0.5">
+                                          <span className="num text-[9px] text-dim shrink-0">
+                                            {new Date(h.at).toLocaleString("de-DE")}
+                                          </span>
+                                          <span className="text-mut flex-1">{h.what}</span>
+                                          <span className={`text-[9px] shrink-0 ${h.by === "system" ? "text-teal" : "text-dim"}`}>
+                                            {h.by === "system" ? "System" : "Nutzer"}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
                                 </div>
                               </div>
                             )}

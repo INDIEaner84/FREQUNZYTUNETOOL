@@ -188,7 +188,8 @@ describe("P2 Kontext-Navigation (Tab-Merker)", () => {
     expect(SONG_CONTEXT_TABS).toHaveLength(8);
     expect(SONG_CONTEXT_TABS[0].id).toBe("uebersicht");
     const ueben = tabDef("ueben");
-    expect(ueben.plannedFor).toBe("P4"); // Nachspielen kommt erst in P4 – ehrlich
+    expect(ueben.page).toBe("ueben"); // P4 geliefert: Tab zeigt die echte Seite
+    expect(ueben.plannedFor).toBeUndefined();
     expect(tabDef("analyse").page).toBe("analyse");
   });
 });
@@ -218,5 +219,33 @@ describe("P3: Auto-Abschnitte mit Konfidenz ins SongObject", () => {
     };
     const song = buildSongFromTrack(track, "file:Ohne.wav:1:1", 1);
     expect(song.sections).toHaveLength(0);
+  });
+});
+
+describe("P6: ChangeEvents (wer/was/wann)", () => {
+  it("automatische Anlage/Übernahmen tragen by=system, Nutzer-Edits nicht", () => {
+    const track = {
+      id: "pl_11", name: "Sys.wav", duration: 60, sampleRate: 44100,
+      bpm: 120, keyPc: 0, keyMode: "Dur" as const, camelot: { code: "8B" },
+      cuePoints: [{ label: "Start", timeSec: 0 }],
+      structure: [{ startSec: 0, endSec: 30, label: "A", confidence: 0.6 }],
+    };
+    const song = buildSongFromTrack(track, "file:Sys.wav:1:1", 99);
+    expect(song.history[0]).toMatchObject({ by: "system" });
+
+    // Nutzer-Edit: kein by (Default = Nutzer), neuer History-Eintrag
+    const renamed = renameSongSection(song, song.sections[0].id, "Hook", 100);
+    const last = renamed.history.at(-1)!;
+    expect(last.what).toContain("Hook");
+    expect(last.by).toBeUndefined(); // nicht system → UI zeigt „Nutzer“
+    expect(renamed.history[0].by).toBe("system"); // Bestand bleibt erhalten
+  });
+
+  it("validateSong duldet optionales by-Feld", () => {
+    const base = buildSongFromTrack({
+      id: "pl_12", name: "B.wav", duration: 30, sampleRate: 44100,
+      bpm: 100, keyPc: 5, keyMode: "Moll" as const, camelot: { code: "4A" },
+    }, "file:B.wav:1:1", 5);
+    expect(validateSong({ ...base, history: [...base.history, { at: 1, what: "x", by: "system" }] })).toEqual([]);
   });
 });

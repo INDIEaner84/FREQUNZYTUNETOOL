@@ -19,6 +19,7 @@ import {
   type ParsedMeta, type UserMixPreferences,
 } from "./audio/intelligence";
 import { LiveDjPlayer, type DeckEqState, type DeckId, type LiveDjSnapshot, type RepeatMode } from "./audio/liveDj";
+import type { TransitionType } from "./audio/djmix";
 import { masterBus, type PartySafeState, type RecordedSession } from "./audio/masterBus";
 import { analyzeMusic, deriveAutoCues, type MusicAnalysis } from "./audio/music";
 import {
@@ -1294,7 +1295,15 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
     }
   }
   if (out.cues.length === 0 && fresh.cues.length > 0) {
-    out = { ...out, cues: fresh.cues }; // Auto-Cues nur einmal übernehmen
+    out = {
+      ...out,
+      cues: fresh.cues, // Auto-Cues nur einmal übernehmen
+      history: [...out.history, {
+        at: now,
+        what: `${fresh.cues.length} Auto-Cues übernommen`,
+        by: "system",
+      }],
+    };
   }
   if (out.sections.length === 0 && fresh.sections.length > 0) {
     out = {
@@ -1303,6 +1312,7 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
       history: [...out.history, {
         at: now,
         what: `${fresh.sections.length} Auto-Abschnitte übernommen (heuristische Konfidenz)`,
+        by: "system",
       }],
     };
   }
@@ -1819,6 +1829,14 @@ export function djNext(): void { liveDj.next(); }
 export function djPrev(): void { liveDj.prev(); }
 export function djSeek(sec: number): void { liveDj.seekActive(sec); }
 export function djTriggerTransitionNow(): void { liveDj.triggerTransitionNow(); }
+/** P6: zeitgesteuerte Live-XF-Rampe (rampenweise Überblendung über Zeit). */
+export function djStartLiveTransition(nextIndex: number, durSec?: number, type?: TransitionType): void {
+  liveDj.startLiveTransition(nextIndex, durSec, type);
+}
+/** P6: XF-Rampe auf den nächsten Track (Knopfdruck, ohne Auto-DJ). */
+export function djStartLiveTransitionNow(durSec?: number, type?: TransitionType): void {
+  liveDj.startLiveTransitionNow(durSec, type);
+}
 export function djSetCrossfader(v: number): void { liveDj.setCrossfader(v); }
 export function djSetAutoDj(on: boolean): void { liveDj.setAutoDj(on); }
 export function djSetShuffle(on: boolean): void { liveDj.setShuffle(on); }
