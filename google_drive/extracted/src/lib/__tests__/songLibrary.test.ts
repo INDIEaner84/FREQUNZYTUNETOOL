@@ -4,6 +4,7 @@
 import { describe, it, expect } from "vitest";
 import {
   addSongCue, addSongSection, buildSongFromTrack, createSongObject, fileSourceRef, linkMidiRef,
+  rememberSongTab, tabDef, tabForSong, SONG_CONTEXT_TABS,
   recordSongLearning, removeSongCue, removeSongSection, renameSongSection,
   setSongAnalysis, songIdFor, updateSongMeta, updateSongSection, validateSong,
 } from "../songLibrary";
@@ -163,5 +164,31 @@ describe("buildSongFromTrack (Brücke Import → SongObject)", () => {
   it("stabile ID auch bei erneutem Import derselben Datei", () => {
     const ref = fileSourceRef("Night Drive.mp3", 5_000_000, 1_700_000_000_000);
     expect(buildSongFromTrack(track, ref, 1).id).toBe(buildSongFromTrack(track, ref, 2).id);
+  });
+});
+
+describe("P2 Kontext-Navigation (Tab-Merker)", () => {
+  it("merkt den zuletzt gewählten Tab je Song und stellt ihn wieder her", () => {
+    let map: Record<string, import("../songLibrary").SongContextTab> = {};
+    map = rememberSongTab(map, "song_a", "analyse");
+    map = rememberSongTab(map, "song_b", "dj");
+    map = rememberSongTab(map, "song_a", "composer");
+    expect(tabForSong(map, "song_a")).toBe("composer");
+    expect(tabForSong(map, "song_b")).toBe("dj");
+    expect(tabForSong(map, "song_c")).toBe("uebersicht"); // unbekannt → Default
+    expect(tabForSong(map, null)).toBe("uebersicht");
+  });
+
+  it("unbekannte Tab-IDs werden nie gespeichert (nur uebersicht)", () => {
+    const map = rememberSongTab({}, "song_a", "gibts-nicht" as never);
+    expect(map.song_a).toBe("uebersicht");
+  });
+
+  it("acht Tabs in Anzeige-Reihenfolge, jede mit ehrlichem Ziel", () => {
+    expect(SONG_CONTEXT_TABS).toHaveLength(8);
+    expect(SONG_CONTEXT_TABS[0].id).toBe("uebersicht");
+    const ueben = tabDef("ueben");
+    expect(ueben.plannedFor).toBe("P4"); // Nachspielen kommt erst in P4 – ehrlich
+    expect(tabDef("analyse").page).toBe("analyse");
   });
 });

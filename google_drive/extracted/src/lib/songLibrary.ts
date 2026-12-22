@@ -415,3 +415,64 @@ export function buildSongFromTrack(
   }
   return out;
 }
+
+/* ================= P2 · Kontextuelle Navigation ================= */
+
+export type SongContextTab =
+  | "uebersicht" | "analyse" | "midi" | "ueben" | "jam" | "composer" | "dj" | "lernen";
+
+export interface SongContextTabDef {
+  id: SongContextTab;
+  label: string;
+  /** Ziel-Seite im bestehenden Nav-System (keine zweite Route). */
+  page?: string;
+  /** Ehrlicher Hinweis, wenn der Bereich in einer späteren Phase kommt. */
+  plannedFor?: string;
+}
+
+/** Alle acht Kontext-Tabs in Anzeige-Reihenfolge (Audit §4). */
+export const SONG_CONTEXT_TABS: readonly SongContextTabDef[] = [
+  { id: "uebersicht", label: "Übersicht" },
+  { id: "analyse", label: "Analyse", page: "analyse" },
+  { id: "midi", label: "Noten & MIDI", page: "creative" },
+  { id: "ueben", label: "Nachspielen", plannedFor: "P4" },
+  { id: "jam", label: "Jam", page: "jam" },
+  { id: "composer", label: "Composer", page: "creative" },
+  { id: "dj", label: "DJ-Mix", page: "playlist" },
+  { id: "lernen", label: "Lernen", page: "hilfe" },
+];
+
+export interface SongContext {
+  songId: string | null;
+  tab: SongContextTab;
+}
+
+/**
+ * Tab pro Song merken (zuletzt gewählter Kontext wird wiederhergestellt).
+ * Immutable; unbekannte Tabs werden auf „uebersicht“ zurückgesetzt.
+ */
+export function rememberSongTab(
+  map: Readonly<Record<string, SongContextTab>>,
+  songId: string,
+  tab: SongContextTab,
+): Record<string, SongContextTab> {
+  const known = SONG_CONTEXT_TABS.some((t) => t.id === tab);
+  const safe = known ? tab : "uebersicht";
+  if (map[songId] === safe) return map as Record<string, SongContextTab>;
+  return { ...map, [songId]: safe };
+}
+
+/** Gemerkter Tab für einen Song (Fallback „uebersicht“). */
+export function tabForSong(
+  map: Readonly<Record<string, SongContextTab>>,
+  songId: string | null | undefined,
+): SongContextTab {
+  if (!songId) return "uebersicht";
+  const t = map[songId];
+  return t && SONG_CONTEXT_TABS.some((x) => x.id === t) ? t : "uebersicht";
+}
+
+/** Tab-Definition nachschlagen (für UI-Ziele/Hinweise). */
+export function tabDef(tab: SongContextTab): SongContextTabDef {
+  return SONG_CONTEXT_TABS.find((t) => t.id === tab) ?? SONG_CONTEXT_TABS[0];
+}

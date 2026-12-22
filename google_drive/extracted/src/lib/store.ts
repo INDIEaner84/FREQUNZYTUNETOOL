@@ -33,7 +33,8 @@ import {
 import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
 import {
   buildSongFromTrack, fileSourceRef, songIdFor, updateSongMeta, setSongAnalysis,
-  type SongObject,
+  rememberSongTab, tabForSong,
+  type SongContext, type SongContextTab, type SongObject,
 } from "./songLibrary";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
@@ -160,6 +161,10 @@ export interface AppState {
   playlist: PlaylistTrack[];
   /** Phase 1: persistente Audio-Song-Bibliothek (Store „songs“). */
   songs: SongObject[];
+  /** P2: kontextuelle Navigation – aktiver Song + Tab (sessionlokal). */
+  songContext: SongContext;
+  /** P2: zuletzt gewählter Tab je Song (Wiederherstellung beim Zurückkehren). */
+  songTabs: Record<string, SongContextTab>;
   mixConfig: PlaylistMixConfig;
   mixResult: (MixRenderResult & { peaks: { min: Float32Array; max: Float32Array } }) | null;
   dj: LiveDjSnapshot;
@@ -230,6 +235,8 @@ let state: AppState = {
   brainwavePreviewDur: 0,
   playlist: [],
   songs: [],
+  songContext: { songId: null, tab: "uebersicht" },
+  songTabs: {},
   mixConfig: { ...DEFAULT_MIX_CONFIG },
   mixResult: null,
   dj: liveDj.getSnapshot(),
@@ -1273,6 +1280,18 @@ function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now
 }
 
 /** Phase 1: Import-Tracks als SongObjects in Store „songs“ + app.songs sichern. */
+/**
+ * P2: Songkontext setzen (Tab merken) – Player/Position bleiben im
+ * globalen `player` unberührt, der Seitenwechsel verliert nichts.
+ */
+export function setSongContext(songId: string | null, tab?: SongContextTab): void {
+  const nextTab = tab ?? (songId ? tabForSong(state.songTabs, songId) : "uebersicht");
+  set({
+    songContext: { songId, tab: nextTab },
+    songTabs: songId ? rememberSongTab(state.songTabs, songId, nextTab) : state.songTabs,
+  });
+}
+
 export async function upsertSongsForTracks(tracks: PlaylistTrack[], refs: string[]): Promise<void> {
   try {
     const stored = await idb.listSongs();

@@ -28,11 +28,11 @@ import {
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
   togglePlay, toggleTrackTag, undoPlaylist, updatePlaylistTrack, useApp,
-  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks,
+  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage,
 } from "@/lib/store";
 import {
   addSongCue, addSongSection, removeSongCue, removeSongSection,
-  renameSongSection, updateSongMeta,
+  renameSongSection, updateSongMeta, tabDef, tabForSong, SONG_CONTEXT_TABS,
 } from "@/lib/songLibrary";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
@@ -587,9 +587,13 @@ export default function PlaylistDj() {
                     const srcA4 = tr.tuningConfidence >= 0.25 ? tr.detectedA4Hz : 440;
                     const ct = centsFromRatio(cfg.autoTuneEnabled ? cfg.targetA4Hz / srcA4 : 1);
                     const song = tr.songId ? app.songs.find((x) => x.id === tr.songId) : undefined;
+                    const activeTab = song && app.songContext.songId === song.id
+                      ? app.songContext.tab
+                      : tabForSong(app.songTabs, song?.id);
                     const openSongDetails = () => {
                       if (editingSongId === tr.id) { setEditingSongId(null); return; }
                       setEditingSongId(tr.id);
+                      setSongContext(tr.songId ?? `file:${tr.name}`, undefined);
                       if (!song) {
                         // Legacy-Track ohne songId: anhand Dateiname verknüpfen (ehrlich: weniger stabil)
                         void upsertSongsForTracks([tr], [`file:${tr.name}`]);
@@ -672,7 +676,28 @@ export default function PlaylistDj() {
                             {!song ? (
                               <span className="text-[10.5px] text-mut">Song-Objekt wird angelegt … (Dateiname als Wiedererkennung)</span>
                             ) : (
-                              <div className="grid gap-2">
+                              <>
+                              <div className="flex flex-wrap gap-1 border-b border-line pb-1.5 mb-1">
+                                {SONG_CONTEXT_TABS.map((t) => {
+                                  const isActive = activeTab === t.id;
+                                  return (
+                                    <button key={t.id} type="button"
+                                      onClick={() => {
+                                        setSongContext(song.id, t.id);
+                                        const def = tabDef(t.id);
+                                        if (def.page && def.page !== "playlist") {
+                                          setPage(def.page as Parameters<typeof setPage>[0]);
+                                        }
+                                      }}
+                                      title={tabDef(t.id).plannedFor ? `kommt in ${tabDef(t.id).plannedFor}` : t.label}
+                                      className={`num text-[10px] px-2 py-1 rounded-t border-b-2 transition ${isActive ? "border-teal text-ink bg-[#0e2b28]" : "border-transparent text-mut hover:text-ink"}}`}>
+                                      {t.label}{tabDef(t.id).plannedFor ? " ·" : ""}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {activeTab === "uebersicht" && (
+                                <div className="grid gap-2">
                                 <div className="flex flex-wrap items-center gap-3">
                                   <span className="text-[9.5px] text-dim uppercase tracking-wider">Song-Objekt</span>
                                   <label className="flex items-center gap-1 text-[9.5px] text-dim">Titel
@@ -750,6 +775,67 @@ export default function PlaylistDj() {
                                   Historie: {song.history.length} Einträge · zuletzt: {song.history.at(-1)?.what ?? "—"}
                                 </div>
                               </div>
+                            )}
+                            {activeTab !== "uebersicht" && (
+                              <div className="grid gap-2 text-[10.5px]">
+                                {activeTab === "ueben" && (
+                                  <span className="text-mut">
+                                    Nachspielen kommt mit P4: Songabschnitt abspielen, MIDI mitlaufen lassen,
+                                    Loop-Bereich und Tempo-Rampe. Der Songkontext bleibt gemerkt.
+                                  </span>
+                                )}
+                                {activeTab === "analyse" && (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-mut">BPM, Tonart, Songstruktur und Spektrum des Songs prüfen.</span>
+                                    <Btn kind="ghost" onClick={() => setPage("analyse")}>Audio-Analyse öffnen</Btn>
+                                  </div>
+                                )}
+                                {activeTab === "midi" && (
+                                  <div className="grid gap-1">
+                                    <span className="text-mut">
+                                      Verknüpfte Patterns: {song.midiRefs.length === 0 ? "noch keine – im Composer verknüpfen." : ""}
+                                    </span>
+                                    {song.midiRefs.map((r, i) => (
+                                      <span key={`${r.patternId}-${r.versionIdx}-${i}`} className="num text-[10px] text-ink">
+                                        {r.patternId} · v{r.versionIdx + 1} · ab {r.offsetSec}s
+                                      </span>
+                                    ))}
+                                    <div>
+                                      <Btn kind="ghost" onClick={() => setPage("creative")}>Composer öffnen</Btn>
+                                    </div>
+                                  </div>
+                                )}
+                                {activeTab === "jam" && (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-mut">Akkord-Engine, Progressionen und Jam-Loop für diesen Song.</span>
+                                    <Btn kind="ghost" onClick={() => setPage("jam")}>Jam öffnen</Btn>
+                                  </div>
+                                )}
+                                {activeTab === "composer" && (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-mut">Loops, Takes, Patterns und Arrangement – getrennte Pattern-Bibliothek.</span>
+                                    <Btn kind="ghost" onClick={() => setPage("creative")}>Composer öffnen</Btn>
+                                  </div>
+                                )}
+                                {activeTab === "dj" && (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-mut">Track in Deck A laden und mischen.</span>
+                                    <Btn kind="ghost" onClick={() => djPlayTrack(origIdx)}>
+                                      <Icon name="play" size={11} /> In Deck A spielen
+                                    </Btn>
+                                  </div>
+                                )}
+                                {activeTab === "lernen" && (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-mut">
+                                      Lern-Tour und Hilfe zu diesem Songkontext; academische Übungsspiele folgen mit P5.
+                                    </span>
+                                    <Btn kind="ghost" onClick={() => setPage("hilfe")}>Lernmodus öffnen</Btn>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                              </>
                             )}
                           </td>
                         </tr>
