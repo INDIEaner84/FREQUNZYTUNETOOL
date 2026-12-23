@@ -31,6 +31,7 @@ import Analysis from "./pages/Analysis";
 import Capture from "./pages/Capture";
 import CreativeMode from "./pages/CreativeMode";
 import PianoRoll from "./pages/PianoRoll";
+import { SuggestionOverlay } from "./ui/SuggestionOverlay";
 import HelpCenter from "./pages/HelpCenter";
 import Mastering from "./pages/Mastering";
 import MusicPage from "./pages/MusicPage";
@@ -227,6 +228,7 @@ export default function App() {
   }, [app.master, app.dj.playing, app.playing, app.playlist.length, app.page, app.track, app.monoMonitor, isPro, mode]);
 
   const qa = app.master ? qaOverall(app.master.qa) : null;
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [title, subtitle] = TITLES[app.page];
   const anyLoopPlaying = app.loopSlots.some((s) => s.playing || s.recording);
   const somethingPlaying = app.playing || app.dj.playing || app.playgroundRunning || anyLoopPlaying;
@@ -304,6 +306,10 @@ export default function App() {
           <button type="button" onClick={() => setShowWelcomeAssistant(true)}
             className="text-[11px] text-teal hover:bg-panel2 px-2 h-7 rounded border border-teal/35 flex items-center gap-1 transition">
             <Icon name="info" size={12} /> Assistent
+          </button>
+          <button type="button" onClick={() => setSuggestionsOpen(true)}
+            className="text-[11px] text-amber hover:bg-panel2 px-2 h-7 rounded border border-amber/35 flex items-center gap-1 transition">
+            <Icon name="spark" size={12} /> Vorschlag
           </button>
           <button type="button" onClick={() => {
             if (app.learningTourStep !== null) setLearningTourStep(null);
@@ -573,6 +579,9 @@ export default function App() {
       <WelcomeAssistantModal />
       <OneClickImproveModal />
       <Toasts />
+      <SuggestionOverlay open={suggestionsOpen} onClose={() => setSuggestionsOpen(false)}
+        analysis={app.track?.analysis ? { spectralCentroid: app.track.analysis.spectralCentroid, spectralFlatnessDb: app.track.analysis.spectralFlatnessDb } : null} />
+
     </div>
   );
 }

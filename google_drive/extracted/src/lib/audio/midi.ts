@@ -31,6 +31,14 @@ export type MidiControlEvent = {
   at: number;       // performance.now() beim Empfang
 };
 
+/** P5.3 MIDI-Clock: Timing-Clock (0xF8, 24 PPQN) + Transport (0xFA–0xFC). */
+export type MidiClockType = "clock" | "start" | "continue" | "stop";
+export interface MidiClockEvent {
+  type: MidiClockType;
+  /** Empfangszeitpunkt (ms, gleiche Quelle wie die Note-Events). */
+  at: number;
+}
+
 export type MidiStatus =
   | "unsupported"   // keine WebMIDI-API im Browser
   | "idle"          // noch nicht gestartet / nach stop()
@@ -61,6 +69,8 @@ export interface MidiEngine {
   onNote: ((ev: MidiNoteEvent) => void) | null;
   /** Optional: CC-Eingänge für das generische Controller-Mapping (§13.4). */
   onControlChange: ((ev: MidiControlEvent) => void) | null;
+  /** P5.3: Timing-Clock/Transport (0xF8/FA–FC) – nur bei echten Clock-Bytes. */
+  onClock: ((ev: MidiClockEvent) => void) | null;
   /** Fordert die Berechtigung explizit an (nur bei Nutzeraktion rufen). */
   start(): Promise<MidiStatus>;
   /** Gibt alle Handler und Verbindungen frei. Idempotent. */
@@ -110,6 +120,33 @@ export function parseControlChange(data: Uint8Array, at: number): MidiControlEve
 }
 
 /** Erzeugt eine frische, isolierte MIDI-Engine (eine Quelle, kein Singleton-Zwang). */
+/**
+ * P5.3 Clock-Parsing: Einzel-Bytes 0xF8 (clock), 0xFA (start), 0xFB (continue),
+ * 0xFC (stop). Alles andere → null (nichts geraten, keine Schein-Ereignisse).
+ */
+export function parseMidiClock(data: Uint8Array | number[], at: number): MidiClockEvent | null {
+  if (data.length < 1) return null;
+  const b0 = data[0]!;
+  if (b0 === 0xf8) return { type: "clock", at };
+  if (b0 === 0xfa) return { type: "start", at };
+  if (b0 === 0xfb) return { type: "continue", at };
+  if (b0 === 0xfc) return { type: "stop", at };
+  return null;
+}
+
+/**
+ * Schätzt BPM aus 24 PPQN-Clocks: 24 Ticks = 1 Beat.
+ * Unvollständige Daten → null (ehrlich, kein Wert ohne Grundlage).
+ */
+export function estimateClockBpm(tickIntervalsMs: readonly number[]): number | null {
+  const xs = tickIntervalsMs.filter((x) => Number.isFinite(x) && x > 0);
+  if (xs.length < 4) return null;
+  const avg = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const bpm = 60000 / (avg * 24);
+  if (!(bpm > 20 && bpm < 300)) return null;
+  return Math.round(bpm * 10) / 10;
+}
+
 export function createMidiEngine(): MidiEngine {
   let status: MidiStatus = "idle";
   let inputs: MidiDeviceInfo[] = [];
@@ -129,13 +166,18 @@ export function createMidiEngine(): MidiEngine {
       input.onmidimessage = (ev: MIDIMessageEvent) => {
         if (!ev.data) return;
         const at = typeof performance !== "undefined" ? performance.now() : Date.now();
-        const parsed = parseMidiMessage(ev.data, at);
-        if (parsed) {
-          engine.onNote?.(parsed);
-        } else if (engine.onControlChange) {
-          // Ohne Handler bleiben CCs ungenutzt – wie vorher (kompatibel).
-          const cc = parseControlChange(ev.data, at);
-          if (cc) engine.onControlChange(cc);
+        const clock = parseMidiClock(ev.data, at);
+        if (clock) {
+          engine.onClock?.(clock);
+        } else {
+          const parsed = parseMidiMessage(ev.data, at);
+          if (parsed) {
+            engine.onNote?.(parsed);
+          } else if (engine.onControlChange) {
+            // Ohne Handler bleiben CCs ungenutzt – wie vorher (kompatibel).
+            const cc = parseControlChange(ev.data, at);
+            if (cc) engine.onControlChange(cc);
+          }
         }
       };
       attached.push(input);
@@ -167,6 +209,7 @@ export function createMidiEngine(): MidiEngine {
     get outputs() { return outputs; },
     onNote: null,
     onControlChange: null,
+    onClock: null,
     async start(): Promise<MidiStatus> {
       const nav = typeof navigator !== "undefined" ? navigator : undefined;
       if (!nav || typeof (nav as Navigator).requestMIDIAccess !== "function") {

@@ -36,7 +36,8 @@ import {
   removeSongSection, renameSongSection, updateSongMeta, tabDef, tabForSong,
   SONG_CONTEXT_TABS,
 } from "@/lib/songLibrary";
-import { snapToBeat } from "@/lib/audio/deckFeatures";
+import { snapToSongGrid } from "@/lib/audio/beatgrid";
+import type { SongObject } from "@/lib/songLibrary";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
 import { FeelControlStrip } from "@/ui/FeelControlStrip";
@@ -65,8 +66,10 @@ const QUERY_EXAMPLES = [
   "ohne abrupte Wechsel",
 ];
 
-function DeckPanel({ id, deck, active, accentColor }: {
+function DeckPanel({ id, deck, active, accentColor, activeSong }: {
   id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
+  /** P4.3: Song für das tempoMap-gestützte Beatgrid (null = konstanter Snap). */
+  activeSong?: SongObject | null;
 }) {
   /* Cues: automatisch erkannte vs. selbst gesetzte („Eigene“) */
   const [deckZoom, setDeckZoom] = useState(1);
@@ -103,7 +106,7 @@ function DeckPanel({ id, deck, active, accentColor }: {
           loopStart={deck.loopStart} loopEnd={deck.loopEnd}
           color={accentColor === "amber" ? "#ffb454" : "#3bd6c6"}
           zoom={deckZoom}
-          onSeek={(s) => djSeekDeck(id, snapEnabled ? snapToBeat(s, deck.effectiveBpm || deck.bpm) : s)}
+          onSeek={(s) => djSeekDeck(id, snapEnabled ? snapToSongGrid(activeSong ?? null, s, deck.effectiveBpm || deck.bpm) : s)}
         />
         <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">
           <span className="text-ink">{fmtTimeShort(deck.position)}</span>
@@ -246,6 +249,13 @@ function DramaturgyChart({ energies, labels, arcId }: { energies: number[]; labe
 
 export default function PlaylistDj() {
   const app = useApp();
+
+  /** P4.3: Song zum Deck-Track (PlaylistTrack.songId → songs), wie store:1519. */
+  const songForDeck = (trackId: string | null): SongObject | null => {
+    if (!trackId) return null;
+    const pt = app.playlist.find((t) => t.id === trackId);
+    return pt?.songId ? app.songs.find((x) => x.id === pt.songId) ?? null : null;
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const backupRef = useRef<HTMLInputElement>(null);
@@ -389,7 +399,8 @@ export default function PlaylistDj() {
           )}
 
           <div className="grid gap-3 lg:grid-cols-[1fr_210px_1fr] items-stretch">
-            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber" />
+            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber"
+              activeSong={songForDeck(djSnap.deckA.trackId)} />
             <div className="rounded-lg border border-line bg-bg/90 p-3 flex flex-col justify-between gap-3">
               <div className="text-center">
                 <div className="text-[9.5px] uppercase tracking-[0.16em] text-dim font-display font-semibold">Live-Steuerung</div>
@@ -427,7 +438,8 @@ export default function PlaylistDj() {
                 </span>
               </div>
             </div>
-            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal" />
+            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal"
+              activeSong={songForDeck(djSnap.deckB.trackId)} />
           </div>
         </div>
       </Panel>

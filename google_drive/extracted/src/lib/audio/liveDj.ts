@@ -299,6 +299,7 @@ export class LiveDjPlayer {
     d.trackIndex = trackIndex;
     d.buffer = this.buildBuffer(track, ctx);
     d.rate = this.calcTrackRate(track);
+    this.updateMediaPosition(); // P2.6: Track-Wechsel/Start → MediaSession-Position
     d.offsetSec = Math.max(0, Math.min(track.duration - 0.05, startSec));
     d.eq.loopBeats = 0;
     d.freeLoop = false;
@@ -719,6 +720,7 @@ export class LiveDjPlayer {
       const fallbackIdx = id === "B" && this.playlist.length > 1 ? 1 : 0;
       this.startDeck(d, fallbackIdx, this.playlist[fallbackIdx].audibleStartSec ?? 0);
     }
+    this.updateMediaPosition(); // P2.6: MediaSession-Zustand nach Play/Pause
   }
 
   /** Seek für ein einzelnes Deck. */

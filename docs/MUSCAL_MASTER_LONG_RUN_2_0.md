@@ -923,4 +923,19 @@ NAV-Test 14→15 (studio_gen3).
   (eine Page gleichzeitig, letzter Schreiber gewinnt) im Live-Test [T]; MIDI-Export aus
   dem Roll und Song-Transport-Einbindung bewusst offen.
 
+### Nachtrag Nächste 5 Schritte (Owner: „alles bitte die nächsten 5 schritte“) — erledigt, rechnerisch verifiziert [T] = Geräte-/Browser-Test offen
+
+Wellenfolge W2→W5 der Roadmap, alle ohne §13.3:
+
+| # | Item | Umsetzung | Abnahme |
+|---|---|---|---|
+| 1 | **P2.6 `setPositionState`** (W3) | `liveDj.updateMediaPosition()` jetzt auch bei Play/Pause (`toggleDeckPlay`) und Track-Wechsel/Start (`startDeck`); Feature-Gate wie vorhanden (Firefox ohne Funktion → still) | Code-Routing ✓ · Android-Hintergrund/-Sperre **[T]** |
+| 2 | **P4.3 Beatgrid-Modell** (W4, kritischer Pfad) | NEU `src/lib/audio/beatgrid.ts`: `secOfBeat` (Umkehr von `beatAt`), `snapToSongGrid` (mit tempoMap beatgenau, ohne Map ≡ altes `snapToBeat`); Einbindung DJ-Seek (`PlaylistDj`, Song via `PlaylistTrack.songId` wie store:1519) | 4 Tests ✓ (Roundtrip, Snap auf Grid, Kompatibilität) |
+| 3 | **P8.2 Vorschlags-Overlay** (W5) | NEU `src/lib/assistant/suggestions.ts` (buildSuggestion/canAccept/acceptanceMessage: Schreibaktionen NIE ohne Freigabe-Klick) + `src/ui/SuggestionOverlay.tsx` („Vorschlag“-Button im Header, Übernahme nur per Klick, §20) | 3 Tests ✓ (Sperre/Info/Klick) · Overlay-UI **[T]** |
+| 4 | **P8.4 Sound-Erklärung** (W6, zu P6.3) | NEU `src/lib/audio/soundWords.ts`: `brightnessWord`/`textureWord`/`describeSound` (spectralCentroid/Flatness → Klartext); in `helpRegistry` (spectral_centroid) + `sound.explain`-Antwort im Overlay | 3 Tests ✓ |
+| 5 | **P5.3 MIDI-Clock** (W5) | `midi.ts`: `parseMidiClock` (0xF8/FA/FB/FC, andere Bytes → null), `estimateClockBpm` (24 PPQN, ehrlich null bei zu wenig/unplausiblen Ticks), Engine-Feld `onClock` + Dispatch | 4 Tests ✓ · **Gerätetest [T]** (kein MIDI-Hardware hier) |
+
+Verifiziert gesamt: tsc 0 · **409/409 Tests (43 Dateien)** · Build grün.
+Bewusst nicht in diesen 5: P5.2 Globales Undo (§13.3), P5.4 Recording-Workflow (folgt), P6.2/P6.4, P7.2 (Chrome-only).
+
 **Weiterhin offen (mit Begründung):** Mobile-DJ-Ein-Deck-Endlayout (**Stacking ✓**, Endabnahme = echtes Handy), Globales Undo (§13.3 fremd), P7.2 OPFS-Offline-Audio (Chrome-only, nicht testbar), P7.4 setSinkId-Gerätewahl (Chrome-only), P8.2 Vorschlags-Overlay, P8.4 Sound-Erklärung, MIDI-Clock/Recording, Lernspiel-Erweiterungen, Fehlerbild-Echttest (Browser), PR#2/#4, Owner-Entscheidungen H19.
