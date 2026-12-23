@@ -888,3 +888,19 @@ H19 (1–12) · insbesondere: Architekturzustimmung zur Roadmap **vor** jegliche
 - Fonts-Kosten: Bundle **1.470 kB (gzip 599)** vs. Basis 1.103 kB — Preis für lokal/offline ohne Drittrequest (bewusst akzeptiert).
 
 **Konflikte unverändert:** §13.3 unberührt · PR#2/#4 unberührt.
+
+### Nachtrag Umsetzungswelle 4 (Owner: „alles was offen ist") — verifiziert: 390/390 Tests (38 Dateien), tsc 0, Build grün
+
+| Maßnahme | Status | Beleg |
+|---|---|---|
+| P3.4 Duplikaterkennung | ✅ | Import überspringt bereits vorhandene Dateien (Ref-Vorab-Check) + ehrlicher Toast |
+| P4.2 Transition-Templates | ✅ | `saveTransitionTemplate`/`startFromTransitionTemplate` (startet ECHTEN Übergang) + Buttons/Select im DJ, Tests |
+| P4.2b Übergangs-Logik | ✅ | bestehend (History/Recipes) — Bewertungsfeld weiter offen |
+| P6.1 Academy-Empfehlung | ✅ | `recommendNextExercise()` aus echten letzten Scores + Anzeige im Academy-Panel; Kern (`adaptiveNextLevel`) war schon vorhanden |
+| P8.1 Intent-Registry | ✅ | `src/lib/assistant/intents.ts` (9 Intents, `writesData`-Freigabe-Flag) + Tests inkl. aller8 Auftrags-Beispiele |
+| P1.2 Playback-Service (thin) | ✅ | `audio/playbackService.ts` — read-only Koordination (player+Decks), Test |
+| P8.3 Snapshot-Restore-UI | ✅ | Buttons „Snapshot"/„↩ n" in der Song-Karte |
+| P3.2 Section-Nutzerlabels | ✅ **war schon vorhanden** (`renameSongSection`, `label+confidence`) — Doku-Korrektur statt Code |
+| P6.1-Kern | ✅ **war schon vorhanden** (`adaptiveNextLevel`) — nur Sichtbarkeit fehlte |
+
+**Weiterhin offen (mit Begründung):** Piano Roll (W4, braucht eigenes Turn + Design), Mobile-DJ-Ein-Deck-Endlayout (**Stacking ✓**, Endabnahme = echtes Handy), Globales Undo (§13.3 fremd), P7.2 OPFS-Offline-Audio (Chrome-only, nicht testbar), P7.4 setSinkId-Gerätewahl (Chrome-only), P8.2 Vorschlags-Overlay, P8.4 Sound-Erklärung, MIDI-Clock/Recording, Lernspiel-Erweiterungen, Fehlerbild-Echttest (Browser), PR#2/#4, Owner-Entscheidungen H19.
