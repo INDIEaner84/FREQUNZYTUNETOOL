@@ -30,7 +30,7 @@ import {
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
   togglePlay, toggleTrackTag, undoPlaylist, updatePlaylistTrack, useApp,
-  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage, showSetAnalysis } from "@/lib/store";
+  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage, showSetAnalysis, snapshotSongById, restoreSongSnapshotById, saveTransitionTemplate, startFromTransitionTemplate, getTransitionTemplates } from "@/lib/store";
 import {
   addSongCue, addSongNote, addSongSection, removeSongCue, removeSongNote,
   removeSongSection, renameSongSection, updateSongMeta, tabDef, tabForSong,
@@ -260,6 +260,7 @@ export default function PlaylistDj() {
   const [transType, setTransType] = useState<TransitionType>("equal_power");
   const [transDur, setTransDur] = useState(4);
   const [transMsg, setTransMsg] = useState<string | null>(null);
+  const [tplName, setTplName] = useState<string>("");
 
   useEffect(() => { void loadTransitionsFromStore(); }, []);
   const [exportBits, setExportBits] = useState<16 | 24 | 32>(24);
@@ -455,6 +456,28 @@ export default function PlaylistDj() {
             Übergang speichern
           </Btn>
           {transMsg && <span className="num text-[10px] text-teal">{transMsg}</span>}
+          <Btn kind="default" className="h-7 text-[11px]"
+            onClick={() => { const n = `Vorlage ${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`; saveTransitionTemplate(n); }}
+            title="Aktuelles Übergangs-Rezept (Dauer/Typ) als Vorlage speichern">
+            Als Vorlage
+          </Btn>
+          {getTransitionTemplates().length > 0 && (
+            <select value={tplName} onChange={(e) => setTplName(e.target.value)}
+              className="num text-[10px] h-7 bg-panel2 border border-line rounded px-1 text-mut"
+              aria-label="Gespeicherte Übergangs-Vorlagen">
+              <option value="">Vorlage wählen…</option>
+              {getTransitionTemplates().map((t) => (
+                <option key={t.name} value={t.name}>{t.name} ({t.durSec}s)</option>
+              ))}
+            </select>
+          )}
+          {tplName && (
+            <Btn kind="primary" className="h-7 text-[11px]"
+              onClick={() => { if (!startFromTransitionTemplate(tplName)) setTplName(""); }}
+              title="Vorlage laden und als echten Übergang starten">
+              ▶ Vorlage „{tplName}“ starten
+            </Btn>
+          )}
         </div>
       }>
         <div className="px-3.5 pb-3">
@@ -854,6 +877,20 @@ export default function PlaylistDj() {
                                     <input key={`g-${song.id}-${song.meta.genre}`} defaultValue={song.meta.genre}
                                       aria-label="Genre" onBlur={(e) => upsertSongLocal(updateSongMeta(song, { genre: e.target.value }))}
                                       className="bg-transparent border-b border-line focus:border-teal outline-none w-24 text-[10.5px] text-ink" />
+                                      <span className="flex items-center gap-1 ml-2">
+                                        <button type="button" title="Arbeitsstand als Snapshot sichern (P1.4)"
+                                          onClick={() => snapshotSongById(song.id)}
+                                          className="num text-[9px] px-1.5 py-0.5 rounded border border-line text-mut hover:text-amber hover:border-amber">
+                                          Snapshot
+                                        </button>
+                                        {song.versions && song.versions.length > 0 && (
+                                          <button type="button" title={`Letzten Snapshot wiederherstellen (${song.versions.length} vorhanden)`}
+                                            onClick={() => restoreSongSnapshotById(song.id, (song.versions ?? []).length - 1)}
+                                            className="num text-[9px] px-1.5 py-0.5 rounded border border-line text-mut hover:text-teal hover:border-teal">
+                                            ↩ {song.versions.length}
+                                          </button>
+                                        )}
+                                      </span>
                                   </label>
                                   <span className="num text-[9.5px] text-dim">
                                     {song.analysis

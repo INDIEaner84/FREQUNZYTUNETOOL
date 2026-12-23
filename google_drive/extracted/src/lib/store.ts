@@ -416,6 +416,72 @@ export function showSetAnalysis(): void {
   toast(`Set-Analyse: ${parts.join(" · ")}`);
 }
 
+/**
+ * Nächste Übungs-Empfehlung (P6.1, adaptiv): aus ECHTEM Lernstand
+ * (adaptiveNextLevel-Prinzip: letzte Scores bestimmen Stufe).
+ */
+export function recommendNextExercise(): { exerciseId: string; level: number; reason: string } | null {
+  const ids = Object.keys(state.learningState.progress ?? {});
+  if (ids.length === 0) return null;
+  let best: { exerciseId: string; level: number; reason: string } | null = null;
+  for (const id of ids) {
+    const rec = state.learningState.progress[id];
+    if (!rec) continue;
+    const hist = state.learningHistory[id] ?? [];
+    const recent = hist.slice(-5);
+    if (recent.length >= 3 && recent.reduce((a, b) => a + b, 0) / recent.length >= 80) {
+      return {
+        exerciseId: id,
+        level: Math.min(3, rec.level + 1),
+        reason: `Letzte ${recent.length} Versuche im Ø ≥ 80 % – nächste Stufe versuchen.`,
+      };
+    }
+    if (hist.length > 0 && hist[hist.length - 1] < 50 && !best) {
+      best = {
+        exerciseId: id,
+        level: Math.max(1, rec.level - 1),
+        reason: "Letzter Versuch unter 50 % – Stufe wiederholen.",
+      };
+    }
+  }
+  return best ?? { exerciseId: ids[0]!, level: state.learningState.progress[ids[0]!]?.level ?? 1, reason: "Weiter bei deiner aktuellen Stufe." };
+}
+
+/* ---------------- Transition-Templates (P4.2) ---------------- */
+const LS_TEMPLATES = "muscal.transitionTemplates.v1";
+export interface TransitionTemplate { name: string; durSec: number; type: string; savedAt: number; }
+
+export function getTransitionTemplates(): TransitionTemplate[] {
+  try {
+    const raw = localStorage.getItem(LS_TEMPLATES);
+    return raw ? (JSON.parse(raw) as TransitionTemplate[]) : [];
+  } catch { return []; }
+}
+
+/** Das zuletzt gespeicherte Übergangs-Rezept als benannte Vorlage sichern. */
+export function saveTransitionTemplate(name: string): boolean {
+  const last = state.transitions[0];
+  if (!last) { toast("Noch kein Übergang gespeichert – spiele zuerst einen ein.", "warn"); return false; }
+  const list = getTransitionTemplates().filter((t) => t.name !== name);
+  list.unshift({ name, durSec: last.durSec, type: last.type, savedAt: Date.now() });
+  localStorage.setItem(LS_TEMPLATES, JSON.stringify(list.slice(0, 20)));
+  toast(`Vorlage „${name}“ gespeichert (${last.durSec}s, ${last.type}).`);
+  return true;
+}
+
+/** Vorlage laden UND als echten Übergang starten (keine Attrappe). */
+export function startFromTransitionTemplate(name: string): boolean {
+  const t = getTransitionTemplates().find((x) => x.name === name);
+  if (!t) return false;
+  djStartLiveTransitionNow(t.durSec, t.type as TransitionType);
+  toast(`Vorlage „${name}“: Übergang gestartet (${t.durSec}s, ${t.type}).`);
+  return true;
+}
+
+export function deleteTransitionTemplate(name: string): void {
+  localStorage.setItem(LS_TEMPLATES, JSON.stringify(getTransitionTemplates().filter((t) => t.name !== name)));
+}
+
 const PAGE_IDS: readonly PageId[] = ["studio", "analyse", "musik", "tuning", "mastering", "referenz", "playlist", "presets", "projekte", "einstellungen", "hilfe", "capture", "creative", "jam", "ueben", "academy"];
 
 /** URL-Hash (#/seite) auslesen – Grundlage für Back/Refresh/Deep-Links (P2.3). */
@@ -1342,6 +1408,7 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
   if (arr.length === 0) { toast("Keine unterstützten Audiodateien gefunden.", "warn"); return; }
   set({ busy: { active: true, label: `Importiere ${arr.length} Track(s) in Bibliothek …`, fraction: 0.05 } });
   const added: PlaylistTrack[] = [];
+  let duplicates = 0;
   const sourceRefs: string[] = [];
   for (let i = 0; i < arr.length; i++) {
     progress(`Analysiere ${arr[i].name} (${i + 1}/${arr.length})`, (i + 0.5) / arr.length);
@@ -1355,6 +1422,11 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
       const src = await decodeAudioFile(arr[i]);
       if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
       const ref = fileSourceRef(arr[i].name, arr[i].size, arr[i].lastModified);
+      // P3.4 Duplikaterkennung: gleiche Datei (Ref) → bereits vorhanden?
+      if (state.songs.some((x) => x.id === songIdFor(ref))) {
+        duplicates++;
+        continue;
+      }
       sourceRefs.push(ref);
       added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta, songIdFor(ref)));
     } catch {
@@ -1366,6 +1438,9 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
   if (added.length) {
     void upsertSongsForTracks(added, sourceRefs);
     toast(`${added.length} Track(s) in die Musikbibliothek geladen (inkl. BPM, Camelot, Hot-Cues & A4).`);
+  }
+  if (duplicates > 0) {
+    toast(`${duplicates} Datei(en) waren bereits in der Bibliothek – übersprungen (kein Duplikat).`);
   }
 }
 

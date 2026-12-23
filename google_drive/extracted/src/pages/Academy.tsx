@@ -13,7 +13,7 @@ import {
   ACADEMY_EXERCISES, exerciseById, pitchScoreResult, sequenceScoreResult,
   type AcademyExercise,
 } from "@/lib/learning/catalog";
-import { loadLearningFromStore, recordLearningAttempt, useApp } from "@/lib/store";
+import { loadLearningFromStore, recordLearningAttempt, recommendNextExercise, useApp } from "@/lib/store";
 import { Btn, Hint, Panel } from "@/ui/components";
 
 const INSTRUMENT_LABELS: Record<string, string> = {
@@ -79,6 +79,14 @@ export default function Academy() {
           </button>
           <span className="num text-[10px] text-dim">{midiInfo}</span>
           <span className="num text-[10.5px] text-dim">
+            {(() => {
+              const rec = recommendNextExercise();
+              return rec ? (
+                <span className="text-teal" title={rec.reason}>
+                  Empfehlung: nächste Stufe bei „{exerciseById(rec.exerciseId)?.title ?? rec.exerciseId}“ (Stufe {rec.level}) – {rec.reason}
+                </span>
+              ) : null;
+            })()}{" "}
             {Object.keys(app.learningState.progress).length} Übung(en) mit Fortschritt
           </span>
         </span>
