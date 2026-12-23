@@ -969,4 +969,10 @@ Bewusst nicht in diesen 5: P5.2 Globales Undo (§13.3), P5.4 Recording-Workflow 
 **Verifiziert:** tsc 0 · 413/413 Tests (44 Dateien, neue `deckLoad.test.ts` mit Fake-Audio-Graph) · Build grün.
 Bewusst offen: visuelle/touch Abnahme im Browser [T]; „In Bibliothek“ ohne songId deaktiviert (ehrlich).
 
-**Weiterhin offen (mit Begründung):** Mobile-DJ-Ein-Deck-Endlayout (**Stacking ✓**, Endabnahme = echtes Handy), Globales Undo (§13.3 fremd), P7.2 OPFS-Offline-Audio (Chrome-only, nicht testbar), P7.4 setSinkId-Gerätewahl (Chrome-only), P8.2 Vorschlags-Overlay, P8.4 Sound-Erklärung, MIDI-Clock/Recording, Lernspiel-Erweiterungen, Fehlerbild-Echttest (Browser), PR#2/#4, Owner-Entscheidungen H19.
+**Weiterhin offen (mit Begründung), Stand nach Piano Roll + 5 Schritten + Deck-UX:**
+- **Code noch offen:** P5.4 MIDI-Recording-Workflow (Aufnahme→Pattern→Export), P6.2 Lernspiel-Erweiterungen (`catalog.ts`), P6.4 A/B-Preset-Vergleich, P7.1 Sync-Warteschlange/Retry (Online/Offline-Listener ✓), WakeLock-Haltung (Gate ✓, Halter fehlt), Audio-Latenz-Messung, kontextuelle Bibliotheks-Ressource für Composer/Jam/Academy (Architektur-Ziel; DJ-Kern ✓).
+- **Nicht testbar hier [T]:** Mobile-DJ-Ein-Deck-Endlayout (Stacking ✓, Endabnahme = echtes Handy), Deck-UX/Touch/DnD-Abnahme, Fehlerbild-Echttest (Browser), Android-Hintergrund (setPositionState ✓, Gerätetest fehlt), MIDI-Clock-Gerätetest, Piano-Roll-Klick/Loop-Abnahme.
+- **Chrome-only:** P7.2 OPFS-Offline-Audio, P7.4 setSinkId-Gerätewahl.
+- **Blockiert/fremd:** Globales Undo + library-Änderungen (§13.3, 4 Dateien unverändert), PR#2/#4 (fremde Branches).
+- **Owner:** H19-Rest (Laya-Navigation, Section-Nutzerlabels, Collab-Jam, PR-Mergereihenfolge, Feature-Freeze-Umfang bis 09.01.2027, Desktop-Wrapper, KI-Freigabe P8.5).
+- **Erledigt, nicht mehr offen:** Piano Roll (P5.1), P2.6 setPositionState, P4.3 Beatgrid, P8.2 Overlay, P8.4 Sound-Erklärung, P5.3 MIDI-Clock, Deck-UX-Kern, PWA (persist/CSP/Router/Update-Dialog ✓).
