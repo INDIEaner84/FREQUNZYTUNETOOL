@@ -113,7 +113,7 @@ export interface OneClickImproveState {
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
 }
 
-export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam" | "ueben" | "academy";
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam" | "ueben" | "academy" | "roll";
 
 export interface AppState {
   experienceMode: ExperienceMode;
@@ -482,7 +482,7 @@ export function deleteTransitionTemplate(name: string): void {
   localStorage.setItem(LS_TEMPLATES, JSON.stringify(getTransitionTemplates().filter((t) => t.name !== name)));
 }
 
-const PAGE_IDS: readonly PageId[] = ["studio", "analyse", "musik", "tuning", "mastering", "referenz", "playlist", "presets", "projekte", "einstellungen", "hilfe", "capture", "creative", "jam", "ueben", "academy"];
+const PAGE_IDS: readonly PageId[] = ["studio", "analyse", "musik", "tuning", "mastering", "referenz", "playlist", "presets", "projekte", "einstellungen", "hilfe", "capture", "creative", "jam", "ueben", "academy", "roll"];
 
 /** URL-Hash (#/seite) auslesen – Grundlage für Back/Refresh/Deep-Links (P2.3). */
 export function pageFromHash(): PageId | null {

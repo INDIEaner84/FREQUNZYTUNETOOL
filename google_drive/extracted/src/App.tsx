@@ -30,6 +30,7 @@ import { WelcomeAssistantModal } from "./ui/WelcomeAssistant";
 import Analysis from "./pages/Analysis";
 import Capture from "./pages/Capture";
 import CreativeMode from "./pages/CreativeMode";
+import PianoRoll from "./pages/PianoRoll";
 import HelpCenter from "./pages/HelpCenter";
 import Mastering from "./pages/Mastering";
 import MusicPage from "./pages/MusicPage";
@@ -77,6 +78,7 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
     group: "Kreativ & Jam",
     items: [
       { id: "creative", label: "Kreativ Studio", icon: "note", tone: "text-teal" },
+      { id: "roll", label: "Piano Roll", icon: "note", tone: "text-teal" },
       { id: "jam", label: "Jam Machine", icon: "play", tone: "text-teal" },
     ],
   },
@@ -107,6 +109,7 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
 const ALL_PRO_NAV: NavItemDef[] = PRO_NAV_GROUPS.flatMap((g) => g.items);
 
 const TITLES: Record<PageId, [string, string]> = {
+  roll: ["Piano Roll", "Notenraster über deine Patterns – neue Version pro Klick, nie überschrieben"],
   academy: ["Academy", "Übungskatalog · Beat-Timing · Tonhöhe · Sequenz – bestehende Engine, Fortschritt im Song"],
   ueben: ["Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI"],
   studio: ["Mastering Studio", "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA"],
@@ -519,6 +522,7 @@ export default function App() {
                 {app.page === "analyse" && <Analysis />}
                 {app.page === "capture" && <Capture />}
                 {app.page === "creative" && <CreativeMode />}
+                {app.page === "roll" && <PianoRoll />}
                 {app.page === "jam" && (
                   <div className="grid gap-4">
                     <JamMachine />

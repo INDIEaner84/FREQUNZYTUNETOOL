@@ -145,14 +145,15 @@ describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interakti
     expect(getState().feelCounts).toEqual({});
   });
 
-  it("gliedert alle 14 Pro-Ansichten logisch in 5 Navigationsgruppen (inkl. Kreativ & Jam)", () => {
+  it("gliedert alle 15 Pro-Ansichten logisch in 5 Navigationsgruppen (inkl. Kreativ, Jam & Piano Roll)", () => {
     expect(PRO_NAV_GROUPS.length).toBe(5);
     const allIds = PRO_NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
-    expect(allIds.length).toBe(14); // 12 klassisch + External Audio (EAI) + Creative/Jam
+    expect(allIds.length).toBe(15); // 12 klassisch + EAI + Creative/Jam + Piano Roll
     expect(allIds).toContain("hilfe");
     expect(allIds).toContain("presets");
     expect(allIds).toContain("mastering");
     expect(allIds).toContain("capture");
+    expect(allIds).toContain("roll");
   });
 });
 

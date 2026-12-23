@@ -903,4 +903,24 @@ H19 (1–12) · insbesondere: Architekturzustimmung zur Roadmap **vor** jegliche
 | P3.2 Section-Nutzerlabels | ✅ **war schon vorhanden** (`renameSongSection`, `label+confidence`) — Doku-Korrektur statt Code |
 | P6.1-Kern | ✅ **war schon vorhanden** (`adaptiveNextLevel`) — nur Sichtbarkeit fehlte |
 
-**Weiterhin offen (mit Begründung):** Piano Roll (W4, braucht eigenes Turn + Design), Mobile-DJ-Ein-Deck-Endlayout (**Stacking ✓**, Endabnahme = echtes Handy), Globales Undo (§13.3 fremd), P7.2 OPFS-Offline-Audio (Chrome-only, nicht testbar), P7.4 setSinkId-Gerätewahl (Chrome-only), P8.2 Vorschlags-Overlay, P8.4 Sound-Erklärung, MIDI-Clock/Recording, Lernspiel-Erweiterungen, Fehlerbild-Echttest (Browser), PR#2/#4, Owner-Entscheidungen H19.
+### Nachtrag PIANO ROLL (P5.1, Owner-GO) — erledigt, rechnerisch verifiziert [T] = echter Browser-/Gerätetest offen
+
+**Neue Dateien:** `src/lib/pianoRoll.ts` (Raster-/Edit-Logik), `src/pages/PianoRoll.tsx` (Page),
+`src/lib/__tests__/pianoRoll.test.ts` (6 Tests). **Integration (nicht §13.3):** `App.tsx`
+(TITLES/Render/Nav „Piano Roll“ in der Kreativ-Gruppe), `store.ts` (PageId `"roll"`),
+NAV-Test 14→15 (studio_gen3).
+
+- **Speicher-Pfad:** gleiche IndexedDB wie das Kreativ Studio (`idb.listComposer/putComposer`,
+  composer-Store) – **keine zweite Datenbank**, kein zweites Projektmodell.
+- **Owner-Vertrag eingehalten:** jede Bearbeitung hängt eine **NEUE PatternVersion** an
+  (nur anfügen, `currentVersion` als Zeiger); **Undo schiebt nur den Zeiger**, löscht nichts.
+- **Raster:** 16tel über `bars × timeSigNum × 4`, Snap am Projektempo; Pitch-Range aus den
+  Events (Auto/Tief/Hoch); Klick = setzen/entfernen + Anspielen über den bestehenden
+  `creativeSynth` (keine zweite Audio-Engine); Loop-Player plant Events relativ zur
+  Loop-Länge (`playbackQueue`).
+- **Verifiziert:** tsc 0, **396/396 Tests**, Build 1.482,98 kB. **Offen:** echte
+  Browser-Interaktion (Klick/Loop-Hören) [T]; Konkurrenz zum CreativeMode-Auto-Save
+  (eine Page gleichzeitig, letzter Schreiber gewinnt) im Live-Test [T]; MIDI-Export aus
+  dem Roll und Song-Transport-Einbindung bewusst offen.
+
+**Weiterhin offen (mit Begründung):** Mobile-DJ-Ein-Deck-Endlayout (**Stacking ✓**, Endabnahme = echtes Handy), Globales Undo (§13.3 fremd), P7.2 OPFS-Offline-Audio (Chrome-only, nicht testbar), P7.4 setSinkId-Gerätewahl (Chrome-only), P8.2 Vorschlags-Overlay, P8.4 Sound-Erklärung, MIDI-Clock/Recording, Lernspiel-Erweiterungen, Fehlerbild-Echttest (Browser), PR#2/#4, Owner-Entscheidungen H19.
