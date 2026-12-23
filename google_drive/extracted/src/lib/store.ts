@@ -2144,6 +2144,10 @@ export function djSetLive432(on: boolean, hz?: number): void {
   toast(on ? `Live-Wiedergabe auf ${(hz ?? state.mixConfig.targetA4Hz).toFixed(2)} Hz umgestellt (Echtzeit).` : "Live-Stimmung zurück auf Original.");
 }
 export function djSetDeckEq(id: DeckId, patch: Partial<DeckEqState>): void { liveDj.setDeckEq(id, patch); }
+/** UX: Track nur laden (kein Auto-Play) – Deck bestimmt das Ziel. */
+export function djLoadDeck(id: DeckId, trackIndex: number): void { liveDj.loadDeck(id, trackIndex); }
+/** UX: Deck leeren (Menü „Entfernen“). */
+export function djClearDeck(id: DeckId): void { liveDj.clearDeck(id); }
 
 export function setGlobalVolume(v: number): void {
   const clamped = Math.min(1, Math.max(0, v));

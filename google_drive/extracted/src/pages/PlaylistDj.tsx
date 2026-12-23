@@ -30,13 +30,16 @@ import {
   redoPlaylist, removePlaylistTrack, renderPlaylistMixAction, resetLearnedMixProfile,
   seekTo, setMixConfig, setTrackRating, sortPlaylistBy, stopPlayback, toggleFavoriteTrack,
   togglePlay, toggleTrackTag, undoPlaylist, updatePlaylistTrack, useApp,
-  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage, showSetAnalysis, snapshotSongById, restoreSongSnapshotById, saveTransitionTemplate, startFromTransitionTemplate, getTransitionTemplates } from "@/lib/store";
+  loadSongsFromStore, upsertSongLocal, upsertSongsForTracks, setSongContext, setPage, showSetAnalysis, snapshotSongById, restoreSongSnapshotById, saveTransitionTemplate, startFromTransitionTemplate, getTransitionTemplates,
+  djLoadDeck, djClearDeck,
+} from "@/lib/store";
 import {
   addSongCue, addSongNote, addSongSection, removeSongCue, removeSongNote,
   removeSongSection, renameSongSection, updateSongMeta, tabDef, tabForSong,
   SONG_CONTEXT_TABS,
 } from "@/lib/songLibrary";
 import { snapToSongGrid } from "@/lib/audio/beatgrid";
+import { TrackPicker } from "@/ui/TrackPicker";
 import type { SongObject } from "@/lib/songLibrary";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, Segmented, Toggle } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
@@ -66,11 +69,18 @@ const QUERY_EXAMPLES = [
   "ohne abrupte Wechsel",
 ];
 
-function DeckPanel({ id, deck, active, accentColor, activeSong }: {
+function DeckPanel({ id, deck, active, accentColor, activeSong, onRequestPick, onDropTrack, onShowInLibrary }: {
   id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
   /** P4.3: Song für das tempoMap-gestützte Beatgrid (null = konstanter Snap). */
   activeSong?: SongObject | null;
+  /** UX: leeres Deck anklicken → Bibliothek als Track-Auswahl (Ziel = dieses Deck). */
+  onRequestPick?: () => void;
+  /** UX: Drag & Drop aus der Bibliothek → in dieses Deck laden (kein Auto-Play). */
+  onDropTrack?: (trackIndex: number) => void;
+  /** UX: „In Bibliothek anzeigen“ im Deck-Menü. */
+  onShowInLibrary?: () => void;
 }) {
+  const [deckMenu, setDeckMenu] = useState(false);
   /* Cues: automatisch erkannte vs. selbst gesetzte („Eigene“) */
   const [deckZoom, setDeckZoom] = useState(1);
   const [snapEnabled, setSnapEnabled] = useState(false);
@@ -80,7 +90,13 @@ function DeckPanel({ id, deck, active, accentColor, activeSong }: {
   const accentBorder = active ? (accentColor === "amber" ? "border-amber2/80" : "border-teal/70") : "border-line";
 
   return (
-    <div className={`rounded-lg border bg-panel2/80 p-3 grid gap-2.5 transition-colors ${accentBorder}`}>
+    <div className={`rounded-lg border bg-panel2/80 p-3 grid gap-2.5 transition-colors ${accentBorder}`}
+      onDragOver={(e) => { if (onDropTrack) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const idx = Number(e.dataTransfer.getData("text/muscal-track-index"));
+        if (onDropTrack && Number.isInteger(idx) && idx >= 0) onDropTrack(idx);
+      }}>
       <div className="flex items-center gap-2 min-w-0">
         <Led on={deck.playing} color={accentColor === "amber" ? "amber" : ""} />
         <span className={`font-display text-[11px] font-bold tracking-[0.14em] uppercase ${accentText}`}>DECK {id}</span>
@@ -100,7 +116,38 @@ function DeckPanel({ id, deck, active, accentColor, activeSong }: {
         </span>
       </div>
       <div>
-        <div className="text-[12.5px] font-semibold text-ink truncate mb-1" title={deck.name}>{deck.name}</div>
+        {deck.trackId ? (
+          <div className="relative min-w-0 flex-1">
+            <button type="button" onClick={() => setDeckMenu((v) => !v)}
+              className="text-[12.5px] font-semibold text-ink truncate max-w-full hover:text-amber text-left"
+              title={`${deck.name} – Aktionen`} aria-expanded={deckMenu}>
+              {deck.name} <span className="text-[9px] text-dim">▾</span>
+            </button>
+            {deckMenu && (
+              <div className="absolute z-30 left-0 top-full mt-1 bg-panel border border-line rounded shadow-xl min-w-[190px] py-1">
+                <button type="button" className="w-full text-left px-3 py-1.5 text-[11.5px] text-ink hover:bg-panel2"
+                  onClick={() => { setDeckMenu(false); onRequestPick?.(); }}>
+                  Track ersetzen…
+                </button>
+                <button type="button" className="w-full text-left px-3 py-1.5 text-[11.5px] text-ink hover:bg-panel2"
+                  onClick={() => { setDeckMenu(false); djClearDeck(id); }}>
+                  Entfernen
+                </button>
+                <button type="button" className="w-full text-left px-3 py-1.5 text-[11.5px] text-ink hover:bg-panel2 disabled:text-dim"
+                  disabled={!onShowInLibrary}
+                  onClick={() => { setDeckMenu(false); onShowInLibrary?.(); }}>
+                  In Bibliothek anzeigen
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button type="button" onClick={onRequestPick}
+            className="flex-1 min-w-0 text-left rounded border border-dashed border-amber/50 bg-amber/5 hover:bg-amber/12 px-3 py-2 transition">
+            <span className="text-[12.5px] font-semibold text-amber block">🎵 Track hier laden</span>
+            <span className="text-[10px] text-dim">Klicken, um die Musikbibliothek zu öffnen · Deck {id} als Ziel</span>
+          </button>
+        )}
         <DeckWaveform
           peaks={deck.peaks} duration={deck.duration} position={deck.position}
           loopStart={deck.loopStart} loopEnd={deck.loopEnd}
@@ -265,6 +312,8 @@ export default function PlaylistDj() {
   const playTime = usePlayhead(15);
 
   const [viewMode, setViewMode] = useState<"library" | "composition">("composition");
+  /** UX: Ziel-Deck für den Track-Picker (Deck bestimmt das Ziel). */
+  const [pickerFor, setPickerFor] = useState<DeckId | null>(null);
   const [histOpen, setHistOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [transType, setTransType] = useState<TransitionType>("equal_power");
@@ -400,7 +449,13 @@ export default function PlaylistDj() {
 
           <div className="grid gap-3 lg:grid-cols-[1fr_210px_1fr] items-stretch">
             <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber"
-              activeSong={songForDeck(djSnap.deckA.trackId)} />
+              activeSong={songForDeck(djSnap.deckA.trackId)}
+              onRequestPick={() => setPickerFor("A")}
+              onDropTrack={(idx) => djLoadDeck("A", idx)}
+              onShowInLibrary={() => {
+                const pt = app.playlist.find((t) => t.id === djSnap.deckA.trackId);
+                if (pt?.songId) { setSongContext(pt.songId); setViewMode("library"); }
+              }} />
             <div className="rounded-lg border border-line bg-bg/90 p-3 flex flex-col justify-between gap-3">
               <div className="text-center">
                 <div className="text-[9.5px] uppercase tracking-[0.16em] text-dim font-display font-semibold">Live-Steuerung</div>
@@ -439,10 +494,22 @@ export default function PlaylistDj() {
               </div>
             </div>
             <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal"
-              activeSong={songForDeck(djSnap.deckB.trackId)} />
+              activeSong={songForDeck(djSnap.deckB.trackId)}
+              onRequestPick={() => setPickerFor("B")}
+              onDropTrack={(idx) => djLoadDeck("B", idx)}
+              onShowInLibrary={() => {
+                const pt = app.playlist.find((t) => t.id === djSnap.deckB.trackId);
+                if (pt?.songId) { setSongContext(pt.songId); setViewMode("library"); }
+              }} />
           </div>
         </div>
       </Panel>
+
+      {pickerFor && (
+        <TrackPicker target={pickerFor} tracks={list}
+          onPick={(idx) => { djLoadDeck(pickerFor, idx); setPickerFor(null); }}
+          onClose={() => setPickerFor(null)} />
+      )}
 
       {/* ============================================================ */}
       {/* 2. MUSCAL MIX INTELLIGENCE: PERSÖNLICHKEIT & DRAMATURGIE     */}
@@ -627,7 +694,8 @@ export default function PlaylistDj() {
                 return (
                   <div key={tr.id} className="grid gap-1.5">
                     <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center gap-3 ${isOnA || isOnB ? "border-amber2 bg-panel3/60" : "border-line bg-panel2/80"}`}>
-                      <button type="button" onClick={() => djPlayTrack(i)}
+                      <button type="button" draggable onDragStart={(e) => e.dataTransfer.setData("text/muscal-track-index", String(i))}
+                        onClick={() => djPlayTrack(i)}
                         className="w-7 h-7 rounded-full bg-amber text-[#1a1206] flex items-center justify-center shrink-0 hover:brightness-110">
                         <Icon name="play" size={11} />
                       </button>
@@ -774,7 +842,8 @@ export default function PlaylistDj() {
                       <tr key={tr.id} className="border-t border-line/60 hover:bg-panel2/40 align-top">
                         <td className="px-3 py-2 whitespace-nowrap">
                           <div className="flex items-center gap-1">
-                            <button type="button" onClick={() => djPlayTrack(origIdx)}
+                            <button type="button" draggable onDragStart={(e) => e.dataTransfer.setData("text/muscal-track-index", String(origIdx))}
+                              onClick={() => djPlayTrack(origIdx)}
                               className="w-7 h-7 rounded-full bg-bg border border-line2 text-mut hover:text-amber hover:border-amber flex items-center justify-center">
                               <Icon name="play" size={11} />
                             </button>

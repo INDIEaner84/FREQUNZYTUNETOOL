@@ -938,4 +938,35 @@ Wellenfolge W2→W5 der Roadmap, alle ohne §13.3:
 Verifiziert gesamt: tsc 0 · **409/409 Tests (43 Dateien)** · Build grün.
 Bewusst nicht in diesen 5: P5.2 Globales Undo (§13.3), P5.4 Recording-Workflow (folgt), P6.2/P6.4, P7.2 (Chrome-only).
 
+### UX-ANFORDERUNG (Owner-Zielbild): „Das Deck bestimmt das Ziel, die Bibliothek liefert den Inhalt“ — Kern umgesetzt, rechnerisch verifiziert [T] = Browser-/Touch-Test offen
+
+**Zustandslogik:**
+- `pickerFor: DeckId | null` (PlaylistDj): leeres Deck anklicken → `pickerFor` = dieses Deck →
+  TrackPicker-Panel öffnet (Ziel-Label „Track laden → Deck A/B“ sichtbar). **Das Ziel bleibt über
+  Suche/Filter erhalten** (Filter wirkt nur auf die Liste, nicht auf `pickerFor`).
+- Auswahl → `djLoadDeck(ziel, index)` → `liveDj.loadDeck` = `startDeck(…, autoplay=false)`:
+  **nur laden** (Waveform/Position/Rate da, `playing=false`, kein `onWillPlay`, kein Ticker) –
+  Abspielen bleibt separat (`toggleDeckPlay`).
+- Belegtes Deck: Klick auf den Tracknamen → Menü **„Track ersetzen…“** (öffnet denselben Picker
+  mit diesem Ziel), **„Entfernen“** (`djClearDeck`: nur dieses Deck, Quelle gestoppt, Index −1),
+  **„In Bibliothek anzeigen“** (`setSongContext(songId)` + Ansicht „Bibliothek & Suche“).
+- Drag & Drop: Bibliotheks-Einträge (Komposition + Tabelle) `draggable` → Deck-Panel als Drop-Zone
+  (`text/muscal-track-index`) → `djLoadDeck` in dieses Deck – auch auf belegtes Deck = ersetzen,
+  ebenfalls **ohne Auto-Play**.
+- Mobile: TrackPicker als Vollbild-Panel (`fixed inset-0`, volle Höhe) – gleicher Ablauf auf Touch.
+
+**Abnahmekriterien:**
+1. Leeres Deck zeigt „🎵 Track hier laden“ (kein toter Bereich); Klick öffnet die Track-Auswahl. ✓ (UI [T])
+2. Auswahl lädt ausschließlich ins Ziel-Deck; anderes Deck bleibt unverändert. ✓ (4 Tests, deckLoad)
+3. Laden spielt **nicht** ab (`playing=false`, kein WillPlay-Callback). ✓ (Test)
+4. Ziel-Label sichtbar und über Suche/Filter stabil. ✓ (Logik) · UI-Filter [T]
+5. Menü „ersetzen/entfernen/in Bibliothek“ vorhanden; „Entfernen“ trifft nur das Ziel-Deck. ✓ (Tests)
+6. DnD von der Bibliothek auf A/B lädt ohne Auto-Play. ✓ (Logik) · Interaktion [T]
+7. Touch-Bedienung (Vollbild-Panel, große Ziel-Flächen). [T]
+8. Kontextuelle Ressource für Composer/Jam/Academy = **Architektur-Ziel, Roadmap** (nur DJ-Kern
+   in dieser Welle umgesetzt – bewusst, kein Mehrfach-Bibliotheks-System gebaut).
+
+**Verifiziert:** tsc 0 · 413/413 Tests (44 Dateien, neue `deckLoad.test.ts` mit Fake-Audio-Graph) · Build grün.
+Bewusst offen: visuelle/touch Abnahme im Browser [T]; „In Bibliothek“ ohne songId deaktiviert (ehrlich).
+
 **Weiterhin offen (mit Begründung):** Mobile-DJ-Ein-Deck-Endlayout (**Stacking ✓**, Endabnahme = echtes Handy), Globales Undo (§13.3 fremd), P7.2 OPFS-Offline-Audio (Chrome-only, nicht testbar), P7.4 setSinkId-Gerätewahl (Chrome-only), P8.2 Vorschlags-Overlay, P8.4 Sound-Erklärung, MIDI-Clock/Recording, Lernspiel-Erweiterungen, Fehlerbild-Echttest (Browser), PR#2/#4, Owner-Entscheidungen H19.

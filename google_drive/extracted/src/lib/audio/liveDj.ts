@@ -286,12 +286,12 @@ export class LiveDjPlayer {
     d.playing = false;
   }
 
-  private startDeck(d: InternalDeck, trackIndex: number, startSec = 0): void {
+  private startDeck(d: InternalDeck, trackIndex: number, startSec = 0, autoplay = true): void {
     if (trackIndex < 0 || trackIndex >= this.playlist.length) return;
     const ctx = this.ensureGraph();
     if (ctx.state === "suspended") void ctx.resume();
 
-    this.onWillPlay?.();
+    if (autoplay) this.onWillPlay?.();
     const track = this.playlist[trackIndex];
     this.stopDeckSource(d);
     if (d.track !== track) d.customCues = []; // eigene Cues nur bei echtem Track-Wechsel zurücksetzen
@@ -317,6 +317,16 @@ export class LiveDjPlayer {
       this.applyDeckEq(d);
     }
 
+    if (!autoplay) {
+      // UX: „Track laden“ = nur laden (Waveform/Position da), KEIN Abspielen.
+      d.src = null;
+      d.playing = false;
+      d.startedAtCtx = ctx.currentTime;
+      this.updateMediaPosition(); // P2.6: Position-State auch im Pause-Zustand
+      this.updateMediaSession(track);
+      this.notify();
+      return;
+    }
     const src = ctx.createBufferSource();
     src.buffer = d.buffer;
     src.playbackRate.setValueAtTime(d.rate, ctx.currentTime);
@@ -337,6 +347,26 @@ export class LiveDjPlayer {
     d.playing = true;
     this.ensureTicker();
     this.updateMediaSession(track);
+    this.notify();
+  }
+
+  /** UX: Track ins DECK laden, ohne abzuspielen (Deck bestimmt das Ziel). */
+  loadDeck(id: DeckId, trackIndex: number): void {
+    this.startDeck(this.getDeck(id), trackIndex, 0, false);
+  }
+
+  /** Deck leeren (Track entfernen – „Entfernen“ im Deck-Menü). */
+  clearDeck(id: DeckId): void {
+    const d = this.getDeck(id);
+    this.stopDeckSource(d);
+    d.track = null;
+    d.trackIndex = -1;
+    d.buffer = null;
+    d.offsetSec = 0;
+    d.playing = false;
+    d.eq.loopBeats = 0;
+    d.freeLoop = false;
+    this.updateMediaPosition();
     this.notify();
   }
 
