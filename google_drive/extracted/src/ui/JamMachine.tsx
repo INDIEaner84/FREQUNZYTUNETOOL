@@ -810,7 +810,7 @@ export default function JamMachine() {
       {jamTab === "jam" && (
       <Hint>
         <strong className="text-amber">{tr("So jammst du:")}</strong> {tr("Tonart + Skala wählen → Akkord-Pads anklicken → Stufen zur Progression tippen →")} <strong className="text-teal">{tr("Jammen")}</strong>.
-        {tr("Für Gitarre")} <strong className="text-teal">„Gitarre (Mikro)“</strong> {tr("aktivieren: die erkannte Note leuchtet auf Griffbrett & Klaviatur. Patterns baust du Takt-für-Takt im")} <strong className="text-amber">{tr("Step-Composer")}</strong> {tr("und speicherst sie als lokales Projekt. 100 % lokal, regelbasiert, keine KI.")} </Hint>
+        {tr("Für Gitarre")} <strong className="text-teal">{tr("„Gitarre (Mikro)“")}</strong> {tr("aktivieren: die erkannte Note leuchtet auf Griffbrett & Klaviatur. Patterns baust du Takt-für-Takt im")} <strong className="text-amber">{tr("Step-Composer")}</strong> {tr("und speicherst sie als lokales Projekt. 100 % lokal, regelbasiert, keine KI.")} </Hint>
       )}
     </div>
   );

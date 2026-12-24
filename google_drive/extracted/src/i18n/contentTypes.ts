@@ -9,6 +9,8 @@ export interface GlossaryEn {
 }
 
 export interface HelpMetaEn {
+  unit?: string;
+  range?: string;
   impact?: string;
   useCase?: string;
   risks?: string;

@@ -37,6 +37,25 @@ Pro-Lizenzen werden offline per ECDSA P-256 geprüft; der Private Key gehört **
 Ein 32-bit-Float-Master wird beim FLAC-Export auf 24-bit abgebildet (FLAC kennt kein Float).
 MP3 kennt nur Mono/Stereo und max. 48 kHz – bei mehr Kanälen oder 96 kHz fällt der Export auf WAV zurück und sagt das im Toast.
 
+## Sprachen (Deutsch / Englisch)
+
+Die Oberfläche ist vollständig zweisprachig. Umgeschaltet wird oben im Header (DE/EN) oder in
+den Einstellungen; die Wahl liegt in `localStorage` und wird beim nächsten Start wiederhergestellt.
+
+- **Prinzip:** Deutsch ist die Quelle. Im Code steht der deutsche Text, `tr("…")` liefert ihn
+  unverändert zurück – außer die Sprache ist Englisch, dann kommt die Fassung aus
+  `src/i18n/en.ts`. Ein fehlender Eintrag führt also nie zu leerem Text.
+- **Abgedeckt:** App-Shell, alle 14 Seiten, alle UI-Bausteine, das komplette Fachglossar
+  (132 Einträge mit Kurz- und Langfassung), die drei Hilfe-Ebenen inklusive
+  Engineering-Formeln und Parameter-Metadaten sowie Status- und Toast-Texte.
+- **Kein Framework:** ~40 Zeilen in `src/i18n/index.ts` (Store, Persistenz, `<html lang>`),
+  keine zusätzliche Abhängigkeit.
+- **Nachweis:** `npm test` prüft, dass jeder benutzte `tr("…")`-Schlüssel übersetzt ist, dass
+  jede Glossar-ID und jede der 32 Engineering-Spezifikationen eine englische Fassung hat und
+  dass keine verwaisten Schlüssel herumliegen. `node tools/i18n-coverage.mjs` zeigt den Stand
+  und listet offene Stellen; `tools/i18n-wrap.mjs` ist die Autorings-Hilfe, die sichtbare
+  Texte automatisch in `tr(…)` setzt.
+
 ## Offline & Schriften
 
 - Service Worker (`public/sw.js`): App-Shell precached, Navigation **network-first** (Updates kommen an), übrige GETs stale-while-revalidate. Eine neue Version wird in der UI aktiv angeboten (`public/sw.js` → `SKIP_WAITING`).
@@ -54,7 +73,7 @@ MP3 kennt nur Mono/Stereo und max. 48 kHz – bei mehr Kanälen oder 96 kHz fäl
 | ASIO / CoreAudio / JACK, Dual-Output-Cueing | Browser-Limit; bräuchte Desktop-Wrapper (Tauri/Electron). |
 | MIDI-CC-/Jogwheel-Mapping | Web MIDI wird für Noten unterstützt, Controller-Mapping ist offen. |
 | ID3-`APIC`-Coverdekodierung | Text-Metadaten werden gelesen, Cover-Bilder nicht. |
-| Mehrsprachigkeit | Oberfläche ist durchgehend Deutsch. |
+| Weitere Sprachen | Deutsch und Englisch sind vollständig; jede weitere Sprache braucht "nur" eine neue Tabelle neben `src/i18n/en.ts`. Maschinelle Übersetzung wird bewusst nicht eingesetzt. |
 
 ## Dokumentation
 

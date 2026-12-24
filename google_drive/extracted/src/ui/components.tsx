@@ -197,7 +197,7 @@ export function Fader({ label, value, min, max, step, unit = "", onChange, disab
             type="button"
             disabled={disabled}
             onClick={() => { setDraft(formattedNumber); setEditing(true); }}
-            title="Klicken für direkte Zahleneingabe · Doppelklick auf Regler = Reset"
+            title={tr("Klicken für direkte Zahleneingabe · Doppelklick auf Regler = Reset")}
             className={`num text-[11px] hover:underline px-0.5 rounded ${bipolar && value > 0 ? "text-amber" : bipolar && value < 0 ? "text-teal" : "text-ink"}`}
           >
             {value > 0 && bipolar ? "+" : ""}{formattedNumber}{unit}
@@ -281,7 +281,7 @@ export function Toasts() {
       {toasts.map((t) => (
         <div key={t.id} className={`toast-in flex items-start gap-2 bg-panel border rounded-md px-3 py-2 shadow-xl shadow-black/35 ${icons[t.kind].c}`}>
           <Icon name={icons[t.kind].n} size={14} className={`mt-0.5 shrink-0 ${t.kind === "ok" ? "text-grn" : t.kind === "warn" ? "text-amber" : "text-rd"}`} />
-          <span className="text-[12px] leading-snug text-ink">{t.msg}</span>
+          <span className="text-[12px] leading-snug text-ink">{tr(t.msg)}</span>
         </div>
       ))}
     </div>

@@ -11,6 +11,7 @@ import type { Analysis } from "./audio/analysis";
 import { getGlossaryEntry, GLOSSARY, type GlossaryCategory, type GlossaryId } from "./glossary";
 import { getLang } from "@/i18n";
 import { HELP_EN } from "@/i18n/help.en";
+import { HELP_CATEGORY_EN } from "@/i18n/helpCategories.en";
 import type { HelpLevel } from "@/ui/theme";
 
 export interface ParameterMetadata {
@@ -312,7 +313,20 @@ function synthesizeDefaultSpec(id: GlossaryId, base: GlossaryEntryLike): HelpEnt
     },
   };
 
-  const def = catDefaults[base.category];
+  const enDefaults = getLang() === "en" ? HELP_CATEGORY_EN[base.category as string] : undefined;
+  const def: { engPrefix: string; meta: ParameterMetadata } = enDefaults
+    ? {
+        engPrefix: enDefaults.engPrefix,
+        meta: {
+          unit: enDefaults.meta.unit ?? catDefaults[base.category].meta.unit,
+          range: enDefaults.meta.range ?? catDefaults[base.category].meta.range,
+          impact: enDefaults.meta.impact ?? catDefaults[base.category].meta.impact,
+          useCase: enDefaults.meta.useCase ?? catDefaults[base.category].meta.useCase,
+          risks: enDefaults.meta.risks ?? catDefaults[base.category].meta.risks,
+          relations: enDefaults.meta.relations ?? catDefaults[base.category].meta.relations,
+        },
+      }
+    : catDefaults[base.category];
   return {
     id,
     term: base.term,

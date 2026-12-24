@@ -976,4 +976,71 @@ export const EN: Record<string, string> = {
   "Einfach & anschaulich ohne Fachjargon": "Simple and vivid, no jargon",
   "Misch- & Mastering-Praxis und Klangwirkung": "Mixing and mastering practice and sonic effect",
   "Formeln, Normen, Einheiten & Algorithmen": "Formulas, standards, units and algorithms",
+
+  // ---- Navigation, Workspaces & Seitentitel (dynamisch via tr(label)) --------
+  "MUSIK": "MUSIC",
+  "Home · Play": "Home · play",
+  "Loops · Keys": "Loops · keys",
+  "Decks · Arc": "Decks · arc",
+  "Master · QA": "Master · QA",
+  "Chords · Git": "Chords · git",
+  "Workflow": "Workflow",
+  "Spezial-Engines": "Special engines",
+  "Verwaltung": "Management",
+  "Wissen": "Knowledge",
+  "Mastering Studio": "Mastering Studio",
+  "Mastering Desk": "Mastering Desk",
+  "Referenz-Matching": "Reference Matching",
+  "Tuning & Hemi-Sync": "Tuning & Hemi-Sync",
+  "DJ-Mixdown": "DJ Mixdown",
+  "Projekte & Sessions": "Projects & sessions",
+  "Einstellungen & OS": "Settings & OS",
+  "Help Center & Lexikon": "Help Center & glossary",
+  "Audio Intelligence & Stereo Lab": "Audio Intelligence & Stereo Lab",
+  "Music Intelligence (MICA)": "Music Intelligence (MICA)",
+  "Präzisions-Tuning & Brainwave Studio": "Precision Tuning & Brainwave Studio",
+  "Reference Matching": "Reference Matching",
+  "Bibliothek, Mix-Komposition & DJ-Mixdown": "Library, mix composition & DJ mixdown",
+  "Presets & Mastering-Ketten": "Presets & mastering chains",
+  "Projekte, Party-Sessions & Speicher": "Projects, party sessions & storage",
+  "Einstellungen, Themes, Audio-Geräte & Open Source": "Settings, themes, audio devices & open source",
+  "Help Center, Parameter-Enzyklopädie & Lernmodus": "Help Center, parameter encyclopaedia & learning mode",
+  "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA":
+    "Interactive signal flow · platform profiles · 432 Hz · master versions · QA",
+  "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse":
+    "BS.1770 loudness · spectrum · STFT waterfall · goniometer & phase analysis",
+  "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI":
+    "Tempo · key · structure · timbre – algorithmic, without AI",
+  "Kammerton-Analyse · 64-Tap Sinc / WSOLA · Isochron, Binaural & Hemi-Sync":
+    "Concert-pitch analysis · 64-tap sinc / WSOLA · isochronic, binaural & Hemi-Sync",
+  "Vollständige DSP-Kette · Spektrum Vorher/Nachher · Gain Reduction · Regelprotokoll":
+    "Full DSP chain · spectrum before/after · gain reduction · rule log",
+  "Kontrollierte Annäherung an einen Referenztrack – begrenzt & dokumentiert":
+    "Controlled approach to a reference track – limited & documented",
+  "Auto-432-Hz · Camelot · Dramaturgie · 8 Übergänge · WAV + Cue-Sheet":
+    "Auto 432 Hz · Camelot · dramaturgy · 8 transitions · WAV + cue sheet",
+  "Gespeicherte DSP-Ketten · Export/Import (JSON) · Profilübersicht":
+    "Saved DSP chains · export/import (JSON) · profile overview",
+  "Lokale Projektverwaltung (IndexedDB) – kein Konto, kein Upload":
+    "Local project management (IndexedDB) – no account, no upload",
+  "6 Themes · Hilfe-Tiefe · Reduced Motion · Ausgabegerät · Lizenz-Matrix":
+    "6 themes · help depth · reduced motion · output device · licence matrix",
+  "3 Erklärungsebenen (Beginner · Advanced · Engineering) · 100 % Parameter-Coverage":
+    "3 explanation levels (beginner · advanced · engineering) · 100 % parameter coverage",
+
+  // ---- Status- und Busy-Texte aus dem Store ---------------------------------
+  "Dekodierung …": "Decoding …",
+  "Erzeuge 3-Track-Demo-Set …": "Creating the 3-track demo set …",
+  "Export wird vorbereitet …": "Preparing export …",
+  "Mastering wird vorbereitet …": "Preparing mastering …",
+  "Playlist-Mixdown startet …": "Starting playlist mixdown …",
+  "Profilvergleich: Rendering läuft …": "Profile comparison: rendering …",
+  "Referenz wird analysiert …": "Analysing reference …",
+  "Brainwave-Ebenen werden eingemischt …": "Mixing in brainwave layers …",
+  "Start": "Start",
+
+  "443,99 Hz (C5 = 528 Hz)": "443.99 Hz (C5 = 528 Hz)",
+  "„Gitarre (Mikro)“": "“Guitar (mic)”",
+  "Klicken für direkte Zahleneingabe · Doppelklick auf Regler = Reset":
+    "Click for direct numeric input · double-click a control = reset",
 };

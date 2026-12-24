@@ -172,7 +172,7 @@ export default function Mastering() {
                     <option value="original">{tr("Original beibehalten")}</option>
                     <option value="432">{tr("432 Hz (Natur)")}</option>
                     <option value="440">{tr("440 Hz (ISO 16)")}</option>
-                    <option value="528">443,99 Hz (C5 = 528 Hz)</option>
+                    <option value="528">{tr("443,99 Hz (C5 = 528 Hz)")}</option>
                     <option value="custom">{tr("Freie Hz-Eingabe")}</option>
                   </select>
                   {app.masterTuningMode !== "original" && (

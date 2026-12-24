@@ -279,7 +279,7 @@ export default function App() {
         {app.contextBanner && (
           <div role="status" className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-teal/50 bg-teal/14 text-teal num text-[10px] toast-in shrink-0">
             <Icon name="check" size={11} />
-            <span>{app.contextBanner}</span>
+            <span>{tr(app.contextBanner)}</span>
           </div>
         )}
 
@@ -311,7 +311,7 @@ export default function App() {
               className="hidden xl:inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber text-[10px] num text-mut hover:text-ink transition"
             >
               <span className="text-amber font-semibold">{tr("Hilfe:")}</span>
-              <span>{HELP_LEVEL_LABELS[helpLevel].short}</span>
+              <span>{tr(HELP_LEVEL_LABELS[helpLevel].short)}</span>
             </button>
           </Term>
 
@@ -328,7 +328,7 @@ export default function App() {
           </button>
 
           {/* 6-Theme-Cycler */}
-          <button type="button" onClick={cycleTheme} title={`Theme wechseln – aktiv: ${themeMeta.name}`}
+          <button type="button" onClick={cycleTheme} title={tr("Theme wechseln – aktiv: {name}", { name: themeMeta.name })}
             className="group flex items-center gap-1.5 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber2/70 transition">
             <span className="flex -space-x-1">
               {THEMES.slice(0, 4).map((t) => (
@@ -381,7 +381,7 @@ export default function App() {
                   )}
                   <button type="button" onClick={() => { cycleHelpLevel(); }}
                     className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left num">
-                    <span className="text-amber font-semibold">{tr("Hilfe:")}</span> {HELP_LEVEL_LABELS[helpLevel].short}
+                    <span className="text-amber font-semibold">{tr("Hilfe:")}</span> {tr(HELP_LEVEL_LABELS[helpLevel].short)}
                   </button>
                 </div>
               </>
@@ -431,7 +431,7 @@ export default function App() {
                 >
                   <Icon name={ALL_PRO_NAV.find((n) => n.id === app.page)?.icon ?? "list"} size={13}
                     className={ALL_PRO_NAV.find((n) => n.id === app.page)?.tone ?? ""} />
-                  <span className="truncate max-w-[170px]">{ALL_PRO_NAV.find((n) => n.id === app.page)?.label ?? "Navigation"}</span>
+                  <span className="truncate max-w-[170px]">{ALL_PRO_NAV.find((n) => n.id === app.page) ? tr(ALL_PRO_NAV.find((n) => n.id === app.page)!.label) : tr("Navigation")}</span>
                   <Icon name="chevron" size={11} className={`transition-transform ${mobileNavOpen ? "-rotate-90" : "rotate-90"}`} />
                 </button>
                 {mobileNavOpen && (
@@ -496,9 +496,9 @@ export default function App() {
                 <div>
                   <div className="flex items-baseline gap-3 flex-wrap">
                     <h1 className={`font-display text-[19px] sm:text-[21px] font-bold tracking-tight ${ALL_PRO_NAV.find((n) => n.id === app.page)?.tone ?? "text-ink"}`}>
-                      {title}
+                      {tr(title)}
                     </h1>
-                    <p className="text-[11.5px] text-mut max-w-xl">{subtitle}</p>
+                    <p className="text-[11.5px] text-mut max-w-xl">{tr(subtitle)}</p>
                   </div>
                   <div className="mt-1.5 h-[2.5px] w-14 rounded-full bg-gradient-to-r from-amber to-teal" />
                 </div>
@@ -530,11 +530,11 @@ export default function App() {
             <span className="inline-block w-16 h-1.5 bg-panel3 rounded overflow-hidden">
               <span className="block h-full busy-stripes" style={{ width: `${Math.round(app.busy.fraction * 100)}%` }} />
             </span>
-            {app.busy.label} {Math.round(app.busy.fraction * 100)} %
+            {tr(app.busy.label)} {Math.round(app.busy.fraction * 100)} %
           </span>
         ) : (
           <span className="num">
-            {mode.toUpperCase()}{isPro ? ` · ${app.page}` : mode === "party" ? ` · ${app.partyLevel}` : ""} · Hilfe: {HELP_LEVEL_LABELS[helpLevel].short}
+            {mode.toUpperCase()}{isPro ? ` · ${app.page}` : mode === "party" ? ` · ${app.partyLevel}` : ""} · {tr("Hilfe:")} {tr(HELP_LEVEL_LABELS[helpLevel].short)}
           </span>
         )}
         {app.track?.analysis && (

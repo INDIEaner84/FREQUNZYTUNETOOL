@@ -31,6 +31,15 @@ const files = [];
 const EN = readFileSync(join(SRC, "i18n", "en.ts"), "utf8");
 const enKeys = new Set([...EN.matchAll(/^\s*"((?:[^"\\]|\\.)*)":/gm)].map((m) => JSON.parse(`"${m[1]}"`)));
 
+const NOISE = [
+  /&&|\|\||=>|===|!==/, // Code
+  /^[\d\s.,:;+\-–—·%/()]+$/, // Zahlen/Einheiten
+  /^(Promise|IDBRequest|ReturnType|void|number|string)\b/,
+  /(^|[^A-Za-z])(const|let|var|return|function|import|export)\b/,
+  /^\d+ (min|ms|s|Hz|kHz|dB|%|bit)$/, // reine Einheiten-Labels
+  /^node tools\//, // Shell-Befehle bleiben unübersetzt
+];
+
 const TEXT_PROPS = /(label|title|sub|hint|desc|placeholder|aria-label|alt|empty|unit|text)=/;
 const usedKeys = new Map(); // key -> files
 const missingKeys = new Map();
@@ -79,6 +88,7 @@ function inTrCall(line, index) {
 function isProse(text) {
   if (!text) return false;
   if (!/[A-Za-zÄÖÜäöüß]/.test(text)) return false;
+  if (NOISE.some((re) => re.test(text))) return false;
   if (/^[a-z0-9_\-.$:[\]/]+$/.test(text)) return false; // Bezeichner/Pfade/Tokens
   if (/^(true|false|null|undefined)$/.test(text)) return false;
   return true;

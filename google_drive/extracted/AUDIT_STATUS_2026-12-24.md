@@ -11,7 +11,7 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 |---|---|
 | Läuft die App? | **Ja.** Dev-Server antwortet mit HTTP 200, App rendert (jsdom-Boot-Test grün), Produktions-Build erfolgreich. |
 | Typecheck | **0 Fehler** (`tsc --noEmit`) |
-| Tests | **188 Tests / 18 Dateien — alle grün, warnungsfrei** (Laufzeit ~23 s) |
+| Tests | **195 Tests / 19 Dateien — alle grün, warnungsfrei** (Laufzeit ~23 s) |
 | Produktions-Build | **OK** — 93 Module, `dist/index.html` **1.145 kB (gzip 411 kB)**, Single-File inkl. Schriften |
 | Umfang | **25.561 Zeilen** TypeScript/TSX in `src/` |
 | Reifegrad | Feature-seitig weit fortgeschritten; **alle P1- und P3-Punkte des ersten Durchgangs sind umgesetzt** (siehe § 6). Dauerhaft offen bleiben nur die inhaltlich bewusst ausgeschlossenen P2-Punkte. |
@@ -91,7 +91,7 @@ Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
 ```bash
 cd google_drive/extracted
 npm run typecheck              # 0 Fehler
-npm test                       # 18 Dateien, 188 Tests, alle grün (warningfrei)
+npm test                       # 19 Dateien, 195 Tests, alle grün (warningfrei)
 npm run build                  # dist/index.html 1.145,22 kB (gzip 411,00 kB)
 npm audit --audit-level=low    # 0 Schwachstellen
 curl -I http://localhost:5174/ # HTTP 200
@@ -101,7 +101,7 @@ Vorher/Nachher in den Kerngrößen:
 
 | Größe | vorher | nachher |
 |---|---|---|
-| Tests | 164 | **188** |
+| Tests | 164 | **195** |
 | `npm audit` | 1 critical | **0** |
 | Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
 | Bundle (gzip) | 285 kB | 411 kB (+126 kB = lokal gebündelte Schriften) |
@@ -125,7 +125,7 @@ Vorher/Nachher in den Kerngrößen:
 | Stripe Payment Link anlegen und als `VITE_STRIPE_PAYMENT_LINK` setzen | Stripe-Dashboard + `.env` | Kauf-Button erscheint, Pro-Lizenz wird verkäuflich |
 | Google-OAuth-Client-ID (Typ „Webanwendung“) erstellen, Herkunft der Live-URL eintragen, als `VITE_GOOGLE_CLIENT_ID` setzen | Google Cloud Console + `.env` | Drive-Sync ohne manuelle Eingabe nutzbar |
 | GitHub Pages aktivieren (Settings → Pages → Source: „GitHub Actions“) | Repository-Einstellungen | `deploy-studio.yml` veröffentlicht die PWA |
-| Optional: Mehrsprachigkeit (i18n) | eigenes Projekt | Oberfläche nicht mehr nur Deutsch |
+| Optional: Mehrsprachigkeit (i18n) | ✅ **umgesetzt** | Oberfläche vollständig DE/EN (14 Seiten, Glossar, Hilfe-Ebenen), Umschalter im Header, Wächter-Test + Coverage-Tool |
 
 ## 6. Umsetzungsprotokoll dieses Durchgangs
 
@@ -155,6 +155,12 @@ Vorher/Nachher in den Kerngrößen:
 | `src/lib/store.ts` | Dateiname/Toast je Format, Warnung wenn FLAC größer als PCM (Rauschmaterial) |
 | `src/pages/Studio.tsx` | Format-Umschalter im Export-Panel (FLAC Standard, WAV wahlweise, MP3 nur bei installiertem Encoder) |
 | `tools/verify-flac.py` | **neu** — unabhängige Prüfung gegen libsndfile/libsFLAC |
+| `src/i18n/index.ts` | **neu** — `tr()`/`useT()`/`useLang()`/`setLang()`, Persistenz (`localStorage`), `<html lang>`, Platzhalter-Interpolation; keine Fremdbibliothek |
+| `src/i18n/en.ts` | **neu** — englische UI-Tabelle (~870 Schlüssel), Schlüssel = deutscher Quelltext |
+| `src/i18n/glossary.en.ts`, `help.en.ts`, `helpCategories.en.ts` | **neu** — Glossar (132 Einträge) und Hilfe-Ebenen (32 Engineering-Spezifikationen + 9 Kategorien) auf Englisch |
+| `src/ui/LanguageSwitcher.tsx` | **neu** — DE/EN-Umschalter im Header |
+| `src/lib/__tests__/i18n.test.ts` | **neu** — 7 Wächter: Schlüssel vollständig, keine Waisen, Glossar/Hilfe vollständig übersetzt, Umschalten wirkt |
+| `tools/i18n-wrap.mjs`, `tools/i18n-coverage.mjs` | **neu** — Autorings-Hilfe (`tr(…)` setzen) und Coverage-Report (Schlüssel + Oberfläche) |
 | `src/lib/audio/mp3.ts` | **neu** — optionaler MP3-Export: Encoder-Erkennung (HEAD), dynamischer Laufzeit-Import von `vendor/lame.min.js`, 320 kbit/s, Samplerate-Mapping, Mono/Stereo-Guard |
 | `src/lib/audio/__tests__/mp3.test.ts` | **neu** — 7 Tests: Samplerate-Mapping, `toInt16`-Rundung, fehlender Encoder (Hinweis auf `fetch-lame`), gültiger MPEG-Frame-Sync, Bitrate, 96-kHz-Ablehnung |
 | `tools/fetch-lame.mjs` | **neu** — Opt-in-Download des LGPL-Encoders nach `public/vendor/` (nicht im Repo/Bundle) |
