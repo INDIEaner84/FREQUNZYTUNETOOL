@@ -8,7 +8,9 @@
  *  - Vollständiges Coverage-Verzeichnis (STUDIO_PARAMETER_COVERAGE) ohne stille Lücken
  */
 import type { Analysis } from "./audio/analysis";
-import { GLOSSARY, type GlossaryCategory, type GlossaryId } from "./glossary";
+import { getGlossaryEntry, GLOSSARY, type GlossaryCategory, type GlossaryId } from "./glossary";
+import { getLang } from "@/i18n";
+import { HELP_EN } from "@/i18n/help.en";
 import type { HelpLevel } from "@/ui/theme";
 
 export interface ParameterMetadata {
@@ -30,6 +32,15 @@ export interface HelpEntry {
     engineering: string;
   };
   meta: ParameterMetadata;
+  example?: string;
+}
+
+/** Glossareintrag – bewusst strukturell, damit übersetzte Strings erlaubt sind. */
+interface GlossaryEntryLike {
+  term: string;
+  short: string;
+  detail: string;
+  category: GlossaryCategory;
   example?: string;
 }
 
@@ -244,7 +255,7 @@ const ENGINEERING_SPECS: Partial<Record<GlossaryId, SpecOverride>> = {
 };
 
 /** Erzeugt für jeden beliebigen Glossar-Eintrag garantiert alle 3 Ebenen + strukturierte Parameter-Metadaten. */
-function synthesizeDefaultSpec(id: GlossaryId, base: (typeof GLOSSARY)[GlossaryId]): HelpEntry {
+function synthesizeDefaultSpec(id: GlossaryId, base: GlossaryEntryLike): HelpEntry {
   const ov = ENGINEERING_SPECS[id];
   if (ov) {
     return {
@@ -316,14 +327,32 @@ function synthesizeDefaultSpec(id: GlossaryId, base: (typeof GLOSSARY)[GlossaryI
   };
 }
 
-const REGISTRY_CACHE = new Map<GlossaryId, HelpEntry>();
+const REGISTRY_CACHE = new Map<string, HelpEntry>();
 
 export function getHelpEntry(id: GlossaryId): HelpEntry {
-  const cached = REGISTRY_CACHE.get(id);
+  const lang = getLang();
+  const key = `${lang}:${id}`;
+  const cached = REGISTRY_CACHE.get(key);
   if (cached) return cached;
-  const base = GLOSSARY[id];
+
+  // Glossarwerte in der aktiven Sprache, daraus die Ebenen synthetisieren …
+  const base = getGlossaryEntry(id);
   const entry = synthesizeDefaultSpec(id, base);
-  REGISTRY_CACHE.set(id, entry);
+
+  // … und, wenn vorhanden, die englische Langfassung darüberlegen.
+  if (lang === "en") {
+    const over = HELP_EN[id];
+    if (over) {
+      entry.levels = {
+        beginner: over.beginner ?? entry.levels.beginner,
+        advanced: over.advanced ?? entry.levels.advanced,
+        engineering: over.engineering ?? entry.levels.engineering,
+      };
+      if (over.meta) entry.meta = { ...entry.meta, ...over.meta };
+    }
+  }
+
+  REGISTRY_CACHE.set(key, entry);
   return entry;
 }
 

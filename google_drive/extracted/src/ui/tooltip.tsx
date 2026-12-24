@@ -194,7 +194,7 @@ export function Tip({
           <div className="flex items-start justify-between gap-2 mb-1.5">
             <div className="min-w-0">
               {title && <div className="font-display font-bold text-[12px] text-amber leading-snug">{title}</div>}
-              {category && <div className="text-[9px] uppercase tracking-[0.14em] text-dim mt-0.5">{category}</div>}
+              {category && <div className="text-[9px] uppercase tracking-[0.14em] text-dim mt-0.5">{tr(category)}</div>}
             </div>
             <button
               type="button"
@@ -218,7 +218,7 @@ export function Tip({
                     level === lv ? "bg-panel3 text-amber font-semibold shadow-xs" : "text-mut hover:text-ink"
                   }`}
                 >
-                  {HELP_LEVEL_LABELS[lv].short}
+                  {tr(HELP_LEVEL_LABELS[lv].short)}
                 </button>
               ))}
             </div>

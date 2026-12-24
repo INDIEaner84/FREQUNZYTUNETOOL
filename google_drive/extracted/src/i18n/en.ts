@@ -957,4 +957,23 @@ export const EN: Record<string, string> = {
   "Für Gitarre": "For guitar",
   "Farbskala: dunkel = leise (−82 dBFS) · türkis = mittel · amber/hell = energiereich":
     "Colour scale: dark = quiet (−82 dBFS) · teal = medium · amber/bright = energetic",
+
+  // ---- Glossar-Kategorien & Hilfe-Ebenen ------------------------------------
+  "Pegel & Loudness": "Level & loudness",
+  "Frequenz & EQ": "Frequency & EQ",
+  "Stereo & Phase": "Stereo & phase",
+  "Musik-Intelligenz": "Music intelligence",
+  "Tuning & 432 Hz": "Tuning & 432 Hz",
+  "Binaural & Isochron": "Binaural & isochronic",
+  "DJ-Mix & Übergänge": "DJ mix & transitions",
+  "Export & Technik": "Export & technical",
+  "Einsteiger": "Beginner",
+  "Praxis": "Practical",
+  "DSP / Mathe": "DSP / maths",
+  "Beginner": "Beginner",
+  "Advanced": "Advanced",
+  "Engineering": "Engineering",
+  "Einfach & anschaulich ohne Fachjargon": "Simple and vivid, no jargon",
+  "Misch- & Mastering-Praxis und Klangwirkung": "Mixing and mastering practice and sonic effect",
+  "Formeln, Normen, Einheiten & Algorithmen": "Formulas, standards, units and algorithms",
 };

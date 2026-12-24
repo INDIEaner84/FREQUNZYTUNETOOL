@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { creativeSynth } from "@/lib/audio/creative";
 import { masterBus } from "@/lib/audio/masterBus";
 import { getAudioContext } from "@/lib/audio/render";
-import { GLOSSARY_LIST, type GlossaryCategory } from "@/lib/glossary";
+import { getGlossaryList, type GlossaryCategory } from "@/lib/glossary";
 import { PRO_MAX_FREE_PROJECTS, PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
 import { setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
 import { useLicense } from "@/lib/useLicense";
@@ -60,8 +60,9 @@ export default function Settings() {
   };
   const [glossCat, setGlossCat] = useState<GlossaryCategory | "Alle">("Alle");
 
-  const categories = ["Alle", ...Array.from(new Set(GLOSSARY_LIST.map((g) => g.category)))] as (GlossaryCategory | "Alle")[];
-  const filteredGlossary = GLOSSARY_LIST.filter((g) => {
+  const glossaryList = getGlossaryList();
+  const categories = ["Alle", ...Array.from(new Set(glossaryList.map((g) => g.category)))] as (GlossaryCategory | "Alle")[];
+  const filteredGlossary = glossaryList.filter((g) => {
     if (glossCat !== "Alle" && g.category !== glossCat) return false;
     if (!glossQuery.trim()) return true;
     const q = glossQuery.toLowerCase();
@@ -405,7 +406,7 @@ export default function Settings() {
             />
             <select value={glossCat} onChange={(e) => setGlossCat(e.target.value as GlossaryCategory | "Alle")}
               className="bg-panel2 border border-line2 rounded px-2.5 h-8 text-[12px]">
-              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              {categories.map((c) => <option key={c} value={c}>{tr(c)}</option>)}
             </select>
           </div>
           <div className="grid sm:grid-cols-2 gap-2 max-h-96 overflow-y-auto pr-1">
