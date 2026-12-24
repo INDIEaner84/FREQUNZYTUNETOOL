@@ -6,6 +6,7 @@ import { toCamelot } from "@/lib/audio/djmix";
 import { ChromaBars, StructureTimeline } from "@/ui/canvas";
 import { Term } from "@/ui/tooltip";
 import { usePlayhead } from "@/ui/transport";
+import { tr } from "@/i18n";
 
 const SEC_COLORS = ["#ffb454", "#3bd6c6", "#5aa7ff", "#ff6161", "#c8a2ff", "#46d68c"];
 
@@ -31,7 +32,7 @@ function SsmHeatmap({ ssm, size }: { ssm: Float32Array; size: number }) {
       }
     }
   }, [ssm, size]);
-  return <canvas ref={ref} className="w-full rounded" aria-label="Self-Similarity-Matrix – wiederkehrende Muster erscheinen als helle Diagonalen" />;
+  return <canvas ref={ref} className="w-full rounded" aria-label={tr("Self-Similarity-Matrix – wiederkehrende Muster erscheinen als helle Diagonalen")} />;
 }
 
 export default function MusicPage() {
@@ -44,7 +45,7 @@ export default function MusicPage() {
     return (
       <div className="max-w-xl mx-auto pt-10 text-center text-mut">
         <Icon name="note" size={28} className="mx-auto mb-3 text-dim" />
-        <p className="text-[13px]">Kein Track geladen. Im Studio eine Datei importieren oder den Demo-Track erzeugen.</p>
+        <p className="text-[13px]">{tr("Kein Track geladen. Im Studio eine Datei importieren oder den Demo-Track erzeugen.")}</p>
       </div>
     );
   }
@@ -63,19 +64,19 @@ export default function MusicPage() {
     <div className="grid gap-4">
       {/* Kopfzeile */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <Metric label="Tempo" term="bpm" value={`${m.bpm}`} unit="BPM" tone="text-teal"
+        <Metric label={tr("Tempo")} term="bpm" value={`${m.bpm}`} unit={tr("BPM")} tone="text-teal"
           sub={m.bpmCandidates.map((c) => c.bpm).join(" / ")} />
-        <Metric label="Tonart" term="krumhansl" value={`${m.keyName} ${m.keyMode}`} tone="text-amber"
+        <Metric label={tr("Tonart")} term="krumhansl" value={`${m.keyName} ${m.keyMode}`} tone="text-amber"
           sub={`Konfidenz ${(m.keyConfidence * 100).toFixed(0)} % · Alt.: ${m.keyRunnerUp}`} />
-        <Metric label="Camelot-Code" term="camelot" value={toCamelot(m.keyPc, m.keyMode).code} tone="text-teal" sub="Harmonic Mixing" />
-        <Metric label="Onset-Dichte" term="onset" value={m.onsetRate.toFixed(2)} unit="/s" sub={`${m.onsets.length} Onsets · Reg. ${(m.regularity * 100).toFixed(0)} %`} />
-        <Metric label="Abschnitte" term="novelty" value={`${m.sections.length}`} sub={`${new Set(m.sections.map((s) => s.cluster)).size} Cluster`} />
-        <Metric label="Kammerton A4" term="concert_pitch" value={t.tuning ? t.tuning.detectedA4Hz.toFixed(2) : "–"} unit="Hz" sub="4/4 angenommen" />
+        <Metric label={tr("Camelot-Code")} term="camelot" value={toCamelot(m.keyPc, m.keyMode).code} tone="text-teal" sub={tr("Harmonic Mixing")} />
+        <Metric label={tr("Onset-Dichte")} term="onset" value={m.onsetRate.toFixed(2)} unit="/s" sub={`${m.onsets.length} Onsets · Reg. ${(m.regularity * 100).toFixed(0)} %`} />
+        <Metric label={tr("Abschnitte")} term="novelty" value={`${m.sections.length}`} sub={`${new Set(m.sections.map((s) => s.cluster)).size} Cluster`} />
+        <Metric label={tr("Kammerton A4")} term="concert_pitch" value={t.tuning ? t.tuning.detectedA4Hz.toFixed(2) : "–"} unit={tr("Hz")} sub={tr("4/4 angenommen")} />
       </div>
 
       {/* Struktur */}
-      <Panel title="Songstruktur (Self-Similarity + Novelty-Segmentierung)" icon="layers" term="novelty"
-        right={<Btn kind="ghost" onClick={exportMusicReport}><Icon name="download" size={12} /> Bericht (.md)</Btn>}>
+      <Panel title={tr("Songstruktur (Self-Similarity + Novelty-Segmentierung)")} icon="layers" term="novelty"
+        right={<Btn kind="ghost" onClick={exportMusicReport}><Icon name="download" size={12} /> {tr("Bericht (.md)")}</Btn>}>
         <div className="p-3.5 grid gap-3">
           <StructureTimeline sections={m.sections} duration={t.duration} playhead={t.duration ? time / t.duration : 0}
             selected={app.selectedSection}
@@ -95,31 +96,31 @@ export default function MusicPage() {
           {sel ? (
             <div className="grid gap-2">
               <div className="flex flex-wrap items-center gap-2 bg-panel2 border border-line rounded-md px-2.5 py-1.5">
-                <span className="text-[10.5px] text-mut">Abschnittsbezeichnung manuell korrigieren (MICA-Vorschlag):</span>
+                <span className="text-[10.5px] text-mut">{tr("Abschnittsbezeichnung manuell korrigieren (MICA-Vorschlag):")}</span>
                 <input key={app.selectedSection} defaultValue={sel.label} onBlur={(e) => renameSection(app.selectedSection, e.target.value)}
-                  className="bg-bg border border-line2 rounded px-2 h-7 text-[11.5px] w-48" aria-label="Abschnitt umbenennen" />
+                  className="bg-bg border border-line2 rounded px-2 h-7 text-[11.5px] w-48" aria-label={tr("Abschnitt umbenennen")} />
                 <span className="num text-[10px] text-dim">{fmtTime(sel.start)} – {fmtTime(sel.end)}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               <Metric label={`${sel.label} – Dauer`} value={fmtTime(sel.end - sel.start)} sub={`${fmtTime(sel.start)} – ${fmtTime(sel.end)}`} />
-              <Metric label="Energie" term="rms" value={sel.rmsDb.toFixed(1)} unit="dB RMS" />
-              <Metric label="Spektr. Schwerpunkt" term="spectral_centroid" value={sel.centroid.toFixed(0)} unit="Hz" />
-              <Metric label="Onset-Rate" term="onset" value={sel.onsetRate.toFixed(2)} unit="/s" />
+              <Metric label={tr("Energie")} term="rms" value={sel.rmsDb.toFixed(1)} unit={tr("dB RMS")} />
+              <Metric label={tr("Spektr. Schwerpunkt")} term="spectral_centroid" value={sel.centroid.toFixed(0)} unit={tr("Hz")} />
+              <Metric label={tr("Onset-Rate")} term="onset" value={sel.onsetRate.toFixed(2)} unit="/s" />
             </div>
             </div>
           ) : (
-            <p className="text-[11px] text-dim">Abschnitt anklicken, um die Wiedergabe dorthin zu setzen und Details zu sehen. Bezeichnungen sind neutral – ob ein Abschnitt „Chorus“ ist, entscheidet die Anwendung nicht.</p>
+            <p className="text-[11px] text-dim">{tr("Abschnitt anklicken, um die Wiedergabe dorthin zu setzen und Details zu sehen. Bezeichnungen sind neutral – ob ein Abschnitt „Chorus“ ist, entscheidet die Anwendung nicht.")}</p>
           )}
         </div>
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Harmonik */}
-        <Panel title="Tonart & Harmonik (Chroma / Krumhansl-Schmuckler)" icon="note" term="chroma">
+        <Panel title={tr("Tonart & Harmonik (Chroma / Krumhansl-Schmuckler)")} icon="note" term="chroma">
           <div className="p-3.5 grid gap-3">
             <ChromaBars chroma={m.chroma} keyPc={m.keyPc} />
             <div>
-              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">Akkordverlauf (Schätzung je Takt)</div>
+              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">{tr("Akkordverlauf (Schätzung je Takt)")}</div>
               <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
                 {m.chords.map((c, i) => (
                   <button key={i} type="button" onClick={() => seekTo(c.t)} title={`Alt.: ${c.alt} · Konfidenz ${(c.conf * 100).toFixed(0)} %`}
@@ -128,13 +129,13 @@ export default function MusicPage() {
                   </button>
                 ))}
               </div>
-              <p className="text-[10px] text-dim mt-1.5">Farbe = Konfidenz. Klick springt zur Position. Bei Mehrdeutigkeit zeigt der Tooltip den Zweitkandidaten.</p>
+              <p className="text-[10px] text-dim mt-1.5">{tr("Farbe = Konfidenz. Klick springt zur Position. Bei Mehrdeutigkeit zeigt der Tooltip den Zweitkandidaten.")}</p>
             </div>
           </div>
         </Panel>
 
         {/* SSM */}
-        <Panel title="Wiederholungsstruktur (Self-Similarity-Matrix)" icon="activity" term="ssm">
+        <Panel title={tr("Wiederholungsstruktur (Self-Similarity-Matrix)")} icon="activity" term="ssm">
           <div className="p-3.5">
             <SsmHeatmap ssm={m.ssm} size={m.ssmSize} />
             <p className="text-[10px] text-dim mt-2">
@@ -145,7 +146,7 @@ export default function MusicPage() {
         </Panel>
 
         {/* Klangcharakter */}
-        <Panel title="Klangcharakter (messbasiert)" icon="sliders">
+        <Panel title={tr("Klangcharakter (messbasiert)")} icon="sliders">
           <div className="p-3.5 grid gap-2.5">
             {m.character.map((c) => (
               <div key={c.id}>
@@ -166,7 +167,7 @@ export default function MusicPage() {
         </Panel>
 
         {/* Klangquellen */}
-        <Panel title="Klangquellen-Hypothesen" icon="mic">
+        <Panel title={tr("Klangquellen-Hypothesen")} icon="mic">
           <ul className="p-3.5 grid gap-2">
             {m.instruments.map((i) => (
               <li key={i.name}>
@@ -182,20 +183,16 @@ export default function MusicPage() {
             ))}
           </ul>
           <div className="px-3.5 pb-3">
-            <Hint>
-              Ohne trainierte Modelle ist eine sichere Instrumentenerkennung nicht möglich – deshalb kennzeichnet Indieaner
-              alle Klangquellen als <span className="text-teal">Hypothese</span> mit nachvollziehbarer Messgrundlage.
-              Emotionale Einschätzung (getrennt von Fakten): <span className="text-mut">{m.emotionHeuristic}</span>
+            <Hint> {tr("Ohne trainierte Modelle ist eine sichere Instrumentenerkennung nicht möglich – deshalb kennzeichnet Indieaner alle Klangquellen als")} <span className="text-teal">{tr("Hypothese")}</span> {tr("mit nachvollziehbarer Messgrundlage. Emotionale Einschätzung (getrennt von Fakten):")} <span className="text-mut">{m.emotionHeuristic}</span>
             </Hint>
           </div>
         </Panel>
       </div>
 
       <Hint>
-        <Term id="bpm">Tempo</Term>-, <Term id="krumhansl">Tonart</Term>- und <Term id="novelty">Struktur-Erkennung</Term> sind algorithmische Schätzungen
-        (Spectral Flux, Autokorrelation, <Term id="chroma">Chroma</Term>-Korrelation, <Term id="ssm">SSM</Term>). Mehrdeutige Ergebnisse werden als Kandidaten angezeigt –
+        <Term id="bpm">{tr("Tempo")}</Term>-, <Term id="krumhansl">{tr("Tonart")}</Term>{tr("- und")} <Term id="novelty">{tr("Struktur-Erkennung")}</Term> {tr("sind algorithmische Schätzungen (Spectral Flux, Autokorrelation,")} <Term id="chroma">{tr("Chroma")}</Term>{tr("-Korrelation,")} <Term id="ssm">{tr("SSM")}</Term>). Mehrdeutige Ergebnisse werden als Kandidaten angezeigt –
         z. B. halbes/doppeltes Tempo: {m.bpmCandidates.map((c) => `${c.bpm} BPM`).join(" · ")}.
-        <button type="button" className="text-blu hover:underline ml-1" onClick={() => setPage("mastering")}>Weiter zum Mastering →</button>
+        <button type="button" className="text-blu hover:underline ml-1" onClick={() => setPage("mastering")}>{tr("Weiter zum Mastering →")}</button>
       </Hint>
     </div>
   );

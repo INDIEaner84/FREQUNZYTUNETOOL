@@ -43,6 +43,7 @@ import Settings from "./pages/Settings";
 import Studio from "./pages/Studio";
 import TuningBrainwave from "./pages/TuningBrainwave";
 import JamMachine from "@/ui/JamMachine";
+import { tr } from "@/i18n";
 
 const WORKSPACES: {
   id: ExperienceMode;
@@ -238,14 +239,14 @@ export default function App() {
             <Icon name="wave" size={17} />
           </div>
           <div className="leading-none hidden md:block">
-            <div className="font-display font-bold tracking-[0.14em] text-[12px]">MUSCAL</div>
-            <div className="text-[7.5px] tracking-[0.28em] text-mut uppercase mt-1">Indieaner Studio 3</div>
+            <div className="font-display font-bold tracking-[0.14em] text-[12px]">{tr("MUSCAL")}</div>
+            <div className="text-[7.5px] tracking-[0.28em] text-mut uppercase mt-1">{tr("Indieaner Studio 3")}</div>
           </div>
           <EqBars playing={somethingPlaying} className="hidden sm:flex ml-0.5" />
         </div>
 
         {/* 4 Workspaces */}
-        <div className="flex items-center rounded-lg border border-line2 bg-bg/75 p-0.5 gap-0.5 shrink-0" role="tablist" aria-label="Music Workspace">
+        <div className="flex items-center rounded-lg border border-line2 bg-bg/75 p-0.5 gap-0.5 shrink-0" role="tablist" aria-label={tr("Music Workspace")}>
           {WORKSPACES.map((ws) => {
             const active = mode === ws.id;
             return (
@@ -286,8 +287,7 @@ export default function App() {
         <div className="hidden xl:flex items-center gap-1.5 ml-1 pl-2.5 border-l border-line shrink-0">
           <button type="button" onClick={() => setShowWelcomeAssistant(true)}
             className="text-[11px] text-teal hover:bg-panel2 px-2 h-7 rounded border border-teal/35 flex items-center gap-1 transition">
-            <Icon name="info" size={12} /> Assistent
-          </button>
+            <Icon name="info" size={12} /> {tr("Assistent")} </button>
           <button type="button" onClick={() => {
             if (app.learningTourStep !== null) setLearningTourStep(null);
             else { setLearningTourStep(0); setExperienceMode("pro"); setPage("studio"); }
@@ -295,12 +295,10 @@ export default function App() {
             className={`text-[11px] px-2 h-7 rounded border flex items-center gap-1 transition ${
               app.learningTourStep !== null ? "border-amber bg-amber/16 text-amber font-semibold" : "border-line text-mut hover:text-ink hover:bg-panel2"
             }`}>
-            <Icon name="compass" size={12} /> Lernmodus
-          </button>
+            <Icon name="compass" size={12} /> {tr("Lernmodus")} </button>
           {isPro && !app.track && (
             <button type="button" onClick={loadDemoTrack} className="text-[11px] text-mut hover:text-ink px-2 h-7 rounded hover:bg-panel2 flex items-center gap-1 transition">
-              <Icon name="zap" size={12} className="text-amber" /> Demo-Track
-            </button>
+              <Icon name="zap" size={12} className="text-amber" /> {tr("Demo-Track")} </button>
           )}
         </div>
 
@@ -312,7 +310,7 @@ export default function App() {
               onClick={cycleHelpLevel}
               className="hidden xl:inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber text-[10px] num text-mut hover:text-ink transition"
             >
-              <span className="text-amber font-semibold">Hilfe:</span>
+              <span className="text-amber font-semibold">{tr("Hilfe:")}</span>
               <span>{HELP_LEVEL_LABELS[helpLevel].short}</span>
             </button>
           </Term>
@@ -320,8 +318,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => { setExperienceMode("pro"); setPage("hilfe"); }}
-            title="Zentrales Help Center & Parameter-Suche öffnen (Taste ?)"
-            aria-label="Help Center öffnen"
+            title={tr("Zentrales Help Center & Parameter-Suche öffnen (Taste ?)")}
+            aria-label={tr("Help Center öffnen")}
             className={`w-7 h-7 rounded-md border flex items-center justify-center transition ${
               isPro && app.page === "hilfe" ? "border-amber bg-amber/16 text-amber" : "border-line bg-panel2 text-mut hover:text-amber"
             }`}
@@ -341,7 +339,7 @@ export default function App() {
             <span className="hidden 2xl:inline text-[9.5px] num text-mut group-hover:text-ink transition">{themeMeta.name}</span>
           </button>
 
-          <div className="hidden md:flex items-center gap-1.5 pl-1" title="Status: Signal · Aktiv/Master · QA">
+          <div className="hidden md:flex items-center gap-1.5 pl-1" title={tr("Status: Signal · Aktiv/Master · QA")}>
             <Led on={!!app.track || app.playlist.length > 0} color="amber" />
             <Led on={!!app.master || somethingPlaying} />
             <span className={`led ${qa === "PASS" ? "on" : qa === "WARNUNG" ? "on amber" : qa === "FAIL" ? "on red" : ""}`} />
@@ -353,7 +351,7 @@ export default function App() {
               type="button"
               onClick={() => setMoreOpen((o) => !o)}
               aria-expanded={moreOpen}
-              aria-label="Weitere Optionen ausklappen"
+              aria-label={tr("Weitere Optionen ausklappen")}
               className={`w-7 h-7 rounded-md border flex items-center justify-center transition ${
                 moreOpen ? "border-amber bg-amber/16 text-amber" : "border-line bg-panel2 text-mut hover:text-ink"
               }`}
@@ -366,8 +364,7 @@ export default function App() {
                 <div className="absolute right-0 top-full mt-1 z-30 w-52 grid gap-1 p-1.5 rounded-lg border border-line2 bg-panel shadow-xl shadow-black/40 toast-in">
                   <button type="button" onClick={() => { setShowWelcomeAssistant(true); setMoreOpen(false); }}
                     className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-teal hover:bg-panel2 transition text-left">
-                    <Icon name="info" size={13} /> Assistent
-                  </button>
+                    <Icon name="info" size={13} /> {tr("Assistent")} </button>
                   <button type="button" onClick={() => {
                       if (app.learningTourStep !== null) setLearningTourStep(null);
                       else { setLearningTourStep(0); setExperienceMode("pro"); setPage("studio"); }
@@ -376,17 +373,15 @@ export default function App() {
                     className={`flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] transition text-left ${
                       app.learningTourStep !== null ? "bg-amber/16 text-amber font-semibold" : "text-mut hover:text-ink hover:bg-panel2"
                     }`}>
-                    <Icon name="compass" size={13} /> Lernmodus
-                  </button>
+                    <Icon name="compass" size={13} /> {tr("Lernmodus")} </button>
                   {isPro && !app.track && (
                     <button type="button" onClick={() => { loadDemoTrack(); setMoreOpen(false); }}
                       className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left">
-                      <Icon name="zap" size={13} className="text-amber" /> Demo-Track
-                    </button>
+                      <Icon name="zap" size={13} className="text-amber" /> {tr("Demo-Track")} </button>
                   )}
                   <button type="button" onClick={() => { cycleHelpLevel(); }}
                     className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left num">
-                    <span className="text-amber font-semibold">Hilfe:</span> {HELP_LEVEL_LABELS[helpLevel].short}
+                    <span className="text-amber font-semibold">{tr("Hilfe:")}</span> {HELP_LEVEL_LABELS[helpLevel].short}
                   </button>
                 </div>
               </>
@@ -403,7 +398,7 @@ export default function App() {
       <div className="flex flex-1 min-h-0 relative z-10">
         {/* Desktop / Tablet-Landscape Gegliederte Pro-Sidebar (ab md) */}
         {isPro && (
-          <nav className="hidden md:flex md:w-52 shrink-0 border-r border-line bg-panel/75 backdrop-blur-sm flex-col py-2.5 gap-3 overflow-y-auto" aria-label="Pro Navigation">
+          <nav className="hidden md:flex md:w-52 shrink-0 border-r border-line bg-panel/75 backdrop-blur-sm flex-col py-2.5 gap-3 overflow-y-auto" aria-label={tr("Pro Navigation")}>
             {PRO_NAV_GROUPS.map((grp) => (
               <div key={grp.group} className="grid gap-0.5">
                 <div className="px-4 pb-1 text-[9px] uppercase tracking-[0.18em] text-dim font-display font-semibold">
@@ -415,9 +410,7 @@ export default function App() {
               </div>
             ))}
             <div className="mt-auto px-3.5 pt-2.5 border-t border-line/60">
-              <div className="text-[9px] uppercase tracking-[0.18em] text-dim leading-relaxed">
-                Studio Gen 3 · 100 % Lokal<br />Keine KI · Offline-PWA
-              </div>
+              <div className="text-[9px] uppercase tracking-[0.18em] text-dim leading-relaxed"> {tr("Studio Gen 3 · 100 % Lokal")}<br />{tr("Keine KI · Offline-PWA")} </div>
             </div>
           </nav>
         )}
@@ -425,7 +418,7 @@ export default function App() {
         <main className="flex-1 min-w-0 overflow-y-auto">
           {/* Eigene Mobile-Navigation für Pro-Ansichten auf Smartphones (< md) */}
           {isPro && (
-            <div className="md:hidden sticky top-0 z-20 px-3 py-2 bg-panel/95 backdrop-blur-md border-b border-line" role="navigation" aria-label="Mobile Pro Navigation">
+            <div className="md:hidden sticky top-0 z-20 px-3 py-2 bg-panel/95 backdrop-blur-md border-b border-line" role="navigation" aria-label={tr("Mobile Pro Navigation")}>
               {/* Aktuelle Seite sichtbar, Rest erst aufklappen – keine wandernde Leiste */}
               <div className="relative">
                 <button
@@ -549,7 +542,7 @@ export default function App() {
             {app.track.analysis.integratedLufs.toFixed(1)} LUFS · {app.track.analysis.truePeakDb.toFixed(1)} dBTP
           </span>
         )}
-        <span className="ml-auto num hidden 2xl:inline">Leertaste: Play · P: Party/Pro · ?: Hilfe · B: A/B · M: Mastern · T: Übergang</span>
+        <span className="ml-auto num hidden 2xl:inline">{tr("Leertaste: Play · P: Party/Pro · ?: Hilfe · B: A/B · M: Mastern · T: Übergang")}</span>
         <div className="ml-auto 2xl:ml-3"><StudioMonitor /></div>
       </footer>
 

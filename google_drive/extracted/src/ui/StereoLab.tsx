@@ -12,6 +12,7 @@ import { setGlobalMono, useApp } from "@/lib/store";
 import { Panel } from "./components";
 import { tcolor } from "./theme";
 import { Term } from "./tooltip";
+import { tr } from "@/i18n";
 
 /* ============================================================================
  * REINE BERECHNUNGSFUNKTIONEN (unabhängig testbar in Vitest!)
@@ -277,7 +278,7 @@ export function SpectralWaterfall({
 
   return (
     <Panel
-      title="Spektral-Wasserfall (STFT Zeit-Frequenz-Analyse)"
+      title={tr("Spektral-Wasserfall (STFT Zeit-Frequenz-Analyse)")}
       icon="layers"
       term="spectral_waterfall"
       right={
@@ -286,7 +287,7 @@ export function SpectralWaterfall({
             className={`text-[10px] px-1.5 py-0.5 rounded border transition ${view3d ? "border-teal text-teal bg-teal/12 font-semibold" : "border-line text-mut hover:text-ink"}`}>
             {view3d ? "3D-Perspektive" : "2D-Karte"}
           </button>
-          <span className="text-dim mr-0.5 ml-1">Zoom:</span>
+          <span className="text-dim mr-0.5 ml-1">{tr("Zoom:")}</span>
           {([1, 2, 4, 8] as const).map((z) => (
             <button key={z} type="button" onClick={() => setZoom(z)} disabled={view3d}
               className={`num px-1.5 py-0.5 rounded border disabled:opacity-35 ${zoom === z ? "border-amber text-amber bg-panel3 font-semibold" : "border-line text-mut hover:text-ink"}`}>
@@ -298,10 +299,10 @@ export function SpectralWaterfall({
     >
       {zoom > 1 && !view3d && (
         <div className="px-3.5 py-1.5 bg-panel2/60 border-b border-line flex items-center gap-2 text-[10px]">
-          <span className="text-mut">Zeitfenster:</span>
+          <span className="text-mut">{tr("Zeitfenster:")}</span>
           <input type="range" min={0} max={maxStart} step={0.005} value={viewStart}
             onChange={(e) => setScrollFrac(parseFloat(e.target.value))}
-            aria-label="Spektrogramm-Zeitfenster verschieben"
+            aria-label={tr("Spektrogramm-Zeitfenster verschieben")}
             className="flex-1 accent-[var(--color-amber)]" />
           <span className="num text-ink">
             {(viewStart * duration).toFixed(1)}s – {(viewEnd * duration).toFixed(1)}s
@@ -318,12 +319,12 @@ export function SpectralWaterfall({
             const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
             onSeek((viewStart + frac * viewSpan) * duration);
           }}
-          aria-label="Spektral-Wasserfall – klicken zum Springen"
+          aria-label={tr("Spektral-Wasserfall – klicken zum Springen")}
         />
       </div>
       <div className="px-3.5 py-2 border-t border-line text-[10.5px] text-dim flex flex-wrap justify-between gap-2">
-        <span>Farbskala: dunkel = leise (−82 dBFS) · türkis = mittel · amber/hell = energiereich</span>
-        <span>Klick ins Spektrogramm springt zur Zeitposition</span>
+        <span>{tr("Farbskala: dunkel = leise (−82 dBFS) · türkis = mittel · amber/hell = energiereich")}</span>
+        <span>{tr("Klick ins Spektrogramm springt zur Zeitposition")}</span>
       </div>
     </Panel>
   );
@@ -410,7 +411,7 @@ export function StereoLabPanel({
 
   return (
     <Panel
-      title="Stereo Lab (Goniometer · Phase · Mid/Side)"
+      title={tr("Stereo Lab (Goniometer · Phase · Mid/Side)")}
       icon="split"
       term="goniometer"
       right={
@@ -427,14 +428,14 @@ export function StereoLabPanel({
     >
       <div className="p-3.5 grid sm:grid-cols-[auto_1fr] gap-4 items-center">
         <div className="flex justify-center">
-          <canvas ref={cvRef} className="rounded-lg border border-line" aria-label="Goniometer Stereo-Vektorskop" />
+          <canvas ref={cvRef} className="rounded-lg border border-line" aria-label={tr("Goniometer Stereo-Vektorskop")} />
         </div>
 
         <div className="grid gap-3.5 min-w-0">
           {/* Phasenkorrelation */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mb-1">
-              <span className="text-mut"><Term id="correlation">Phasenkorrelation (−1 … +1)</Term></span>
+              <span className="text-mut"><Term id="correlation">{tr("Phasenkorrelation (−1 … +1)")}</Term></span>
               <span className={`num text-[10px] px-1.5 py-0.5 rounded border font-semibold ${corrStatus.cls}`}>
                 {corrStatus.text} · Ø {corr.toFixed(2)}
               </span>
@@ -444,14 +445,14 @@ export function StereoLabPanel({
               <div className="absolute top-0 bottom-0 w-2 rounded-full bg-teal shadow-sm -translate-x-1/2" style={{ left: `${corrPct}%` }} />
             </div>
             <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">
-              <span>−1,0 (Auslöschung)</span><span>0,0</span><span>+1,0 (Mono)</span>
+              <span>{tr("−1,0 (Auslöschung)")}</span><span>0,0</span><span>{tr("+1,0 (Mono)")}</span>
             </div>
           </div>
 
           {/* Mid / Side Verteilung */}
           <div>
             <div className="flex justify-between text-[11px] mb-1">
-              <span className="text-mut"><Term id="mid_side">Mid / Side Energieanteil</Term></span>
+              <span className="text-mut"><Term id="mid_side">{tr("Mid / Side Energieanteil")}</Term></span>
               <span className="num text-ink">
                 Mid {(100 - sideSharePct).toFixed(0)} % · Side {sideSharePct.toFixed(0)} %
               </span>
@@ -465,7 +466,7 @@ export function StereoLabPanel({
           {/* L / R Balance */}
           <div>
             <div className="flex justify-between text-[11px] mb-1">
-              <span className="text-mut"><Term id="balance">Links / Rechts Balance</Term></span>
+              <span className="text-mut"><Term id="balance">{tr("Links / Rechts Balance")}</Term></span>
               <span className="num text-ink">
                 {analysis.channelCount < 2
                   ? "Mono"
@@ -479,7 +480,7 @@ export function StereoLabPanel({
               <div className="absolute top-0 bottom-0 w-2 rounded-full bg-amber -translate-x-1/2" style={{ left: `${lrMarkerPct}%` }} />
             </div>
             <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">
-              <span>Links (+6 dB)</span><span>Mitte</span><span>Rechts (+6 dB)</span>
+              <span>{tr("Links (+6 dB)")}</span><span>{tr("Mitte")}</span><span>{tr("Rechts (+6 dB)")}</span>
             </div>
           </div>
         </div>

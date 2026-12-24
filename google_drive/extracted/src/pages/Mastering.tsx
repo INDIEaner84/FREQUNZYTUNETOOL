@@ -14,6 +14,7 @@ import { RackPanel } from "@/ui/RackPanel";
 import { SignalFlowChain } from "@/ui/SignalFlowChain";
 import { Term } from "@/ui/tooltip";
 import { Transport, usePlayhead } from "@/ui/transport";
+import { tr } from "@/i18n";
 
 function ModuleHeader({ name, term, on, onToggle, onReset }: { name: string; term?: GlossaryId; on: boolean; onToggle: () => void; onReset: () => void }) {
   return (
@@ -24,7 +25,7 @@ function ModuleHeader({ name, term, on, onToggle, onReset }: { name: string; ter
           {term ? <Term id={term}>{name}</Term> : name}
         </span>
       </button>
-      <button type="button" onClick={onReset} title="Auf Profilstandard zurücksetzen"
+      <button type="button" onClick={onReset} title={tr("Auf Profilstandard zurücksetzen")}
         className="ml-auto text-dim hover:text-ink transition"><Icon name="refresh" size={12} /></button>
     </div>
   );
@@ -41,7 +42,7 @@ export default function Mastering() {
     return (
       <div className="max-w-xl mx-auto pt-10 text-center text-mut">
         <Icon name="sliders" size={28} className="mx-auto mb-3 text-dim" />
-        <p className="text-[13px]">Kein Track geladen. Im Studio eine Datei importieren oder den Demo-Track erzeugen.</p>
+        <p className="text-[13px]">{tr("Kein Track geladen. Im Studio eine Datei importieren oder den Demo-Track erzeugen.")}</p>
       </div>
     );
   }
@@ -62,22 +63,22 @@ export default function Mastering() {
       <div className="grid gap-3 content-start">
         <Panel>
           <ModuleHeader name="Input Gain" term="input_gain" on={true} onToggle={() => undefined} onReset={() => up({ inputGainDb: 0 })} />
-          <div className="p-3"><Fader label="Verstärkung" term="input_gain" value={c.inputGainDb} min={-12} max={12} step={0.1} unit=" dB" bipolar onChange={(v) => up({ inputGainDb: v })} /></div>
+          <div className="p-3"><Fader label={tr("Verstärkung")} term="input_gain" value={c.inputGainDb} min={-12} max={12} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ inputGainDb: v })} /></div>
         </Panel>
 
         <Panel>
           <ModuleHeader name="Highpass" term="highpass" on={c.highpass.on} onToggle={() => up({ highpass: { ...c.highpass, on: !c.highpass.on } })} onReset={() => up({ highpass: { ...baseline.highpass } })} />
-          <div className="p-3"><Fader label="Grenzfrequenz" term="highpass" value={c.highpass.freq} min={20} max={200} step={1} unit=" Hz" onChange={(v) => up({ highpass: { ...c.highpass, freq: v } })} disabled={!c.highpass.on} /></div>
+          <div className="p-3"><Fader label={tr("Grenzfrequenz")} term="highpass" value={c.highpass.freq} min={20} max={200} step={1} unit={tr("Hz")} onChange={(v) => up({ highpass: { ...c.highpass, freq: v } })} disabled={!c.highpass.on} /></div>
         </Panel>
 
-        <Panel title="Parametrischer EQ" icon="wave" term="parametric_eq" right={<button type="button" className="text-dim hover:text-ink" onClick={() => resetModule("lowShelf")}><Icon name="refresh" size={12} /></button>}>
+        <Panel title={tr("Parametrischer EQ")} icon="wave" term="parametric_eq" right={<button type="button" className="text-dim hover:text-ink" onClick={() => resetModule("lowShelf")}><Icon name="refresh" size={12} /></button>}>
           <div className="p-3 grid gap-3">
             <div className={`grid gap-2 ${c.lowShelf.on ? "" : "opacity-45"}`}>
               <div className="flex items-center justify-between">
-                <button type="button" onClick={() => up({ lowShelf: { ...c.lowShelf, on: !c.lowShelf.on } })} className="flex items-center gap-1.5 text-[11px] text-mut hover:text-ink"><Led on={c.lowShelf.on} /> <Term id="low_shelf">Low-Shelf</Term></button>
+                <button type="button" onClick={() => up({ lowShelf: { ...c.lowShelf, on: !c.lowShelf.on } })} className="flex items-center gap-1.5 text-[11px] text-mut hover:text-ink"><Led on={c.lowShelf.on} /> <Term id="low_shelf">{tr("Low-Shelf")}</Term></button>
                 <span className="num text-[10px] text-dim">{c.lowShelf.freq} Hz</span>
               </div>
-              <Fader label="Gain" term="low_shelf" value={c.lowShelf.gainDb} min={-8} max={8} step={0.1} unit=" dB" bipolar onChange={(v) => up({ lowShelf: { ...c.lowShelf, gainDb: v } })} disabled={!c.lowShelf.on} />
+              <Fader label={tr("Gain")} term="low_shelf" value={c.lowShelf.gainDb} min={-8} max={8} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ lowShelf: { ...c.lowShelf, gainDb: v } })} disabled={!c.lowShelf.on} />
             </div>
             {c.bands.map((b, i) => (
               <div key={i} className={`grid gap-1.5 border-t border-line/60 pt-2 ${b.on ? "" : "opacity-45"}`}>
@@ -89,18 +90,18 @@ export default function Mastering() {
                   <span className="num text-[10px] text-dim">{b.freq >= 1000 ? (b.freq / 1000).toFixed(1) + "k" : b.freq} Hz · Q {b.q.toFixed(1)}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <Fader label="Freq" term="eq_freq" value={b.freq} min={40} max={16000} step={10} unit=" Hz" onChange={(v) => up({ bands: c.bands.map((x, xi) => xi === i ? { ...x, freq: v } : x) })} disabled={!b.on} />
-                  <Fader label="Gain" term="eq_gain" value={b.gainDb} min={-12} max={12} step={0.1} unit=" dB" bipolar onChange={(v) => up({ bands: c.bands.map((x, xi) => xi === i ? { ...x, gainDb: v } : x) })} disabled={!b.on} />
+                  <Fader label={tr("Freq")} term="eq_freq" value={b.freq} min={40} max={16000} step={10} unit={tr("Hz")} onChange={(v) => up({ bands: c.bands.map((x, xi) => xi === i ? { ...x, freq: v } : x) })} disabled={!b.on} />
+                  <Fader label={tr("Gain")} term="eq_gain" value={b.gainDb} min={-12} max={12} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ bands: c.bands.map((x, xi) => xi === i ? { ...x, gainDb: v } : x) })} disabled={!b.on} />
                 </div>
                 <Fader label="Q" term="q_factor" value={b.q} min={0.3} max={8} step={0.1} onChange={(v) => up({ bands: c.bands.map((x, xi) => xi === i ? { ...x, q: v } : x) })} disabled={!b.on} />
               </div>
             ))}
             <div className={`grid gap-2 border-t border-line/60 pt-2 ${c.highShelf.on ? "" : "opacity-45"}`}>
               <div className="flex items-center justify-between">
-                <button type="button" onClick={() => up({ highShelf: { ...c.highShelf, on: !c.highShelf.on } })} className="flex items-center gap-1.5 text-[11px] text-mut hover:text-ink"><Led on={c.highShelf.on} /> <Term id="high_shelf">High-Shelf</Term></button>
+                <button type="button" onClick={() => up({ highShelf: { ...c.highShelf, on: !c.highShelf.on } })} className="flex items-center gap-1.5 text-[11px] text-mut hover:text-ink"><Led on={c.highShelf.on} /> <Term id="high_shelf">{tr("High-Shelf")}</Term></button>
                 <span className="num text-[10px] text-dim">{(c.highShelf.freq / 1000).toFixed(1)} kHz</span>
               </div>
-              <Fader label="Gain" term="high_shelf" value={c.highShelf.gainDb} min={-8} max={8} step={0.1} unit=" dB" bipolar onChange={(v) => up({ highShelf: { ...c.highShelf, gainDb: v } })} disabled={!c.highShelf.on} />
+              <Fader label={tr("Gain")} term="high_shelf" value={c.highShelf.gainDb} min={-8} max={8} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ highShelf: { ...c.highShelf, gainDb: v } })} disabled={!c.highShelf.on} />
             </div>
           </div>
         </Panel>
@@ -108,27 +109,27 @@ export default function Mastering() {
         <Panel>
           <ModuleHeader name="Compressor" term="compressor" on={c.comp.on} onToggle={() => up({ comp: { ...c.comp, on: !c.comp.on } })} onReset={() => up({ comp: { ...baseline.comp } })} />
           <div className={`p-3 grid grid-cols-2 gap-x-3 gap-y-2.5 ${c.comp.on ? "" : "opacity-45"}`}>
-            <Fader label="Threshold" term="threshold" value={c.comp.thresholdDb} min={-50} max={0} step={0.5} unit=" dB" onChange={(v) => up({ comp: { ...c.comp, thresholdDb: v } })} disabled={!c.comp.on} />
-            <Fader label="Ratio" term="ratio" value={c.comp.ratio} min={1} max={8} step={0.1} unit=":1" onChange={(v) => up({ comp: { ...c.comp, ratio: v } })} disabled={!c.comp.on} />
-            <Fader label="Attack" term="attack" value={c.comp.attackMs} min={0.5} max={100} step={0.5} unit=" ms" onChange={(v) => up({ comp: { ...c.comp, attackMs: v } })} disabled={!c.comp.on} />
-            <Fader label="Release" term="release" value={c.comp.releaseMs} min={20} max={1000} step={5} unit=" ms" onChange={(v) => up({ comp: { ...c.comp, releaseMs: v } })} disabled={!c.comp.on} />
-            <Fader label="Knee" term="knee" value={c.comp.kneeDb} min={0} max={24} step={0.5} unit=" dB" onChange={(v) => up({ comp: { ...c.comp, kneeDb: v } })} disabled={!c.comp.on} />
-            <Fader label="Makeup" term="makeup" value={c.comp.makeupDb} min={0} max={12} step={0.1} unit=" dB" onChange={(v) => up({ comp: { ...c.comp, makeupDb: v } })} disabled={!c.comp.on} accent />
+            <Fader label={tr("Threshold")} term="threshold" value={c.comp.thresholdDb} min={-50} max={0} step={0.5} unit={tr("dB")} onChange={(v) => up({ comp: { ...c.comp, thresholdDb: v } })} disabled={!c.comp.on} />
+            <Fader label={tr("Ratio")} term="ratio" value={c.comp.ratio} min={1} max={8} step={0.1} unit=":1" onChange={(v) => up({ comp: { ...c.comp, ratio: v } })} disabled={!c.comp.on} />
+            <Fader label={tr("Attack")} term="attack" value={c.comp.attackMs} min={0.5} max={100} step={0.5} unit=" ms" onChange={(v) => up({ comp: { ...c.comp, attackMs: v } })} disabled={!c.comp.on} />
+            <Fader label={tr("Release")} term="release" value={c.comp.releaseMs} min={20} max={1000} step={5} unit=" ms" onChange={(v) => up({ comp: { ...c.comp, releaseMs: v } })} disabled={!c.comp.on} />
+            <Fader label={tr("Knee")} term="knee" value={c.comp.kneeDb} min={0} max={24} step={0.5} unit={tr("dB")} onChange={(v) => up({ comp: { ...c.comp, kneeDb: v } })} disabled={!c.comp.on} />
+            <Fader label={tr("Makeup")} term="makeup" value={c.comp.makeupDb} min={0} max={12} step={0.1} unit={tr("dB")} onChange={(v) => up({ comp: { ...c.comp, makeupDb: v } })} disabled={!c.comp.on} accent />
           </div>
         </Panel>
 
         <Panel>
           <ModuleHeader name="Transient" term="transient" on={c.transient.on} onToggle={() => up({ transient: { ...c.transient, on: !c.transient.on } })} onReset={() => up({ transient: { ...baseline.transient } })} />
-          <div className="p-3"><Fader label="Attack-Betonung" term="transient" value={c.transient.amountDb} min={0} max={6} step={0.1} unit=" dB" onChange={(v) => up({ transient: { ...c.transient, amountDb: v } })} disabled={!c.transient.on} /></div>
+          <div className="p-3"><Fader label={tr("Attack-Betonung")} term="transient" value={c.transient.amountDb} min={0} max={6} step={0.1} unit={tr("dB")} onChange={(v) => up({ transient: { ...c.transient, amountDb: v } })} disabled={!c.transient.on} /></div>
         </Panel>
 
         <Panel>
           <ModuleHeader name="Stereo" term="stereo_width" on={c.stereo.on && !isMono} onToggle={() => !isMono && up({ stereo: { ...c.stereo, on: !c.stereo.on } })} onReset={() => up({ stereo: { ...baseline.stereo } })} />
           <div className="p-3 grid gap-1.5">
-            <Fader label="Width (M/S)" term="mid_side" value={c.stereo.width} min={0} max={1.5} step={0.01} onChange={(v) => up({ stereo: { ...c.stereo, width: v } })} disabled={!c.stereo.on || isMono} />
-            {isMono && <p className="text-[10px] text-dim">Monomaterial – Stereoverarbeitung deaktiviert.</p>}
+            <Fader label={tr("Width (M/S)")} term="mid_side" value={c.stereo.width} min={0} max={1.5} step={0.01} onChange={(v) => up({ stereo: { ...c.stereo, width: v } })} disabled={!c.stereo.on || isMono} />
+            {isMono && <p className="text-[10px] text-dim">{tr("Monomaterial – Stereoverarbeitung deaktiviert.")}</p>}
             {t.analysis && t.analysis.corrMean < 0.3 && !isMono && (
-              <p className="text-[10px] text-rd"><Term id="correlation">Korrelation</Term> {t.analysis.corrMean.toFixed(2)} – Verbreiterung über 1,0 wird von der Regel-Engine verhindert.</p>
+              <p className="text-[10px] text-rd"><Term id="correlation">{tr("Korrelation")}</Term> {t.analysis.corrMean.toFixed(2)} – Verbreiterung über 1,0 wird von der Regel-Engine verhindert.</p>
             )}
           </div>
         </Panel>
@@ -136,26 +137,26 @@ export default function Mastering() {
         <Panel>
           <ModuleHeader name="Brickwall-Limiter" term="limiter" on={c.limiter.on} onToggle={() => up({ limiter: { ...c.limiter, on: !c.limiter.on } })} onReset={() => up({ limiter: { ...baseline.limiter } })} />
           <div className={`p-3 grid grid-cols-2 gap-x-3 gap-y-2.5 ${c.limiter.on ? "" : "opacity-45"}`}>
-            <Fader label="Ceiling" term="ceiling" value={c.limiter.ceilingDb} min={-14} max={-0.1} step={0.1} unit=" dBTP" onChange={(v) => up({ limiter: { ...c.limiter, ceilingDb: v } })} disabled={!c.limiter.on} />
-            <Fader label="Input Gain" term="limiter_drive" value={c.limiter.inputGainDb} min={0} max={12} step={0.1} unit=" dB" onChange={(v) => up({ limiter: { ...c.limiter, inputGainDb: v } })} disabled={!c.limiter.on} accent />
-            <Fader label="Lookahead" term="lookahead" value={c.limiter.lookaheadMs} min={0.5} max={20} step={0.5} unit=" ms" onChange={(v) => up({ limiter: { ...c.limiter, lookaheadMs: v } })} disabled={!c.limiter.on} />
-            <Fader label="Release" term="release" value={c.limiter.releaseMs} min={20} max={500} step={5} unit=" ms" onChange={(v) => up({ limiter: { ...c.limiter, releaseMs: v } })} disabled={!c.limiter.on} />
+            <Fader label={tr("Ceiling")} term="ceiling" value={c.limiter.ceilingDb} min={-14} max={-0.1} step={0.1} unit={tr("dBTP")} onChange={(v) => up({ limiter: { ...c.limiter, ceilingDb: v } })} disabled={!c.limiter.on} />
+            <Fader label={tr("Input Gain")} term="limiter_drive" value={c.limiter.inputGainDb} min={0} max={12} step={0.1} unit={tr("dB")} onChange={(v) => up({ limiter: { ...c.limiter, inputGainDb: v } })} disabled={!c.limiter.on} accent />
+            <Fader label={tr("Lookahead")} term="lookahead" value={c.limiter.lookaheadMs} min={0.5} max={20} step={0.5} unit=" ms" onChange={(v) => up({ limiter: { ...c.limiter, lookaheadMs: v } })} disabled={!c.limiter.on} />
+            <Fader label={tr("Release")} term="release" value={c.limiter.releaseMs} min={20} max={500} step={5} unit=" ms" onChange={(v) => up({ limiter: { ...c.limiter, releaseMs: v } })} disabled={!c.limiter.on} />
           </div>
         </Panel>
 
         <Panel>
           <ModuleHeader name="Output Gain" term="output_gain" on={true} onToggle={() => undefined} onReset={() => up({ outputGainDb: 0 })} />
-          <div className="p-3"><Fader label="Verstärkung" term="output_gain" value={c.outputGainDb} min={-12} max={12} step={0.1} unit=" dB" bipolar onChange={(v) => up({ outputGainDb: v })} /></div>
+          <div className="p-3"><Fader label={tr("Verstärkung")} term="output_gain" value={c.outputGainDb} min={-12} max={12} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ outputGainDb: v })} /></div>
         </Panel>
       </div>
 
       {/* ---- Mitte/Rechts ---- */}
       <div className="grid gap-4 content-start min-w-0">
-        <Panel title="Plattform, Ziel-Frequenz & Profil" icon="zap" tone="text-amber" term="platform_target">
+        <Panel title={tr("Plattform, Ziel-Frequenz & Profil")} icon="zap" tone="text-amber" term="platform_target">
           <div className="p-3.5 grid gap-3">
             <div className="grid sm:grid-cols-2 gap-3 pb-3 border-b border-line/70">
               <label className="grid gap-1">
-                <span className="text-[11px] text-mut"><Term id="platform_target">Ziel-Plattform</Term> ({app.settings.targetLufs} LUFS / {app.settings.ceilingDb} dBTP)</span>
+                <span className="text-[11px] text-mut"><Term id="platform_target">{tr("Ziel-Plattform")}</Term> ({app.settings.targetLufs} LUFS / {app.settings.ceilingDb} dBTP)</span>
                 <select value={app.platformId} onChange={(e) => setPlatform(e.target.value as PlatformId)}
                   className="bg-panel2 border border-line2 rounded px-2.5 h-8 text-[12px] text-ink">
                   {PLATFORM_PRESETS.map((p) => (
@@ -164,15 +165,15 @@ export default function Mastering() {
                 </select>
               </label>
               <div className="grid gap-1">
-                <span className="text-[11px] text-mut"><Term id="tuning_432">Ziel-Frequenz (Kammerton A4)</Term></span>
+                <span className="text-[11px] text-mut"><Term id="tuning_432">{tr("Ziel-Frequenz (Kammerton A4)")}</Term></span>
                 <div className="flex items-center gap-1.5">
                   <select value={app.masterTuningMode} onChange={(e) => setMasterTuning(e.target.value as MasterTuningMode)}
                     className="bg-panel2 border border-line2 rounded px-2 h-8 text-[12px] text-teal flex-1">
-                    <option value="original">Original beibehalten</option>
-                    <option value="432">432 Hz (Natur)</option>
-                    <option value="440">440 Hz (ISO 16)</option>
+                    <option value="original">{tr("Original beibehalten")}</option>
+                    <option value="432">{tr("432 Hz (Natur)")}</option>
+                    <option value="440">{tr("440 Hz (ISO 16)")}</option>
                     <option value="528">443,99 Hz (C5 = 528 Hz)</option>
-                    <option value="custom">Freie Hz-Eingabe</option>
+                    <option value="custom">{tr("Freie Hz-Eingabe")}</option>
                   </select>
                   {app.masterTuningMode !== "original" && (
                     <input type="number" step={0.01} min={380} max={480}
@@ -192,15 +193,14 @@ export default function Mastering() {
                   </button>
                 ))}
               </div>
-              {app.profile === "custom" && <span className="text-[10.5px] text-amber num">MANUELL</span>}
-              <Btn kind="ghost" onClick={() => app.profile !== "custom" ? setProfile(app.profile) : setProfile("neutral")} title="Alle Module auf Profilstandard">
-                <Icon name="refresh" size={13} /> Zurücksetzen
-              </Btn>
+              {app.profile === "custom" && <span className="text-[10.5px] text-amber num">{tr("MANUELL")}</span>}
+              <Btn kind="ghost" onClick={() => app.profile !== "custom" ? setProfile(app.profile) : setProfile("neutral")} title={tr("Alle Module auf Profilstandard")}>
+                <Icon name="refresh" size={13} /> {tr("Zurücksetzen")} </Btn>
             </div>
             <label className="block max-w-sm">
-              <span className="flex justify-between text-[11px] text-mut mb-0.5"><span><Term id="master_intensity">Intensität</Term></span><span className="num text-ink">{app.intensity} %</span></span>
+              <span className="flex justify-between text-[11px] text-mut mb-0.5"><span><Term id="master_intensity">{tr("Intensität")}</Term></span><span className="num text-ink">{app.intensity} %</span></span>
               <input type="range" className="fader amber" min={0} max={100} step={1} value={app.intensity}
-                onChange={(e) => setIntensity(parseInt(e.target.value))} aria-label="Intensität" />
+                onChange={(e) => setIntensity(parseInt(e.target.value))} aria-label={tr("Intensität")} />
             </label>
             <div className="flex flex-wrap items-center gap-2">
               <Btn kind="primary" disabled={app.busy.active || !t.analysis} onClick={() => void startMastering()} className="h-10 px-5 text-[13px]">
@@ -208,16 +208,15 @@ export default function Mastering() {
               </Btn>
               <Btn kind="blue" disabled={app.busy.active || !t.analysis}
                 onClick={() => void renderProfileComparison(["neutral", "warm", "powerful"])}
-                title="Rendert Neutral, Warm und Powerful mit identischen Ausgangsdaten und Plattform-Zielen; alle Ergebnisse landen in der Master-Versionshistorie für A/B.">
-                <Icon name="ab" size={13} /> Profile vergleichen (Neutral/Warm/Powerful)
-              </Btn>
+                title={tr("Rendert Neutral, Warm und Powerful mit identischen Ausgangsdaten und Plattform-Zielen; alle Ergebnisse landen in der Master-Versionshistorie für A/B.")}>
+                <Icon name="ab" size={13} /> {tr("Profile vergleichen (Neutral/Warm/Powerful)")} </Btn>
               {app.busy.active && <div className="flex-1 min-w-40"><ProgressBar fraction={app.busy.fraction} label={app.busy.label} /></div>}
             </div>
-            <p className="text-[10.5px] text-dim">Manuelle Änderungen stellen die Kette auf „Manuell“ – die Regel-Engine wird dann umgangen und 1:1 gerendert.</p>
+            <p className="text-[10.5px] text-dim">{tr("Manuelle Änderungen stellen die Kette auf „Manuell“ – die Regel-Engine wird dann umgangen und 1:1 gerendert.")}</p>
           </div>
         </Panel>
 
-        <Panel title="Wellenform, Zoom & A/B-Vergleich" icon="wave" right={app.master ? <StatusBadge status={app.master.qa.some((q) => q.status === "FAIL") ? "FAIL" : app.master.qa.some((q) => q.status === "WARNUNG") ? "WARNUNG" : "PASS"} /> : undefined}>
+        <Panel title={tr("Wellenform, Zoom & A/B-Vergleich")} icon="wave" right={app.master ? <StatusBadge status={app.master.qa.some((q) => q.status === "FAIL") ? "FAIL" : app.master.qa.some((q) => q.status === "WARNUNG") ? "WARNUNG" : "PASS"} /> : undefined}>
           <WaveformCanvas
             peaks={app.master && app.variant === "master" ? app.master.peaks : t.peaks}
             comparePeaks={app.master && app.variant === "master" ? t.peaks : null}
@@ -230,7 +229,7 @@ export default function Mastering() {
           <Transport />
           {app.master && (
             <div className="border-t border-line">
-              <div className="px-3.5 pt-2 text-[10px] uppercase tracking-[0.12em] text-mut"><Term id="gain_reduction">Gain Reduction</Term> (Kompressor amber / Limiter rot)</div>
+              <div className="px-3.5 pt-2 text-[10px] uppercase tracking-[0.12em] text-mut"><Term id="gain_reduction">{tr("Gain Reduction")}</Term> {tr("(Kompressor amber / Limiter rot)")}</div>
               <div className="px-2 pb-2"><GrCanvas comp={app.master.grCurveComp} lim={app.master.grCurveLim} step={app.master.grStep} height={84} /></div>
             </div>
           )}
@@ -239,7 +238,7 @@ export default function Mastering() {
         <ABComparePanel />
 
         {t.analysis && (
-          <Panel title="Spektrum Vorher / Nachher (EQ- & Limiter-Wirkung)" icon="activity" term="fft">
+          <Panel title={tr("Spektrum Vorher / Nachher (EQ- & Limiter-Wirkung)")} icon="activity" term="fft">
             <SpectrumCanvas
               spectrumDb={app.master ? app.master.analysis.spectrumDb : t.analysis.spectrumDb}
               compareDb={app.master ? t.analysis.spectrumDb : null}
@@ -253,9 +252,9 @@ export default function Mastering() {
         )}
 
         <Panel title={`Entscheidungsprotokoll (${app.master?.decisions.length ?? 0})`} icon="check" term="rule_engine"
-          right={<span className="text-[10px] text-dim">regelbasiert · deterministisch · keine KI</span>}>
+          right={<span className="text-[10px] text-dim">{tr("regelbasiert · deterministisch · keine KI")}</span>}>
           {!app.master ? (
-            <div className="px-4 py-5 text-[12px] text-mut">Noch kein Rendering durchgeführt. Das Protokoll dokumentiert nach jedem Lauf jede Regelentscheidung mit Messwert und Begründung.</div>
+            <div className="px-4 py-5 text-[12px] text-mut">{tr("Noch kein Rendering durchgeführt. Das Protokoll dokumentiert nach jedem Lauf jede Regelentscheidung mit Messwert und Begründung.")}</div>
           ) : (
             <ul className="max-h-72 overflow-y-auto divide-y divide-line/60">
               {app.master.decisions.map((d, i) => (
@@ -266,8 +265,8 @@ export default function Mastering() {
                     <span className={`text-[10px] num px-1.5 py-px rounded border ${d.certainty === "sicher" ? "border-[#2c6b49] text-grn" : "border-[#33507a] text-blu"}`}>{d.certainty}</span>
                     <span className="text-[10px] text-dim num ml-auto">Prio {d.priority}</span>
                   </div>
-                  <p className="text-[11.5px] text-mut mt-1 leading-relaxed"><span className="text-ink/80">Weil:</span> {d.rationale}</p>
-                  <p className="text-[11.5px] text-teal mt-0.5"><span className="text-ink/80">Aktion:</span> {d.action}</p>
+                  <p className="text-[11.5px] text-mut mt-1 leading-relaxed"><span className="text-ink/80">{tr("Weil:")}</span> {d.rationale}</p>
+                  <p className="text-[11.5px] text-teal mt-0.5"><span className="text-ink/80">{tr("Aktion:")}</span> {d.action}</p>
                 </li>
               ))}
             </ul>
@@ -275,7 +274,7 @@ export default function Mastering() {
         </Panel>
 
         {app.master && (
-          <Panel title="Qualitätskontrolle (Post-Render-Messung)" icon="check" tone="text-grn">
+          <Panel title={tr("Qualitätskontrolle (Post-Render-Messung)")} icon="check" tone="text-grn">
             <ul className="divide-y divide-line/60">
               {app.master.qa.map((q) => (
                 <li key={q.id} className="px-3.5 py-2 flex items-start gap-3">
@@ -290,17 +289,16 @@ export default function Mastering() {
           </Panel>
         )}
 
-        <Panel title="Presets" icon="save">
+        <Panel title={tr("Presets")} icon="save">
           <div className="p-3.5 flex flex-wrap items-center gap-2">
-            <input value={presetName} onChange={(e) => setPresetName(e.target.value)} placeholder="Preset-Name …"
+            <input value={presetName} onChange={(e) => setPresetName(e.target.value)} placeholder={tr("Preset-Name …")}
               className="bg-panel2 border border-line2 rounded px-2.5 h-8 text-[12px] w-44 placeholder:text-dim" />
             <Btn onClick={() => { if (presetName.trim()) { savePreset(presetName.trim()); setPresetName(""); } }} disabled={!presetName.trim()}>
-              <Icon name="save" size={13} /> Speichern
-            </Btn>
+              <Icon name="save" size={13} /> {tr("Speichern")} </Btn>
             {app.presets.length > 0 && (
               <select className="bg-panel2 border border-line2 rounded px-2 h-8 text-[12px]" defaultValue=""
                 onChange={(e) => { if (e.target.value) { loadPreset(e.target.value); e.target.value = ""; } }}>
-                <option value="" disabled>Laden …</option>
+                <option value="" disabled>{tr("Laden …")}</option>
                 {app.presets.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.profile})</option>)}
               </select>
             )}
@@ -311,10 +309,7 @@ export default function Mastering() {
           </div>
         </Panel>
 
-        <Hint>
-          Kettenreihenfolge: Input → Highpass → EQ (Shelf/Bells) → Kompressor → Transient → Stereo (M/S) → Limiter → Output.
-          True-Peak-Überschreitungen werden nach dem Rendern erneut gemessen und im QA-Bericht ausgewiesen.
-        </Hint>
+        <Hint> {tr("Kettenreihenfolge: Input → Highpass → EQ (Shelf/Bells) → Kompressor → Transient → Stereo (M/S) → Limiter → Output. True-Peak-Überschreitungen werden nach dem Rendern erneut gemessen und im QA-Bericht ausgewiesen.")} </Hint>
       </div>
       </div>
     </div>

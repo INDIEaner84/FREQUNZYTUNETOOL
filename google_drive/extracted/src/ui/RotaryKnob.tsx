@@ -9,6 +9,7 @@
 import { useRef, useState } from "react";
 import type { GlossaryId } from "@/lib/glossary";
 import { Term } from "./tooltip";
+import { tr } from "@/i18n";
 
 export function RotaryKnob({
   label,
@@ -154,7 +155,7 @@ export function RotaryKnob({
           <button
             type="button"
             onClick={() => { setDraft(formattedNumber); setEditing(true); }}
-            title="Klicken für direkte Zahleneingabe"
+            title={tr("Klicken für direkte Zahleneingabe")}
             className="num text-[10.5px] text-ink hover:text-amber transition px-1 rounded"
           >
             {formatted}

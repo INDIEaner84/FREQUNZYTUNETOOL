@@ -11,6 +11,7 @@ import {
 } from "@/lib/store";
 import { Btn, Icon } from "./components";
 import type { HelpLevel } from "./theme";
+import { tr } from "@/i18n";
 
 export interface LearningLesson {
   id: string;
@@ -93,7 +94,7 @@ export function LearningModeDock() {
 
   return (
     <aside
-      aria-label="Interaktiver Lernmodus"
+      aria-label={tr("Interaktiver Lernmodus")}
       className="fixed bottom-16 right-4 z-40 w-[390px] max-w-[calc(100vw-2rem)] rounded-xl border-2 border-teal/70 bg-panel/98 text-ink shadow-2xl shadow-black/65 backdrop-blur-md toast-in overflow-hidden"
     >
       <header className="flex items-center justify-between gap-2 px-3.5 py-2 bg-panel2 border-b border-line">
@@ -112,7 +113,7 @@ export function LearningModeDock() {
               {HELP_LEVEL_LABELS[lv].short}
             </button>
           ))}
-          <button type="button" onClick={() => setLearningTourStep(null)} aria-label="Lernmodus beenden"
+          <button type="button" onClick={() => setLearningTourStep(null)} aria-label={tr("Lernmodus beenden")}
             className="ml-1 text-mut hover:text-ink px-1.5 py-0.5 rounded hover:bg-panel3">
             ×
           </button>
@@ -130,7 +131,7 @@ export function LearningModeDock() {
         </p>
 
         <div className="rounded-md border border-line bg-bg/75 px-2.5 py-2 text-[11px] text-mut leading-snug">
-          <strong className="text-teal">Direkt ausprobieren:</strong> {lesson.tryHint}
+          <strong className="text-teal">{tr("Direkt ausprobieren:")}</strong> {lesson.tryHint}
         </div>
 
         {liveHint ? (
@@ -139,15 +140,13 @@ export function LearningModeDock() {
           </div>
         ) : !app.track ? (
           <div className="flex items-center justify-between gap-2 rounded-md border border-line bg-panel2 px-2.5 py-1.5 text-[10.5px] text-mut">
-            <span>Noch kein Track für Live-Messwerte geladen.</span>
-            <Btn kind="blue" onClick={loadDemoTrack} className="h-6 text-[10px] px-2">Demo laden</Btn>
+            <span>{tr("Noch kein Track für Live-Messwerte geladen.")}</span>
+            <Btn kind="blue" onClick={loadDemoTrack} className="h-6 text-[10px] px-2">{tr("Demo laden")}</Btn>
           </div>
         ) : null}
 
         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line">
-          <Btn kind="ghost" disabled={idx === 0} onClick={() => goToStep(idx - 1)} className="h-7 text-[11px]">
-            ← Zurück
-          </Btn>
+          <Btn kind="ghost" disabled={idx === 0} onClick={() => goToStep(idx - 1)} className="h-7 text-[11px]"> {tr("← Zurück")} </Btn>
           <div className="flex gap-1">
             {LEARNING_LESSONS.map((l, i) => (
               <button key={l.id} type="button" onClick={() => goToStep(i)} aria-label={`Zu Lektion ${i + 1}`}
@@ -155,13 +154,9 @@ export function LearningModeDock() {
             ))}
           </div>
           {idx < LEARNING_LESSONS.length - 1 ? (
-            <Btn kind="primary" onClick={() => goToStep(idx + 1)} className="h-7 text-[11px]">
-              Weiter →
-            </Btn>
+            <Btn kind="primary" onClick={() => goToStep(idx + 1)} className="h-7 text-[11px]"> {tr("Weiter →")} </Btn>
           ) : (
-            <Btn kind="primary" onClick={() => setLearningTourStep(null)} className="h-7 text-[11px]">
-              Fertig ✓
-            </Btn>
+            <Btn kind="primary" onClick={() => setLearningTourStep(null)} className="h-7 text-[11px]"> {tr("Fertig ✓")} </Btn>
           )}
         </div>
       </div>

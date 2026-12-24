@@ -7,6 +7,7 @@
  * nichts stillschweigend verschluckt.
  */
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { tr } from "@/i18n";
 
 interface Props {
   children: ReactNode;
@@ -58,13 +59,8 @@ export class ErrorBoundary extends Component<Props, State> {
             padding: 20,
           }}
         >
-          <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: "#ffb454" }}>
-            Die Oberfläche ist auf einen Fehler gestoßen
-          </h1>
-          <p style={{ fontSize: 13, color: "#9ba7bd", margin: "8px 0 14px" }}>
-            Deine Audiodaten und Projekte sind unverändert – es wurde nichts hochgeladen und nichts
-            gespeichert überschrieben. Du kannst neu rendern oder die Seite neu laden.
-          </p>
+          <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: "#ffb454" }}> {tr("Die Oberfläche ist auf einen Fehler gestoßen")} </h1>
+          <p style={{ fontSize: 13, color: "#9ba7bd", margin: "8px 0 14px" }}> {tr("Deine Audiodaten und Projekte sind unverändert – es wurde nichts hochgeladen und nichts gespeichert überschrieben. Du kannst neu rendern oder die Seite neu laden.")} </p>
           <pre
             style={{
               fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace',
@@ -84,9 +80,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {info ? `\n\n${info.trim()}` : ""}
           </pre>
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-            <button type="button" onClick={this.reset} style={btnStyle}>
-              Erneut versuchen
-            </button>
+            <button type="button" onClick={this.reset} style={btnStyle}> {tr("Erneut versuchen")} </button>
             <button
               type="button"
               onClick={() => window.location.reload()}

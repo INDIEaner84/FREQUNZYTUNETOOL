@@ -25,6 +25,7 @@ import {
 import { usePlayhead } from "@/ui/transport";
 import { CoverArt, MiniDisc } from "@/ui/CoverArt";
 import { Icon } from "@/ui/components";
+import { tr } from "@/i18n";
 
 /** Kleines Evidenz-Badge: Messung vs. Schätzung vs. Interpretation. */
 function EvidenceBadge({ source, confidence, label }: {
@@ -111,10 +112,10 @@ export default function Home() {
       <section className="vst-shell rounded-xl overflow-hidden">
         <div className="vst-topbar">
           <span className="vst-screw" />
-          <span className="vst-brand">Muscal · Player Unit</span>
+          <span className="vst-brand">{tr("Muscal · Player Unit")}</span>
           <span className="ml-auto flex items-center gap-2">
             <span className={`vst-led ${isPlaying ? "on" : ""}`} title={isPlaying ? "Play" : "Pause"} />
-            <span className={`vst-led amber ${dj.shuffle ? "on" : ""}`} title="Shuffle" />
+            <span className={`vst-led amber ${dj.shuffle ? "on" : ""}`} title={tr("Shuffle")} />
             <span className="num text-[9px] uppercase tracking-[0.18em] text-mut">
               {dj.repeat === "off" ? "Rep off" : dj.repeat === "all" ? "Rep all" : "Rep 1"}
             </span>
@@ -156,30 +157,30 @@ export default function Home() {
 
         {/* Transport */}
         <div className="px-3.5 sm:px-4 pb-3.5 flex flex-wrap items-center gap-2.5">
-          <button type="button" className="vst-tbtn" onClick={djPrev} aria-label="Vorheriger Track">
+          <button type="button" className="vst-tbtn" onClick={djPrev} aria-label={tr("Vorheriger Track")}>
             <Icon name="prev" size={15} />
           </button>
           <button type="button" className="vst-tbtn primary" onClick={djTogglePlay} aria-label={isPlaying ? "Pause" : "Abspielen"}>
             <Icon name={isPlaying ? "pause" : "play"} size={20} />
           </button>
-          <button type="button" className="vst-tbtn" onClick={djNext} aria-label="Nächster Track">
+          <button type="button" className="vst-tbtn" onClick={djNext} aria-label={tr("Nächster Track")}>
             <Icon name="next" size={15} />
           </button>
-          <button type="button" className="vst-tbtn" onClick={djStop} aria-label="Stopp">
+          <button type="button" className="vst-tbtn" onClick={djStop} aria-label={tr("Stopp")}>
             <Icon name="stop" size={13} />
           </button>
 
           <span className="w-px h-8 bg-black/50 mx-1 hidden sm:block" />
 
-          <button type="button" className={`vst-tbtn ${dj.shuffle ? "on" : ""}`} onClick={() => djSetShuffle(!dj.shuffle)} aria-label="Shuffle">
+          <button type="button" className={`vst-tbtn ${dj.shuffle ? "on" : ""}`} onClick={() => djSetShuffle(!dj.shuffle)} aria-label={tr("Shuffle")}>
             <Icon name="shuffle" size={14} />
           </button>
-          <button type="button" className={`vst-tbtn ${dj.repeat !== "off" ? "on" : ""}`} onClick={cycleRepeat} aria-label="Repeat">
+          <button type="button" className={`vst-tbtn ${dj.repeat !== "off" ? "on" : ""}`} onClick={cycleRepeat} aria-label={tr("Repeat")}>
             <Icon name="repeat" size={14} />
           </button>
           {heroTrack && (
             <button type="button" className={`vst-tbtn ${heroTrack.favorite ? "on" : ""}`}
-              onClick={() => toggleHomeFavorite(heroTrack.id)} aria-label="Favorit">
+              onClick={() => toggleHomeFavorite(heroTrack.id)} aria-label={tr("Favorit")}>
               <Icon name="star" size={14} />
             </button>
           )}
@@ -189,7 +190,7 @@ export default function Home() {
             <Icon name="volume" size={14} className="text-mut" />
             <input type="range" min={0} max={1} step={0.01} value={app.masterVolume}
               onChange={(e) => setGlobalVolume(Number(e.target.value))}
-              className="vst-fader" aria-label="Master-Lautstärke" />
+              className="vst-fader" aria-label={tr("Master-Lautstärke")} />
             <span className="num text-[10px] text-mut w-8 text-right">{Math.round(app.masterVolume * 100)}%</span>
           </div>
         </div>
@@ -201,12 +202,8 @@ export default function Home() {
         <section className="vst-shell rounded-xl overflow-hidden">
           <div className="vst-topbar">
             <span className="vst-screw" />
-            <button type="button" className={`vst-tab ${leftTab === "playlist" ? "on" : ""}`} onClick={() => setLeftTab("playlist")}>
-              Playlist
-            </button>
-            <button type="button" className={`vst-tab ${leftTab === "queue" ? "on" : ""}`} onClick={() => setLeftTab("queue")}>
-              Queue to Tracks
-            </button>
+            <button type="button" className={`vst-tab ${leftTab === "playlist" ? "on" : ""}`} onClick={() => setLeftTab("playlist")}> {tr("Playlist")} </button>
+            <button type="button" className={`vst-tab ${leftTab === "queue" ? "on" : ""}`} onClick={() => setLeftTab("queue")}> {tr("Queue to Tracks")} </button>
             <span className="ml-auto num text-[10px] text-mut">
               {leftTab === "playlist" ? `${tracks.length} Titel` : `${upNext.length} Vorschläge`}
             </span>
@@ -215,18 +212,18 @@ export default function Home() {
 
           {/* Intelligent Playlist: Suche, Sortierung, Filter, Mehrfachauswahl */}
           <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-black/40">
-            <input value={plQuery} onChange={(e) => setPlQuery(e.target.value)} placeholder="Filtern…"
-              aria-label="Playlist filtern"
+            <input value={plQuery} onChange={(e) => setPlQuery(e.target.value)} placeholder={tr("Filtern…")}
+              aria-label={tr("Playlist filtern")}
               className="h-6 px-1.5 w-20 sm:w-28 rounded border border-black/60 bg-bg text-[10.5px] text-ink placeholder:text-dim outline-none focus:border-amber/60" />
             <select value={sortMode} onChange={(e) => setSortMode(e.target.value as PlaylistSortMode)}
-              aria-label="Sortierung der Playlist"
+              aria-label={tr("Sortierung der Playlist")}
               className="h-6 rounded border border-black/60 bg-bg text-[10.5px] text-ink outline-none">
               {Object.entries(PLAYLIST_SORT_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
             <button type="button" onClick={() => setFavOnly((v) => !v)}
-              aria-pressed={favOnly} aria-label="Nur Favoriten"
+              aria-pressed={favOnly} aria-label={tr("Nur Favoriten")}
               className={`vst-tbtn !w-6 !h-6 ${favOnly ? "!text-amber" : ""}`}>
               <Icon name="star" size={11} />
             </button>
@@ -237,17 +234,11 @@ export default function Home() {
             <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-black/40 num text-[10px]">
               <span className="text-amber">{selected.size} gewählt</span>
               <button type="button" className="vst-tbtn !h-6 !px-2 !text-[10px]"
-                onClick={() => playQueue(selectedTracks.map((t) => t.id))}>
-                ▶ Queue
-              </button>
+                onClick={() => playQueue(selectedTracks.map((t) => t.id))}> {tr("▶ Queue")} </button>
               <button type="button" className="vst-tbtn !h-6 !px-2 !text-[10px]"
-                onClick={() => { for (const t of selectedTracks) if (!t.favorite) toggleHomeFavorite(t.id); }}>
-                ★ Favorit
-              </button>
+                onClick={() => { for (const t of selectedTracks) if (!t.favorite) toggleHomeFavorite(t.id); }}> {tr("★ Favorit")} </button>
               <button type="button" className="vst-tbtn !h-6 !px-2 !text-[10px] ml-auto"
-                onClick={() => setSelected(new Set())}>
-                Auswahl auf
-              </button>
+                onClick={() => setSelected(new Set())}> {tr("Auswahl auf")} </button>
             </div>
           )}
 
@@ -290,7 +281,7 @@ export default function Home() {
                             {t.name.replace(/\.[^.]+$/, "")}
                             {t.favorite && <Icon name="star" size={10} className="inline ml-1.5 text-amber" />}
                             {intel.mastering.status === "applied" && (
-                              <span className="num text-[9px] ml-1.5 px-1 rounded text-[#091f1d]" style={{ background: "var(--vst-grn)" }}>M</span>
+                              <span className="num text-[9px] ml-1.5 px-1 rounded text-[#091f1d]" style={{ background: "var(--vst-grn)" }}>{tr("M")}</span>
                             )}
                           </div>
                           <div className="num text-[10px] text-mut truncate">
@@ -315,46 +306,45 @@ export default function Home() {
                         <div className="mx-1 mb-1 mt-0.5 rounded-md border border-white/10 p-2 grid gap-1.5 text-[10.5px]"
                           style={{ background: "#0b0e13", color: "var(--vst-lcd-dim)" }}>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span>
-                              Analyse: <b style={{ color: "var(--vst-lcd)" }}>
+                            <span> {tr("Analyse:")} <b style={{ color: "var(--vst-lcd)" }}>
                                 {intel.analysis.status === "full" ? "vollständig" : intel.analysis.status === "partial" ? "teilweise" : "keine"}
                               </b>
                             </span>
-                            <EvidenceBadge source="measured" confidence={intel.analysis.bpm?.confidence ?? null} label="BPM" />
-                            <EvidenceBadge source={intel.analysis.key?.source ?? "measured"} confidence={intel.analysis.key?.confidence ?? null} label="Tonart" />
+                            <EvidenceBadge source="measured" confidence={intel.analysis.bpm?.confidence ?? null} label={tr("BPM")} />
+                            <EvidenceBadge source={intel.analysis.key?.source ?? "measured"} confidence={intel.analysis.key?.confidence ?? null} label={tr("Tonart")} />
                           </div>
                           {intel.analysis.energy && (
                             <div className="flex items-center gap-2">
-                              <span className="w-14 shrink-0">Energie</span>
+                              <span className="w-14 shrink-0">{tr("Energie")}</span>
                               <div className="flex-1 h-1.5 rounded-full bg-panel3 overflow-hidden">
                                 <div className="h-full rounded-full" style={{ width: `${Math.round(intel.analysis.energy.value * 100)}%`, background: "var(--vst-amber)" }} />
                               </div>
                               <span className="num">{Math.round(intel.analysis.energy.value * 100)} %</span>
-                              <EvidenceBadge source="measured" confidence={intel.analysis.energy.confidence} label="Messung" />
+                              <EvidenceBadge source="measured" confidence={intel.analysis.energy.confidence} label={tr("Messung")} />
                             </div>
                           )}
                           {intel.analysis.mood && (
                             <div className="flex items-center gap-2">
-                              <span className="w-14 shrink-0">Charakter</span>
+                              <span className="w-14 shrink-0">{tr("Charakter")}</span>
                               <span className="text-ink">{intel.analysis.mood.value}</span>
-                              <EvidenceBadge source="interpreted" confidence={intel.analysis.mood.confidence} label="Interpretation" />
+                              <EvidenceBadge source="interpreted" confidence={intel.analysis.mood.confidence} label={tr("Interpretation")} />
                             </div>
                           )}
                           <div className="flex flex-wrap gap-x-3 gap-y-1 num">
                             {intel.analysis.loudnessLufs && (
-                              <span>Lautheit {intel.analysis.loudnessLufs.value.toFixed(1)} LUFS <EvidenceBadge source="measured" confidence={1} label="R128" /></span>
+                              <span>Lautheit {intel.analysis.loudnessLufs.value.toFixed(1)} LUFS <EvidenceBadge source="measured" confidence={1} label={tr("R128")} /></span>
                             )}
                             {intel.analysis.tuningA4 && (
                               <span>Stimmung {intel.analysis.tuningA4.value.toFixed(1)} Hz
                                 {intel.analysis.tuningA4.confidence != null && <> · Konf. {Math.round(intel.analysis.tuningA4.confidence * 100)} %</>}
-                                <EvidenceBadge source="measured" confidence={intel.analysis.tuningA4.confidence} label="Autokorr." />
+                                <EvidenceBadge source="measured" confidence={intel.analysis.tuningA4.confidence} label={tr("Autokorr.")} />
                               </span>
                             )}
                           </div>
                           {intel.analysis.vocal && (
                             <div className="num">
                               Vokal-Anteil ≈ {Math.round(intel.analysis.vocal.value * 100)} %
-                              <EvidenceBadge source="estimated" confidence={intel.analysis.vocal.confidence} label="Schätzung" />
+                              <EvidenceBadge source="estimated" confidence={intel.analysis.vocal.confidence} label={tr("Schätzung")} />
                             </div>
                           )}
                           <div className="flex flex-wrap gap-x-3 gap-y-1 num border-t border-white/10 pt-1.5">
@@ -393,9 +383,7 @@ export default function Home() {
                 </div>
               ))
             ) : (
-              <p className="text-[12px] text-mut px-2 py-6 text-center">
-                Spiele zuerst einen Track – danach erscheinen hier passende Vorschläge (Camelot & BPM).
-              </p>
+              <p className="text-[12px] text-mut px-2 py-6 text-center"> {tr("Spiele zuerst einen Track – danach erscheinen hier passende Vorschläge (Camelot & BPM).")} </p>
             )}
           </div>
         </section>
@@ -404,12 +392,12 @@ export default function Home() {
         <section className="vst-shell rounded-xl overflow-hidden">
           <div className="vst-topbar">
             <span className="vst-screw" />
-            <span className="vst-brand">Musikbibliothek</span>
-            <input value={libQuery} onChange={(e) => setLibQuery(e.target.value)} placeholder="Suchen…"
-              aria-label="Bibliothek durchsuchen"
+            <span className="vst-brand">{tr("Musikbibliothek")}</span>
+            <input value={libQuery} onChange={(e) => setLibQuery(e.target.value)} placeholder={tr("Suchen…")}
+              aria-label={tr("Bibliothek durchsuchen")}
               className="ml-auto h-7 px-2 w-28 sm:w-40 rounded border border-black/60 bg-bg text-[11.5px] text-ink placeholder:text-dim outline-none focus:border-amber/60" />
             <button type="button" onClick={() => fileRef.current?.click()}
-              className="vst-tbtn !w-7 !h-7" title="Musik hinzufügen" aria-label="Musik hinzufügen">
+              className="vst-tbtn !w-7 !h-7" title={tr("Musik hinzufügen")} aria-label={tr("Musik hinzufügen")}>
               <Icon name="plus" size={13} />
             </button>
             <span className="vst-screw" />

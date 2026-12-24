@@ -21,6 +21,7 @@ import { LiveReactionPanel } from "@/ui/LiveVisuals";
 import { MasterControlBar } from "@/ui/MasterControlBar";
 import { RotaryKnob } from "@/ui/RotaryKnob";
 import JamMachine from "@/ui/JamMachine";
+import { tr } from "@/i18n";
 
 const KEYBOARD_MAP: Record<string, number> = {
   a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12,
@@ -241,7 +242,7 @@ export default function CreativeMode() {
           { id: "tools", label: "Werkzeuge" },
           { id: "jam", label: "🎸 Jam Machine" },
         ]} />
-        <span className="text-[11px] text-mut">Neu: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI.</span>
+        <span className="text-[11px] text-mut">{tr("Neu: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI.")}</span>
       </div>
 
       {creativeTab === "tools" && (
@@ -249,7 +250,7 @@ export default function CreativeMode() {
       {/* ============================================================ */}
       {/* 1. 4-SLOT LIVE LOOP STATION                                  */}
       {/* ============================================================ */}
-      <Panel title="Live Loop Station · 4 Slots" icon="disc" tone="text-teal" term="loop_station"
+      <Panel title={tr("Live Loop Station · 4 Slots")} icon="disc" tone="text-teal" term="loop_station"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Segmented small value={loopSource} onChange={(v) => setLoopSource(v as LoopSourceKind)} options={[
@@ -261,8 +262,8 @@ export default function CreativeMode() {
               { id: "2", label: "2 Takte" },
               { id: "4", label: "4 Takte" },
             ]} />
-            <Btn kind="ghost" onClick={syncWithSession}><Icon name="refresh" size={12} /> Sync BPM/Tonart</Btn>
-            <Btn kind="ghost" onClick={() => loopStation.stopAll()}><Icon name="stop" size={12} /> Alle Stopp</Btn>
+            <Btn kind="ghost" onClick={syncWithSession}><Icon name="refresh" size={12} /> {tr("Sync BPM/Tonart")}</Btn>
+            <Btn kind="ghost" onClick={() => loopStation.stopAll()}><Icon name="stop" size={12} /> {tr("Alle Stopp")}</Btn>
           </div>
         }>
         <div className="p-2.5 grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -285,21 +286,16 @@ export default function CreativeMode() {
               <div className="flex gap-1">
                 {slot.recording ? (
                   <Btn kind="danger" onClick={() => loopStation.stopRecord()} className="flex-1 justify-center h-7 text-[11px]">
-                    <Icon name="stop" size={11} /> Stopp
-                  </Btn>
+                    <Icon name="stop" size={11} /> {tr("Stopp")} </Btn>
                 ) : (
-                  <Btn kind="danger" onClick={() => void handleRecordSlot(slot.id, false)} className="h-7 px-2 text-[10.5px]" title="Neu aufnehmen">
-                    ● Rec
-                  </Btn>
+                  <Btn kind="danger" onClick={() => void handleRecordSlot(slot.id, false)} className="h-7 px-2 text-[10.5px]" title={tr("Neu aufnehmen")}> {tr("● Rec")} </Btn>
                 )}
                 {slot.hasAudio && !slot.recording && (
                   <>
                     <Btn kind={slot.playing ? "blue" : "primary"} onClick={() => loopStation.togglePlay(slot.id)} className="flex-1 justify-center h-7 text-[11px]">
                       <Icon name={slot.playing ? "pause" : "play"} size={11} /> {slot.playing ? "Stopp" : "Loop"}
                     </Btn>
-                    <Btn onClick={() => void handleRecordSlot(slot.id, true)} className="h-7 px-2 text-[10.5px]" title="Zusätzliche Ebene darüber aufnehmen">
-                      +Dub
-                    </Btn>
+                    <Btn onClick={() => void handleRecordSlot(slot.id, true)} className="h-7 px-2 text-[10.5px]" title={tr("Zusätzliche Ebene darüber aufnehmen")}> {tr("+Dub")} </Btn>
                   </>
                 )}
               </div>
@@ -312,9 +308,9 @@ export default function CreativeMode() {
                 <input type="range" className="fader flex-1" min={0} max={1} step={0.02} value={slot.volume}
                   disabled={!slot.hasAudio} onChange={(e) => loopStation.setVolume(slot.id, parseFloat(e.target.value))} aria-label={`${slot.label} Lautstärke`} />
                 <button type="button" onClick={() => loopStation.undoSlot(slot.id)} disabled={!slot.canUndo}
-                  className="text-mut hover:text-ink disabled:opacity-30" title="Undo"><Icon name="refresh" size={11} /></button>
+                  className="text-mut hover:text-ink disabled:opacity-30" title={tr("Undo")}><Icon name="refresh" size={11} /></button>
                 <button type="button" onClick={() => loopStation.clearSlot(slot.id)} disabled={!slot.hasAudio}
-                  className="text-mut hover:text-rd disabled:opacity-30" title="Leeren"><Icon name="trash" size={11} /></button>
+                  className="text-mut hover:text-rd disabled:opacity-30" title={tr("Leeren")}><Icon name="trash" size={11} /></button>
               </div>
 
               {slot.hasAudio && (
@@ -323,15 +319,13 @@ export default function CreativeMode() {
                     aria-expanded={transferSlot === slot.id}
                     className={`px-1.5 py-0.5 rounded border transition ${
                       transferSlot === slot.id ? "border-amber text-amber bg-[#2e2512]" : "border-line bg-bg text-mut hover:text-ink"
-                    }`}>
-                    ⋯ Übertragen
-                  </button>
+                    }`}> {tr("⋯ Übertragen")} </button>
                   {transferSlot === slot.id && (
                     <>
                       <button type="button" onClick={() => { transferLoopToPlaylist(slot.id); setTransferSlot(null); }}
-                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-amber hover:border-amber transition">+ DJ-Set</button>
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-amber hover:border-amber transition">{tr("+ DJ-Set")}</button>
                       <button type="button" onClick={() => { transferLoopToStudio(slot.id); setTransferSlot(null); }}
-                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-blu hover:border-blu transition">→ Mastern</button>
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-blu hover:border-blu transition">{tr("→ Mastern")}</button>
                       <button type="button" onClick={() => {
                           if (license.verdict.status !== "valid") {
                             toast("WAV-Export ist Pro – Details in den Einstellungen (Lizenz & Pro).", "warn");
@@ -340,7 +334,7 @@ export default function CreativeMode() {
                           void exportLoopSlotWav(slot.id);
                           setTransferSlot(null);
                         }}
-                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-teal hover:border-teal transition">WAV</button>
+                        className="px-1.5 py-0.5 rounded border border-line bg-bg text-teal hover:border-teal transition">{tr("WAV")}</button>
                     </>
                   )}
                 </div>
@@ -372,13 +366,13 @@ export default function CreativeMode() {
               { id: "bell", label: "Bell Sine" },
             ]} />
             <div className="flex items-center gap-1.5 text-[11px]">
-              <span className="text-mut">Oktave:</span>
+              <span className="text-mut">{tr("Oktave:")}</span>
               <Btn kind="ghost" onClick={() => setOctave(Math.max(2, octave - 1))}>−</Btn>
               <span className="num text-ink w-6 text-center">C{octave}</span>
               <Btn kind="ghost" onClick={() => setOctave(Math.min(5, octave + 1))}>+</Btn>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] ml-auto">
-              <span className="text-mut">Skala:</span>
+              <span className="text-mut">{tr("Skala:")}</span>
               <select value={rootPc} onChange={(e) => setRootPc(parseInt(e.target.value, 10))}
                 className="num bg-bg border border-line2 rounded px-2 h-7 text-[11.5px]">
                 {NOTE_LABELS.map((n, i) => <option key={n} value={i}>{n}</option>)}
@@ -394,7 +388,7 @@ export default function CreativeMode() {
 
           {/* 1-Klick Akkord-Pads */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] uppercase tracking-wider text-dim mr-1">Akkord-Pads:</span>
+            <span className="text-[10px] uppercase tracking-wider text-dim mr-1">{tr("Akkord-Pads:")}</span>
             {chords.map((ch) => (
               <button key={ch.label} type="button" onPointerDown={() => creativeSynth.playChord(ch.midis, 0.9)}
                 className="num text-[11.5px] font-semibold px-3 h-8 rounded-md border border-teal/50 bg-[#122725] text-teal hover:brightness-125 active:scale-95 transition">
@@ -459,7 +453,7 @@ export default function CreativeMode() {
       {/* 3. RHYTHMUSTRAINER + MUSICAL CHALLENGE (1–4 SPIELER)         */}
       {/* ============================================================ */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Metronom & Rhythmustrainer" icon="activity" tone="text-blu">
+        <Panel title={tr("Metronom & Rhythmustrainer")} icon="activity" tone="text-blu">
           <div className="p-3.5 grid gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <Btn kind={metroOn ? "danger" : "primary"} onClick={() => {
@@ -479,7 +473,7 @@ export default function CreativeMode() {
               </div>
               <span className="ml-auto num text-[12px] text-ink font-semibold">{loopBpm} BPM</span>
             </div>
-            <Fader label="Tempo (BPM)" term="bpm" value={loopBpm} min={50} max={180} step={1} unit=" BPM"
+            <Fader label={tr("Tempo (BPM)")} term="bpm" value={loopBpm} min={50} max={180} step={1} unit={tr("BPM")}
               onChange={(v) => { setLoopBpm(v); metronome.setBpm(v); }} />
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" disabled={!metroOn}
@@ -490,9 +484,7 @@ export default function CreativeMode() {
                   setRhythmScore((s) => s + ev.points);
                   setRhythmHits((h) => h + 1);
                 }}
-                className="flex-1 h-12 rounded-lg border-2 border-blu/60 bg-[#17283d] text-blu font-display font-bold uppercase tracking-wider hover:brightness-115 active:scale-[0.98] transition disabled:opacity-35">
-                Im Takt tippen (TAP)
-              </button>
+                className="flex-1 h-12 rounded-lg border-2 border-blu/60 bg-[#17283d] text-blu font-display font-bold uppercase tracking-wider hover:brightness-115 active:scale-[0.98] transition disabled:opacity-35"> {tr("Im Takt tippen (TAP)")} </button>
               <div className="num text-[11px] bg-bg border border-line rounded-md px-3 py-2 min-w-32 text-right">
                 <div className="text-amber font-bold">{rhythmScore} Pkt.</div>
                 <div className="text-mut text-[10px]">
@@ -503,7 +495,7 @@ export default function CreativeMode() {
           </div>
         </Panel>
 
-        <Panel title="Musical Challenge (Call & Response · 1–4 Spieler)" icon="star" tone="text-amber" term="musical_challenge"
+        <Panel title={tr("Musical Challenge (Call & Response · 1–4 Spieler)")} icon="star" tone="text-amber" term="musical_challenge"
           right={
             <Segmented small value={String(playerCount)} onChange={(v) => { setPlayerCount(parseInt(v, 10)); setCurPlayer(0); }} options={[
               { id: "1", label: "1P" }, { id: "2", label: "2P" }, { id: "3", label: "3P" }, { id: "4", label: "4P" },
@@ -518,10 +510,9 @@ export default function CreativeMode() {
                 <Icon name="play" size={12} /> {challengeActive ? "Neu starten" : "Challenge starten"}
               </Btn>
               <Btn kind="blue" disabled={!challengeActive || pattern.length === 0} onClick={() => playPattern(pattern)}>
-                <Icon name="refresh" size={12} /> Melodie wiederholen
-              </Btn>
+                <Icon name="refresh" size={12} /> {tr("Melodie wiederholen")} </Btn>
               {challengeActive && (
-                <Btn kind="ghost" onClick={() => setChallengeActive(false)}>Beenden</Btn>
+                <Btn kind="ghost" onClick={() => setChallengeActive(false)}>{tr("Beenden")}</Btn>
               )}
             </div>
             <div className="grid grid-cols-4 gap-1.5 num text-[10.5px]">
@@ -540,14 +531,14 @@ export default function CreativeMode() {
       {/* 4. FREQUENCY PLAYGROUND & LIVE-SPEKTRUM                      */}
       {/* ============================================================ */}
       <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-        <Panel title="Frequency Playground (Obertöne · LFO · Isochron-AM · Resonanz)" icon="brain" tone="text-teal" term="frequency_playground"
+        <Panel title={tr("Frequency Playground (Obertöne · LFO · Isochron-AM · Resonanz)")} icon="brain" tone="text-teal" term="frequency_playground"
           right={
             <div className="flex gap-1.5">
               <Btn kind={app.playgroundRunning ? "danger" : "primary"} onClick={togglePlayground}>
                 <Icon name={app.playgroundRunning ? "stop" : "play"} size={12} /> {app.playgroundRunning ? "Stopp" : "Synth Start"}
               </Btn>
-              <Btn kind="blue" onClick={triggerPlaygroundSweep}>Sweep</Btn>
-              <Btn kind="ghost" onClick={() => { setExperienceMode("pro"); setPage("tuning"); }}>Hemi-Sync →</Btn>
+              <Btn kind="blue" onClick={triggerPlaygroundSweep}>{tr("Sweep")}</Btn>
+              <Btn kind="ghost" onClick={() => { setExperienceMode("pro"); setPage("tuning"); }}>{tr("Hemi-Sync →")}</Btn>
             </div>
           }>
           <div className="p-3.5 grid gap-3">
@@ -568,21 +559,21 @@ export default function CreativeMode() {
               </button>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 justify-items-center bg-bg/70 border border-line rounded-lg py-2.5">
-              <RotaryKnob label="Sub" value={Math.round(pg.subMix * 100)} min={0} max={100} step={1} unit="%" color="#ffb454" size={44}
+              <RotaryKnob label={tr("Sub")} value={Math.round(pg.subMix * 100)} min={0} max={100} step={1} unit="%" color="#ffb454" size={44}
                 onChange={(v) => updatePlayground({ subMix: v / 100 })} />
-              <RotaryKnob label="2. Harm" value={Math.round(pg.overtone2Mix * 100)} min={0} max={100} step={1} unit="%" color="#3bd6c6" size={44}
+              <RotaryKnob label={tr("2. Harm")} value={Math.round(pg.overtone2Mix * 100)} min={0} max={100} step={1} unit="%" color="#3bd6c6" size={44}
                 onChange={(v) => updatePlayground({ overtone2Mix: v / 100 })} />
-              <RotaryKnob label="3. Harm" value={Math.round(pg.overtone3Mix * 100)} min={0} max={100} step={1} unit="%" color="#5aa7ff" size={44}
+              <RotaryKnob label={tr("3. Harm")} value={Math.round(pg.overtone3Mix * 100)} min={0} max={100} step={1} unit="%" color="#5aa7ff" size={44}
                 onChange={(v) => updatePlayground({ overtone3Mix: v / 100 })} />
-              <RotaryKnob label="Iso Hz" term="beat_freq" value={pg.isoRateHz} min={0.5} max={40} step={0.5} unit=" Hz" color="#3bd6c6" size={44}
+              <RotaryKnob label={tr("Iso Hz")} term="beat_freq" value={pg.isoRateHz} min={0.5} max={40} step={0.5} unit={tr("Hz")} color="#3bd6c6" size={44}
                 disabled={!pg.isoEnabled} onChange={(v) => updatePlayground({ isoRateHz: v })} />
-              <RotaryKnob label="L/R Diff" term="binaural" value={pg.stereoDetuneHz} min={0} max={16} step={0.1} unit=" Hz" color="#5aa7ff" size={44}
+              <RotaryKnob label={tr("L/R Diff")} term="binaural" value={pg.stereoDetuneHz} min={0} max={16} step={0.1} unit={tr("Hz")} color="#5aa7ff" size={44}
                 onChange={(v) => updatePlayground({ stereoDetuneHz: v })} />
-              <RotaryKnob label="Cutoff" value={pg.filterCutoffHz} min={120} max={10000} step={40} unit=" Hz" color="#c8a2ff" size={44}
+              <RotaryKnob label={tr("Cutoff")} value={pg.filterCutoffHz} min={120} max={10000} step={40} unit={tr("Hz")} color="#c8a2ff" size={44}
                 onChange={(v) => updatePlayground({ filterCutoffHz: v })} />
             </div>
             <div className="flex items-center justify-between text-[10px] text-dim">
-              <span>Träger: <strong className="num text-ink">{pgFreqs.leftHz.toFixed(1)} / {pgFreqs.rightHz.toFixed(1)} Hz</strong> (getrennt vom Amplitudenpuls!)</span>
+              <span>{tr("Träger:")} <strong className="num text-ink">{pgFreqs.leftHz.toFixed(1)} / {pgFreqs.rightHz.toFixed(1)} Hz</strong> {tr("(getrennt vom Amplitudenpuls!)")}</span>
               <Segmented small value={pg.filterType} onChange={(v) => updatePlayground({ filterType: v as PlaygroundFilterType })} options={[
                 { id: "lowpass", label: "LP" }, { id: "bandpass", label: "BP" }, { id: "highpass", label: "HP" },
               ]} />
@@ -591,10 +582,7 @@ export default function CreativeMode() {
         </Panel>
         <div className="grid gap-3 content-start">
           <LiveReactionPanel />
-          <Hint>
-            Spiele live auf dem Keyboard, nimm 2 Takte direkt in <strong className="text-teal">Loop 1</strong> auf, schicke den Loop per
-            <strong> + DJ-Set</strong> in deine Playlist oder per <strong>→ Mastern</strong> direkt ins Pro Studio – alles ohne Unterbrechung auf derselben Audio-Engine.
-          </Hint>
+          <Hint> {tr("Spiele live auf dem Keyboard, nimm 2 Takte direkt in")} <strong className="text-teal">{tr("Loop 1")}</strong> {tr("auf, schicke den Loop per")} <strong> {tr("+ DJ-Set")}</strong> {tr("in deine Playlist oder per")} <strong>{tr("→ Mastern")}</strong> {tr("direkt ins Pro Studio – alles ohne Unterbrechung auf derselben Audio-Engine.")} </Hint>
         </div>
       </div>
       </>)}

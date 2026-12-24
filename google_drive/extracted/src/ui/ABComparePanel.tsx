@@ -10,6 +10,7 @@ import { fmtTimeShort, player, setMatchLoudness, setVariant, togglePlay, useApp 
 import { Btn, Icon, Led, Panel } from "./components";
 import { Term } from "./tooltip";
 import { usePlayhead } from "./transport";
+import { tr } from "@/i18n";
 
 interface CardDef {
   id: "original" | "master" | "reference";
@@ -42,7 +43,7 @@ export function ABComparePanel() {
 
   return (
     <Panel
-      title="Intelligent A/B – Original · Master · Referenz (lautheitsangepasst & positionssynchron)"
+      title={tr("Intelligent A/B – Original · Master · Referenz (lautheitsangepasst & positionssynchron)")}
       icon="ab"
       tone="text-amber"
       term="loudness_match"
@@ -54,7 +55,7 @@ export function ABComparePanel() {
             className={`num text-[10px] px-2 h-6 rounded border flex items-center gap-1.5 transition ${
               app.matchLoudness ? "border-amber text-amber bg-amber/15 font-semibold" : "border-line text-mut hover:text-ink"
             }`}
-            title="Lautheits-Matching ein/aus – gleicht nur die Abhörlautstärke an, niemals die Exportdatei"
+            title={tr("Lautheits-Matching ein/aus – gleicht nur die Abhörlautstärke an, niemals die Exportdatei")}
           >
             <Led on={app.matchLoudness} color="amber" />
             <Term id="loudness_match" underline={false}>Loudness-Match {app.matchLoudness ? "AN" : "AUS"}</Term>
@@ -106,10 +107,10 @@ export function ABComparePanel() {
             <table className="w-full text-[11px] num">
               <thead>
                 <tr className="text-mut text-[9.5px] uppercase tracking-[0.12em]">
-                  <th className="text-left font-medium px-2.5 py-1.5">Messwert</th>
-                  <th className={`text-right px-2 py-1.5 ${activeVariant === "original" ? "text-amber" : "text-mut"}`}>Original</th>
-                  <th className={`text-right px-2 py-1.5 ${activeVariant === "master" ? "text-grn" : "text-mut"}`}>Master</th>
-                  <th className={`text-right px-2 py-1.5 ${activeVariant === "reference" ? "text-blu" : "text-mut"}`}>Referenz</th>
+                  <th className="text-left font-medium px-2.5 py-1.5">{tr("Messwert")}</th>
+                  <th className={`text-right px-2 py-1.5 ${activeVariant === "original" ? "text-amber" : "text-mut"}`}>{tr("Original")}</th>
+                  <th className={`text-right px-2 py-1.5 ${activeVariant === "master" ? "text-grn" : "text-mut"}`}>{tr("Master")}</th>
+                  <th className={`text-right px-2 py-1.5 ${activeVariant === "reference" ? "text-blu" : "text-mut"}`}>{tr("Referenz")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -136,10 +137,10 @@ export function ABComparePanel() {
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-dim border-t border-line pt-2">
           <span>
             {playing
-              ? <>Wiedergabe läuft <span className="num text-ink">{fmtTimeShort(time)}</span> – Variantenwechsel behält exakt die Position bei (kein Neustart).</>
+              ? <>{tr("Wiedergabe läuft")} <span className="num text-ink">{fmtTimeShort(time)}</span> {tr("– Variantenwechsel behält exakt die Position bei (kein Neustart).")}</>
               : anyTwo ? "Variantenwechsel über die Karten oder Taste B – beim Abspielen wird die Position nahtlos beibehalten." : "Lade einen Track bzw. mastere ihn, um Original/Master/Referenz zu vergleichen."}
           </span>
-          <span className="num text-dim hidden md:inline">Trim = Ziel-Lautheit Original − Varianten-LUFS (max. ±18 dB)</span>
+          <span className="num text-dim hidden md:inline">{tr("Trim = Ziel-Lautheit Original − Varianten-LUFS (max. ±18 dB)")}</span>
         </div>
       </div>
     </Panel>

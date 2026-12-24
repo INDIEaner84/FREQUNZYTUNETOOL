@@ -6,6 +6,7 @@ import { SeriesCanvas, SpectrumCanvas } from "@/ui/canvas";
 import { SpectralWaterfall, StereoLabPanel } from "@/ui/StereoLab";
 import { Term } from "@/ui/tooltip";
 import { usePlayhead } from "@/ui/transport";
+import { tr } from "@/i18n";
 
 const BAND_TERMS: Record<string, GlossaryId> = {
   sub: "subbass", bass: "bass", lowmid: "low_mids", mid: "mids",
@@ -42,7 +43,7 @@ export default function Analysis() {
     return (
       <div className="max-w-xl mx-auto pt-10 text-center text-mut">
         <Icon name="activity" size={28} className="mx-auto mb-3 text-dim" />
-        <p className="text-[13px]">Kein Track analysiert. Zuerst im Studio eine Datei importieren oder den Demo-Track erzeugen.</p>
+        <p className="text-[13px]">{tr("Kein Track analysiert. Zuerst im Studio eine Datei importieren oder den Demo-Track erzeugen.")}</p>
       </div>
     );
   }
@@ -51,16 +52,16 @@ export default function Analysis() {
     <div className="grid gap-4">
       {/* Kennzahlen */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <Metric label="Integrated" term="integrated_lufs" value={a.integratedLufs.toFixed(2)} unit="LUFS" tone="text-amber" sub="ITU-R BS.1770, gegatet" />
-        <Metric label="Short-Term max" term="short_term_lufs" value={a.shortTermMaxLufs.toFixed(2)} unit="LUFS" sub="3-s-Fenster" />
-        <Metric label="LRA" term="lra" value={a.lra.toFixed(2)} unit="LU" sub="EBU Tech 3342 (P10–P95)" />
-        <Metric label="True Peak" term="true_peak" value={a.truePeakDb.toFixed(2)} unit="dBTP" tone={a.truePeakDb > -1 ? "text-rd" : "text-ink"} sub="4x-Oversampling" />
-        <Metric label="Crest-Faktor" term="crest" value={a.crestDb.toFixed(2)} unit="dB" sub="Peak/RMS-Verhältnis" />
-        <Metric label="Korrelation Ø" term="correlation" value={a.channelCount > 1 ? a.corrMean.toFixed(2) : "Mono"} tone={a.channelCount > 1 && a.corrMean < 0.2 ? "text-rd" : "text-grn"} sub={a.channelCount > 1 ? `Minimum ${a.corrMin.toFixed(2)}` : "einkanalig"} />
+        <Metric label={tr("Integrated")} term="integrated_lufs" value={a.integratedLufs.toFixed(2)} unit={tr("LUFS")} tone="text-amber" sub={tr("ITU-R BS.1770, gegatet")} />
+        <Metric label={tr("Short-Term max")} term="short_term_lufs" value={a.shortTermMaxLufs.toFixed(2)} unit={tr("LUFS")} sub={tr("3-s-Fenster")} />
+        <Metric label={tr("LRA")} term="lra" value={a.lra.toFixed(2)} unit={tr("LU")} sub={tr("EBU Tech 3342 (P10–P95)")} />
+        <Metric label={tr("True Peak")} term="true_peak" value={a.truePeakDb.toFixed(2)} unit={tr("dBTP")} tone={a.truePeakDb > -1 ? "text-rd" : "text-ink"} sub={tr("4x-Oversampling")} />
+        <Metric label={tr("Crest-Faktor")} term="crest" value={a.crestDb.toFixed(2)} unit={tr("dB")} sub={tr("Peak/RMS-Verhältnis")} />
+        <Metric label={tr("Korrelation Ø")} term="correlation" value={a.channelCount > 1 ? a.corrMean.toFixed(2) : "Mono"} tone={a.channelCount > 1 && a.corrMean < 0.2 ? "text-rd" : "text-grn"} sub={a.channelCount > 1 ? `Minimum ${a.corrMin.toFixed(2)}` : "einkanalig"} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Frequenzspektrum (Bandauswahl & Cursor-Inspektor)" icon="wave" term="fft">
+        <Panel title={tr("Frequenzspektrum (Bandauswahl & Cursor-Inspektor)")} icon="wave" term="fft">
           <SpectrumCanvas
             spectrumDb={app.master ? app.master.analysis.spectrumDb : a.spectrumDb}
             compareDb={app.master ? a.spectrumDb : null}
@@ -70,20 +71,20 @@ export default function Analysis() {
             interactiveBands
           />
           <div className="px-3.5 py-2 border-t border-line text-[10.5px] text-dim flex flex-wrap gap-x-2">
-            <span><Term id="spectral_centroid">Spektraler Zentroid</Term> {a.spectralCentroid.toFixed(0)} Hz</span>·
-            <span><Term id="spectral_flatness">Flatness</Term> {a.spectralFlatnessDb.toFixed(1)} dB</span>·
-            <span><Term id="fft">FFT 4096 / Hann</Term></span>
+            <span><Term id="spectral_centroid">{tr("Spektraler Zentroid")}</Term> {a.spectralCentroid.toFixed(0)} Hz</span>·
+            <span><Term id="spectral_flatness">{tr("Flatness")}</Term> {a.spectralFlatnessDb.toFixed(1)} dB</span>·
+            <span><Term id="fft">{tr("FFT 4096 / Hann")}</Term></span>
           </div>
         </Panel>
 
-        <Panel title="Spektrale Energieverteilung" icon="layers" term="pink_noise_ref">
+        <Panel title={tr("Spektrale Energieverteilung")} icon="layers" term="pink_noise_ref">
           <div className="p-3.5"><BandBars bands={a.bands} /></div>
           <div className="px-3.5 py-2 border-t border-line text-[10.5px] text-dim">
-            Bandenergie relativ zum Vollpegel; Referenz für Auffälligkeiten ist eine <Term id="pink_noise_ref">Rosa-Rauschen-Referenz (−3 dB/Oktave)</Term>.
+            Bandenergie relativ zum Vollpegel; Referenz für Auffälligkeiten ist eine <Term id="pink_noise_ref">{tr("Rosa-Rauschen-Referenz (−3 dB/Oktave)")}</Term>.
           </div>
         </Panel>
 
-        <Panel title="Loudness-Verlauf" icon="activity" term="lufs">
+        <Panel title={tr("Loudness-Verlauf")} icon="activity" term="lufs">
           <SeriesCanvas
             series={[
               { data: a.loudnessShort, step: a.shortStep, color: "#ffb454", label: "Short-Term", fill: true },
@@ -97,13 +98,13 @@ export default function Analysis() {
             height={150}
             onSeek={(time) => seekTo(time)} />
           <div className="flex gap-4 px-3.5 py-2 border-t border-line text-[10.5px] text-dim">
-            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-amber inline-block" /> <Term id="short_term_lufs">Short-Term (3 s)</Term></span>
-            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-blu inline-block" /> <Term id="momentary_lufs">Momentary (400 ms)</Term></span>
-            <span className="ml-auto">Klicken springt zur Position</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-amber inline-block" /> <Term id="short_term_lufs">{tr("Short-Term (3 s)")}</Term></span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-blu inline-block" /> <Term id="momentary_lufs">{tr("Momentary (400 ms)")}</Term></span>
+            <span className="ml-auto">{tr("Klicken springt zur Position")}</span>
           </div>
         </Panel>
 
-        <Panel title="Dynamik & Stereo" icon="split" term="mid_side">
+        <Panel title={tr("Dynamik & Stereo")} icon="split" term="mid_side">
           <SeriesCanvas
             series={[{ data: a.energyCurve, step: a.energyStep, color: "#3bd6c6", label: "RMS", fill: true }]}
             yMin={-60} yMax={0} duration={a.duration} height={110}
@@ -115,8 +116,8 @@ export default function Analysis() {
               lines={[{ y: 0, label: "0 (seitenvertauscht mono-kritisch)", color: "#ff6161" }]} />
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 px-3.5 py-2 border-t border-line text-[10.5px] text-dim">
-            <span><Term id="rms">RMS-Energie</Term> (oben) · <Term id="correlation">L/R-Korrelation</Term> (unten)</span>
-            <span className="ml-auto num"><Term id="mid_side">S/M-Verhältnis</Term> {a.msRatioDb > -100 ? a.msRatioDb.toFixed(1) + " dB" : "–"} · <Term id="balance">Balance</Term> {a.channelCount > 1 ? (a.balanceDb >= 0 ? "L" : "R") + " +" + Math.abs(a.balanceDb).toFixed(2) + " dB" : "Mono"}</span>
+            <span><Term id="rms">{tr("RMS-Energie")}</Term> {tr("(oben)")} · <Term id="correlation">{tr("L/R-Korrelation")}</Term> {tr("(unten)")}</span>
+            <span className="ml-auto num"><Term id="mid_side">{tr("S/M-Verhältnis")}</Term> {a.msRatioDb > -100 ? a.msRatioDb.toFixed(1) + " dB" : "–"} · <Term id="balance">{tr("Balance")}</Term> {a.channelCount > 1 ? (a.balanceDb >= 0 ? "L" : "R") + " +" + Math.abs(a.balanceDb).toFixed(2) + " dB" : "Mono"}</span>
           </div>
         </Panel>
       </div>
@@ -135,9 +136,9 @@ export default function Analysis() {
 
       {/* Mix-Intelligence-Befunde */}
       <Panel title={`Mix Intelligence – Befunde (${t.findings.length})`} icon="warn" tone="text-amber"
-        right={<button type="button" onClick={() => setPage("musik")} className="text-[11px] text-teal hover:underline flex items-center gap-1">Klangcharakter & Struktur <Icon name="chevron" size={10} /></button>}>
+        right={<button type="button" onClick={() => setPage("musik")} className="text-[11px] text-teal hover:underline flex items-center gap-1">{tr("Klangcharakter & Struktur")} <Icon name="chevron" size={10} /></button>}>
         {t.findings.length === 0 ? (
-          <div className="px-4 py-5 text-[12.5px] text-grn flex items-center gap-2"><Icon name="check" size={15} /> Keine Auffälligkeiten erkannt – der Mix liefert eine saubere Mastering-Grundlage.</div>
+          <div className="px-4 py-5 text-[12.5px] text-grn flex items-center gap-2"><Icon name="check" size={15} /> {tr("Keine Auffälligkeiten erkannt – der Mix liefert eine saubere Mastering-Grundlage.")}</div>
         ) : (
           <ul className="divide-y divide-line/60">
             {t.findings.map((f) => (
@@ -166,11 +167,7 @@ export default function Analysis() {
         )}
       </Panel>
 
-      <Hint>
-        Alle Werte sind echte Messungen am importierten Signal. Als <span className="text-blu">Hypothese</span> markierte Befunde
-        beruhen auf Heuristiken (z. B. Pumping-Erkennung) und ersetzen keine manuelle Beurteilung.
-        Ein Mastering-Programm kann Mix-Probleme lindern, aber keine Spuren neu abmischen.
-      </Hint>
+      <Hint> {tr("Alle Werte sind echte Messungen am importierten Signal. Als")} <span className="text-blu">{tr("Hypothese")}</span> {tr("markierte Befunde beruhen auf Heuristiken (z. B. Pumping-Erkennung) und ersetzen keine manuelle Beurteilung. Ein Mastering-Programm kann Mix-Probleme lindern, aber keine Spuren neu abmischen.")} </Hint>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { BAND_DEFS } from "@/lib/audio/analysis";
 import type { Section } from "@/lib/audio/music";
 import { hzToNoteName } from "@/lib/audio/tuning";
 import { tcolor } from "./theme";
+import { tr } from "@/i18n";
 
 function C() {
   const amber = tcolor("amber");
@@ -186,7 +187,7 @@ export function WaveformCanvas({
     <div className="grid">
       {(enableZoom || comparePeaks) && (
         <div className="flex flex-wrap items-center gap-1.5 px-3 py-1 bg-panel2/75 border-b border-line text-[10px]">
-          <span className="text-dim uppercase tracking-wider mr-1">Zoom:</span>
+          <span className="text-dim uppercase tracking-wider mr-1">{tr("Zoom:")}</span>
           {([1, 2, 4, 8] as const).map((z) => (
             <button key={z} type="button" onClick={() => {
               setZoom(z);
@@ -205,7 +206,7 @@ export function WaveformCanvas({
               step={0.005}
               value={viewStart}
               onChange={(e) => setScrollFrac(parseFloat(e.target.value))}
-              aria-label="Wellenform-Ausschnitt scrollen"
+              aria-label={tr("Wellenform-Ausschnitt scrollen")}
               className="w-28 accent-[var(--color-amber)] ml-2"
             />
           )}
@@ -222,7 +223,7 @@ export function WaveformCanvas({
           onPointerDown={(e) => { dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); handle(e); }}
           onPointerMove={(e) => { if (dragging.current) handle(e); }}
           onPointerUp={() => { dragging.current = false; }}
-          aria-label="Wellenform – klicken zum Positionieren" role="slider" aria-valuenow={Math.round(playhead * 100)} />
+          aria-label={tr("Wellenform – klicken zum Positionieren")} role="slider" aria-valuenow={Math.round(playhead * 100)} />
         {duration !== undefined && (
           <div className="absolute bottom-1.5 right-2 num text-[10.5px] text-ink bg-panel/85 border border-line px-1.5 py-px rounded">
             {fmtClock(playhead * duration)}
@@ -365,11 +366,9 @@ export function SpectrumCanvas({
         <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 bg-panel2/70 border-b border-line text-[10px]">
           {interactiveBands && (
             <>
-              <span className="text-dim uppercase tracking-wider mr-1">Band:</span>
+              <span className="text-dim uppercase tracking-wider mr-1">{tr("Band:")}</span>
               <button type="button" onClick={() => setSelectedBand(null)}
-                className={`px-1.5 py-0.5 rounded border ${selectedBand === null ? "border-amber text-amber bg-panel3 font-semibold" : "border-line text-mut hover:text-ink"}`}>
-                Alle
-              </button>
+                className={`px-1.5 py-0.5 rounded border ${selectedBand === null ? "border-amber text-amber bg-panel3 font-semibold" : "border-line text-mut hover:text-ink"}`}> {tr("Alle")} </button>
               {BAND_DEFS.map((b) => (
                 <button key={b.id} type="button" onClick={() => setSelectedBand(selectedBand === b.id ? null : b.id)}
                   className={`px-1.5 py-0.5 rounded border transition ${selectedBand === b.id ? "border-teal text-teal bg-teal/15 font-semibold" : "border-line text-mut hover:text-ink"}`}>
@@ -392,7 +391,7 @@ export function SpectrumCanvas({
           className="w-full h-full cursor-crosshair"
           onPointerMove={handleMove}
           onPointerLeave={() => setHoverInfo(null)}
-          aria-label="Frequenzspektrum"
+          aria-label={tr("Frequenzspektrum")}
         />
         {hoverInfo && (
           <div className="pointer-events-none absolute top-2 right-2 num text-[10.5px] bg-panel/92 border border-line2 rounded px-2 py-1 text-ink shadow-md">
@@ -490,7 +489,7 @@ export function SeriesCanvas({ series, yMin, yMax, duration, lines, height = 155
           const rect = e.currentTarget.getBoundingClientRect();
           onSeek(((e.clientX - rect.left) / rect.width) * duration);
         }}
-        aria-label="Zeitdiagramm" />
+        aria-label={tr("Zeitdiagramm")} />
     </div>
   );
 }
@@ -538,7 +537,7 @@ export function GrCanvas({ comp, lim, step, height = 94 }: { comp: Float32Array;
     }
     void step;
   }, [comp, lim, step]);
-  return <div className="w-full" style={{ height }}><canvas ref={ref} className="w-full h-full" aria-label="Gain-Reduction-Verlauf" /></div>;
+  return <div className="w-full" style={{ height }}><canvas ref={ref} className="w-full h-full" aria-label={tr("Gain-Reduction-Verlauf")} /></div>;
 }
 
 /* ---------------- Songstruktur-Timeline ---------------- */
@@ -581,7 +580,7 @@ export function StructureTimeline({ sections, duration, playhead, onSelect, sele
           const idx = sections.findIndex((s) => t >= s.start && t < s.end);
           onSelect(idx, t);
         }}
-        aria-label="Songstruktur-Timeline – Abschnitt anklicken" />
+        aria-label={tr("Songstruktur-Timeline – Abschnitt anklicken")} />
     </div>
   );
 }

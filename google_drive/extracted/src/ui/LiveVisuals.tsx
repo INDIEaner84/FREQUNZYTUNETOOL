@@ -10,6 +10,7 @@ import { masterBus } from "@/lib/audio/masterBus";
 import { useApp } from "@/lib/store";
 import { isReducedMotionPreferred, tcolor } from "./theme";
 import { Term } from "./tooltip";
+import { tr } from "@/i18n";
 
 export function LiveReactionPanel({ compact = false }: { compact?: boolean }) {
   const app = useApp();
@@ -112,29 +113,29 @@ export function LiveReactionPanel({ compact = false }: { compact?: boolean }) {
     <div className="rounded-lg border border-line bg-panel/92 overflow-hidden">
       <div className="flex items-center justify-between px-3 h-8 border-b border-line text-[10px]">
         <span className="font-display font-semibold uppercase tracking-[0.13em] text-mut">
-          <Term id="fft">Live-Spektrum & Peak-Hold</Term>
+          <Term id="fft">{tr("Live-Spektrum & Peak-Hold")}</Term>
         </span>
-        <span ref={limBadgeRef} className="num text-[10px] px-1.5 py-px rounded border border-grn/40 bg-grn/10 text-grn">✓ Safe</span>
+        <span ref={limBadgeRef} className="num text-[10px] px-1.5 py-px rounded border border-grn/40 bg-grn/10 text-grn">{tr("✓ Safe")}</span>
       </div>
       <div className="p-2.5 grid gap-2">
         <div className="w-full rounded overflow-hidden border border-line/70" style={{ height: compact ? 56 : 88 }}>
-          <canvas ref={cvRef} className="w-full h-full" aria-label="Echtzeit-Frequenzspektrum mit Peak-Hold" />
+          <canvas ref={cvRef} className="w-full h-full" aria-label={tr("Echtzeit-Frequenzspektrum mit Peak-Hold")} />
         </div>
         <div className="grid grid-cols-3 gap-2 text-[10.5px]">
           <div className="grid gap-1">
-            <div className="flex justify-between text-mut"><span><Term id="bass">Bass</Term></span><span className="num text-[9.5px] text-dim">25–250 Hz</span></div>
+            <div className="flex justify-between text-mut"><span><Term id="bass">{tr("Bass")}</Term></span><span className="num text-[9.5px] text-dim">{tr("25–250 Hz")}</span></div>
             <div className="h-1.5 rounded-full bg-panel3 overflow-hidden">
               <div ref={bassBarRef} className="h-full rounded-full bg-amber transition-[width] duration-75" style={{ width: "0%" }} />
             </div>
           </div>
           <div className="grid gap-1">
-            <div className="flex justify-between text-mut"><span><Term id="mids">Mitten</Term></span><span className="num text-[9.5px] text-dim">250–2,5k</span></div>
+            <div className="flex justify-between text-mut"><span><Term id="mids">{tr("Mitten")}</Term></span><span className="num text-[9.5px] text-dim">{tr("250–2,5k")}</span></div>
             <div className="h-1.5 rounded-full bg-panel3 overflow-hidden">
               <div ref={midBarRef} className="h-full rounded-full bg-teal transition-[width] duration-75" style={{ width: "0%" }} />
             </div>
           </div>
           <div className="grid gap-1">
-            <div className="flex justify-between text-mut"><span><Term id="treble">Höhen</Term></span><span className="num text-[9.5px] text-dim">2,5–16k</span></div>
+            <div className="flex justify-between text-mut"><span><Term id="treble">{tr("Höhen")}</Term></span><span className="num text-[9.5px] text-dim">{tr("2,5–16k")}</span></div>
             <div className="h-1.5 rounded-full bg-panel3 overflow-hidden">
               <div ref={highBarRef} className="h-full rounded-full bg-blu transition-[width] duration-75" style={{ width: "0%" }} />
             </div>
@@ -226,7 +227,7 @@ export function DeckWaveform({
         const r = e.currentTarget.getBoundingClientRect();
         onSeek(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration);
       }}>
-      <canvas ref={cvRef} className="w-full h-full" aria-label="Deck-Wellenform" />
+      <canvas ref={cvRef} className="w-full h-full" aria-label={tr("Deck-Wellenform")} />
     </div>
   );
 }

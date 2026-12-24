@@ -14,6 +14,7 @@ import type { GlossaryId } from "@/lib/glossary";
 import { patchChain, setPage, startMastering, useApp, type AppState, type PageId } from "@/lib/store";
 import { Btn, Icon, Panel, Toggle } from "./components";
 import { Term } from "./tooltip";
+import { tr } from "@/i18n";
 
 export type FlowStatus = "active" | "bypass" | "ready" | "warning" | "error" | "idle";
 
@@ -322,14 +323,12 @@ export function SignalFlowChain() {
 
   return (
     <Panel
-      title="Interaktiver Signalfluss (Klick auf beliebige Stufe für Parameter & Ein-/Ausgang)"
+      title={tr("Interaktiver Signalfluss (Klick auf beliebige Stufe für Parameter & Ein-/Ausgang)")}
       icon="activity"
       term="signal_flow"
       right={
         selectedId && (
-          <button type="button" onClick={() => setSelectedId(null)} className="text-[10.5px] text-mut hover:text-ink">
-            Inspektor schließen ×
-          </button>
+          <button type="button" onClick={() => setSelectedId(null)} className="text-[10.5px] text-mut hover:text-ink"> {tr("Inspektor schließen ×")} </button>
         )
       }
     >
@@ -388,7 +387,7 @@ export function SignalFlowChain() {
                   </span>
                   {sel.canBypass && (
                     <label className="ml-auto flex items-center gap-1.5 text-[11px] text-mut">
-                      <span>Aktiv</span>
+                      <span>{tr("Aktiv")}</span>
                       <Toggle on={!sel.isBypassed} onChange={() => toggleNodeBypass(sel)} label={`${sel.label} aktivieren oder umgehen`} />
                     </label>
                   )}
@@ -396,11 +395,11 @@ export function SignalFlowChain() {
                 <p className="text-[11.5px] text-mut leading-relaxed">{sel.documentation}</p>
                 <div className="grid sm:grid-cols-2 gap-2 text-[10.5px] mt-1">
                   <div className="rounded border border-line bg-panel2 px-2.5 py-1.5">
-                    <div className="text-[9px] uppercase tracking-wider text-dim">Eingang</div>
+                    <div className="text-[9px] uppercase tracking-wider text-dim">{tr("Eingang")}</div>
                     <div className="num text-ink mt-0.5">{sel.inputSummary}</div>
                   </div>
                   <div className="rounded border border-line bg-panel2 px-2.5 py-1.5">
-                    <div className="text-[9px] uppercase tracking-wider text-dim">Ausgang</div>
+                    <div className="text-[9px] uppercase tracking-wider text-dim">{tr("Ausgang")}</div>
                     <div className="num text-teal mt-0.5">{sel.outputSummary}</div>
                   </div>
                 </div>
@@ -423,8 +422,7 @@ export function SignalFlowChain() {
                 <div className="flex flex-wrap justify-end gap-2">
                   {sel.id === "qa" && app.track && !app.master && (
                     <Btn kind="primary" disabled={app.busy.active} onClick={() => void startMastering()}>
-                      <Icon name="zap" size={12} /> Jetzt rendern & messen
-                    </Btn>
+                      <Icon name="zap" size={12} /> {tr("Jetzt rendern & messen")} </Btn>
                   )}
                   {sel.targetPage && app.page !== sel.targetPage && (
                     <Btn kind="blue" onClick={() => setPage(sel.targetPage!)}>

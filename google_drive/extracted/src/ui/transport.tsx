@@ -4,6 +4,7 @@ import { fmtTime, player, setMatchLoudness, setVariant, stopPlayback, togglePlay
 import type { VariantId } from "@/lib/audio/render";
 import { Icon, Led, Segmented } from "./components";
 import { Term } from "./tooltip";
+import { tr } from "@/i18n";
 
 /** rAF-Loop für flüssige Playhead-/Zeitanzeigen (~12 fps reicht für Zahlen). */
 export function usePlayhead(fps = 12): number {
@@ -38,7 +39,7 @@ export function Transport({ compact = false }: { compact?: boolean }) {
           className="w-9 h-9 rounded-full bg-amber text-[#1a1206] flex items-center justify-center hover:brightness-110 active:scale-95 transition disabled:opacity-30 disabled:pointer-events-none shadow-[0_2px_12px_rgba(255,180,84,0.3)]">
           <Icon name={app.playing ? "pause" : "play"} size={17} />
         </button>
-        <button type="button" onClick={stopPlayback} disabled={!app.track} aria-label="Stopp"
+        <button type="button" onClick={stopPlayback} disabled={!app.track} aria-label={tr("Stopp")}
           className="w-8 h-8 rounded-full border border-line2 text-mut hover:text-ink hover:bg-panel3 flex items-center justify-center transition disabled:opacity-30">
           <Icon name="stop" size={13} />
         </button>
@@ -53,7 +54,7 @@ export function Transport({ compact = false }: { compact?: boolean }) {
           <label className="flex items-center gap-1.5 text-[11px] text-mut cursor-pointer select-none">
             <Led on={app.matchLoudness} color="amber" />
             <button type="button" onClick={() => setMatchLoudness(!app.matchLoudness)} className="hover:text-ink transition">
-              <Term id="loudness_match">Loudness-Match</Term>
+              <Term id="loudness_match">{tr("Loudness-Match")}</Term>
             </button>
             {app.matchLoudness && app.variant !== "original" && (
               <span className={`num text-[10px] px-1 rounded ${trim >= 0 ? "text-grn" : "text-amber"}`}>

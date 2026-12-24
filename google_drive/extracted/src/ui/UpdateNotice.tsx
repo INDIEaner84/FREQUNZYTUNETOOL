@@ -7,6 +7,7 @@
  * Version und lädt die Seite genau einmal neu.
  */
 import { useEffect, useState } from "react";
+import { tr } from "@/i18n";
 
 const UPDATE_EVENT = "muscal:update-ready";
 
@@ -48,7 +49,7 @@ export function UpdateNotice() {
       className="fixed left-1/2 -translate-x-1/2 bottom-[74px] z-[70] flex items-center gap-3 rounded-lg border border-teal/55 bg-panel/96 px-3.5 py-2 text-[11.5px] text-ink shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] backdrop-blur"
     >
       <span className="w-1.5 h-1.5 rounded-full bg-teal animate-pulse" aria-hidden="true" />
-      <span>Neue Version verfügbar.</span>
+      <span>{tr("Neue Version verfügbar.")}</span>
       <button
         type="button"
         onClick={() => void apply()}
@@ -60,7 +61,7 @@ export function UpdateNotice() {
       <button
         type="button"
         onClick={() => setReady(false)}
-        aria-label="Hinweis schließen"
+        aria-label={tr("Hinweis schließen")}
         className="text-dim hover:text-ink"
       >
         ✕

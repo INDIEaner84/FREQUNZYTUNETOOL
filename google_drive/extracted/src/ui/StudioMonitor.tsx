@@ -14,6 +14,7 @@ import { getAudioContext } from "@/lib/audio/render";
 import { useApp } from "@/lib/store";
 import { fmtBytes, storageEstimate } from "@/lib/storage";
 import { Icon } from "./components";
+import { tr } from "@/i18n";
 
 interface MonitorData {
   ctxState: string;
@@ -148,48 +149,45 @@ export function StudioMonitor() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        title="Studio Monitoring: Audio-Engine, Latenz, Frame-Zeit, Speicher & Renderstatus (echte Laufzeitwerte)"
+        title={tr("Studio Monitoring: Audio-Engine, Latenz, Frame-Zeit, Speicher & Renderstatus (echte Laufzeitwerte)")}
         className={`num inline-flex items-center gap-1.5 text-[9.5px] px-2 h-5 rounded border transition ${
           open ? "border-teal text-teal bg-teal/12" : "border-line text-dim hover:text-ink bg-panel2/70"
         }`}
       >
-        <span className={`inline-block w-1.5 h-1.5 rounded-full ${data.ctxState === "running" || app.playing || app.dj.playing ? "bg-grn" : "bg-amber"}`} />
-        Studio Monitor
-      </button>
+        <span className={`inline-block w-1.5 h-1.5 rounded-full ${data.ctxState === "running" || app.playing || app.dj.playing ? "bg-grn" : "bg-amber"}`} /> {tr("Studio Monitor")} </button>
 
       {open && (
         <div
           role="dialog"
-          aria-label="Studio Monitoring"
+          aria-label={tr("Studio Monitoring")}
           className="fixed bottom-16 left-4 z-40 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-line2 bg-panel/98 backdrop-blur-md shadow-2xl shadow-black/55 overflow-hidden toast-in text-left"
         >
           <header className="flex items-center justify-between px-3 h-9 border-b border-line bg-panel2">
             <span className="font-display text-[10.5px] font-bold uppercase tracking-[0.13em] text-teal flex items-center gap-1.5">
-              <Icon name="activity" size={13} /> Studio Monitoring
-            </span>
-            <button type="button" onClick={() => setOpen(false)} className="text-mut hover:text-ink text-[12px] px-1" aria-label="Monitor schließen">×</button>
+              <Icon name="activity" size={13} /> {tr("Studio Monitoring")} </span>
+            <button type="button" onClick={() => setOpen(false)} className="text-mut hover:text-ink text-[12px] px-1" aria-label={tr("Monitor schließen")}>×</button>
           </header>
 
           <div className="p-3 grid gap-2.5 text-[10.5px]">
             {/* Audio Engine */}
             <div className="grid grid-cols-2 gap-1.5">
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">Audio-Engine</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">{tr("Audio-Engine")}</div>
                 <div className={`num font-semibold ${data.ctxState === "running" ? "text-grn" : "text-amber"}`}>{data.ctxState}</div>
               </div>
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">Sample-Rate</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">{tr("Sample-Rate")}</div>
                 <div className="num text-ink font-semibold">{data.sampleRate ? `${(data.sampleRate / 1000).toFixed(1)} kHz` : "–"}</div>
               </div>
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">Latenz (base / output)</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">{tr("Latenz (base / output)")}</div>
                 <div className="num text-ink font-semibold">
                   {data.baseLatencyMs !== null ? `${data.baseLatencyMs.toFixed(1)} ms` : "–"}
                   <span className="text-dim"> / {data.outputLatencyMs !== null ? `${data.outputLatencyMs.toFixed(1)} ms` : "–"}</span>
                 </div>
               </div>
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">AudioWorklet</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">{tr("AudioWorklet")}</div>
                 <div className={`num font-semibold ${data.workletSupported ? "text-grn" : "text-amber"}`}>
                   {data.workletSupported ? "verfügbar" : "Fallback"}
                 </div>
@@ -199,7 +197,7 @@ export function StudioMonitor() {
             {/* Main-Thread / Frame */}
             <div>
               <div className="flex justify-between mb-1">
-                <span className="text-mut">Main-Thread-Frame (rAF, Ø)</span>
+                <span className="text-mut">{tr("Main-Thread-Frame (rAF, Ø)")}</span>
                 <span className="num text-ink">{data.frameMs.toFixed(1)} ms · {Math.round(data.fps)} fps</span>
               </div>
               <div className="h-2 rounded-full bg-panel3 overflow-hidden">
@@ -214,7 +212,7 @@ export function StudioMonitor() {
             {/* Heap & Storage */}
             <div className="grid grid-cols-2 gap-1.5">
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">JS-Heap</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">{tr("JS-Heap")}</div>
                 <div className="num text-ink">
                   {data.heapUsedMb !== null
                     ? `${data.heapUsedMb.toFixed(1)} MB${data.heapLimitMb ? ` / ${(data.heapLimitMb / 1024).toFixed(1)} GB` : ""}`
@@ -222,7 +220,7 @@ export function StudioMonitor() {
                 </div>
               </div>
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">Lokaler Speicher</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">{tr("Lokaler Speicher")}</div>
                 <div className="num text-ink">
                   {data.usage !== null ? `${fmtBytes(data.usage)}${data.quota ? ` / ${fmtBytes(data.quota)}` : ""}` : "nicht verfügbar"}
                 </div>
@@ -232,32 +230,30 @@ export function StudioMonitor() {
             {/* Echtzeit / Offline / SW */}
             <div className="rounded border border-line bg-panel2 px-2 py-1.5 grid gap-0.5">
               <div className="flex justify-between gap-2">
-                <span className="text-mut">Echtzeit-Quellen</span>
+                <span className="text-mut">{tr("Echtzeit-Quellen")}</span>
                 <span className="num text-ink text-right">{data.activeSources.length > 0 ? data.activeSources.join(" · ") : "keine"}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-mut">Session-Recorder</span>
+                <span className="text-mut">{tr("Session-Recorder")}</span>
                 <span className={`num ${data.recording ? "text-rd font-semibold" : "text-dim"}`}>{data.recording ? "● nimmt auf" : "inaktiv (AudioWorklet bereit)"}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-mut">Offline-Kette (Render)</span>
+                <span className="text-mut">{tr("Offline-Kette (Render)")}</span>
                 <span className="num text-ink text-right">
                   {app.busy.active ? `${app.busy.label} ${Math.round(app.busy.fraction * 100)} %` : "idle · bereit"}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-mut">Service Worker / Netz</span>
+                <span className="text-mut">{tr("Service Worker / Netz")}</span>
                 <span className="num text-ink text-right">{data.swState} · {data.online ? "online" : "offline"}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-mut">Analysen / MICA</span>
+                <span className="text-mut">{tr("Analysen / MICA")}</span>
                 <span className="num text-right text-ink">{app.analyzing ? "läuft …" : app.track?.music ? "Profil vorhanden" : "kein Profil"}</span>
               </div>
             </div>
 
-            <p className="text-[9.5px] text-dim leading-snug">
-              Alle Werte werden live aus dem Browser gemessen. Wo eine Größe (z. B. JS-Heap außerhalb Chromium) nicht verfügbar ist, wird dies ausdrücklich angezeigt statt geschätzt.
-            </p>
+            <p className="text-[9.5px] text-dim leading-snug"> {tr("Alle Werte werden live aus dem Browser gemessen. Wo eine Größe (z. B. JS-Heap außerhalb Chromium) nicht verfügbar ist, wird dies ausdrücklich angezeigt statt geschätzt.")} </p>
           </div>
         </div>
       )}
