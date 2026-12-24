@@ -92,6 +92,7 @@ export default function Studio() {
   const [expMode, setExpMode] = useState<"platform" | "cd" | "hires" | "custom">("platform");
   const [expSr, setExpSr] = useState<number | "original">("original");
   const [expBits, setExpBits] = useState<16 | 24 | 32>(24);
+  const [expFormat, setExpFormat] = useState<"wav" | "flac">("flac");
 
   if (!app.track) {
     return (
@@ -227,8 +228,14 @@ export default function Studio() {
         </Panel>
 
         {/* Export */}
-        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
+        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expFormat === "flac" ? `${expParams.bitDepth === 32 ? 24 : expParams.bitDepth}-bit FLAC` : expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
           <div className="p-3.5 grid gap-3">
+            <div className="flex flex-wrap gap-2 items-center">
+              <Segmented small value={expFormat} onChange={setExpFormat} options={[
+                { id: "flac", label: "FLAC (verlustfrei, klein)" },
+                { id: "wav", label: "WAV (unkomprimiert)" },
+              ]} />
+            </div>
             <div className="flex flex-wrap gap-2 items-center">
               <Segmented small value={expMode} onChange={setExpMode} options={[
                 { id: "platform", label: `Plattform (${plat.short})` },
@@ -262,13 +269,14 @@ export default function Studio() {
             <div className="flex flex-wrap items-center gap-2">
               <Btn kind="primary" disabled={!app.master || app.busy.active} onClick={() => {
                 void exportMaster({
+                  format: expFormat,
                   bitDepth: expParams.bitDepth,
                   sampleRate: expParams.sampleRate,
                   targetLufs: null,
                   ceilingDb: app.settings.ceilingDb,
                 });
               }}>
-                <Icon name="download" size={14} /> WAV exportieren ({plat.short})
+                <Icon name="download" size={14} /> {expFormat === "flac" ? "FLAC" : "WAV"} exportieren ({plat.short})
               </Btn>
               <Btn onClick={exportMusicReport}><Icon name="save" size={13} /> Analysebericht (.md)</Btn>
               {!app.master && <span className="text-[11px] text-dim">Zuerst rechts „Mastering starten“ klicken.</span>}

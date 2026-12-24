@@ -676,10 +676,22 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
       (p) => progress(p.phase, p.fraction)
     );
     const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
-    const fname = `${base}_master_${state.profile}_${opts.bitDepth === 32 ? "f32" : opts.bitDepth}bit_${opts.sampleRate / 1000}k.wav`;
+    const format = opts.format ?? "wav";
+    // FLAC kennt nur 16/24-bit PCM → 32-bit-Float-Master wird als 24-bit kodiert.
+    const depthTag = format === "flac" ? (opts.bitDepth === 32 ? 24 : opts.bitDepth) : opts.bitDepth === 32 ? "f32" : opts.bitDepth;
+    const fname = `${base}_master_${state.profile}_${depthTag}bit_${opts.sampleRate / 1000}k.${format === "flac" ? "flac" : "wav"}`;
     downloadBlob(fname, res.blob);
     set({ busy: { active: false, label: "", fraction: 1 } });
-    toast(`Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}.`);
+    const lossless = format === "flac" ? "FLAC verlustfrei komprimiert" : "WAV verlustfrei";
+    // Ehrlicher Hinweis: bei rauschhaftem Material kann FLAC größer als PCM werden.
+    const bytesPerSample = format === "flac" ? Number(depthTag) / 8 : depthTag === "f32" ? 4 : Number(depthTag) / 8;
+    const pcmBytes = res.channels.length * res.channels[0].length * bytesPerSample;
+    const biggerThanPcm = format === "flac" && res.blob.size > pcmBytes;
+    const hint = biggerThanPcm ? " · Hinweis: bei rauschhaftem Material ist WAV kleiner" : "";
+    toast(
+      `Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB, ${lossless}) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}${hint}.`,
+      biggerThanPcm ? "warn" : "ok",
+    );
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
     toast(`Export fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");

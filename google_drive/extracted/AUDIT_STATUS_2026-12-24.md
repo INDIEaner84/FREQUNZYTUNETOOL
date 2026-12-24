@@ -11,7 +11,7 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 |---|---|
 | Läuft die App? | **Ja.** Dev-Server antwortet mit HTTP 200, App rendert (jsdom-Boot-Test grün), Produktions-Build erfolgreich. |
 | Typecheck | **0 Fehler** (`tsc --noEmit`) |
-| Tests | **171 Tests / 16 Dateien — alle grün, warnungsfrei** (Laufzeit ~21 s) |
+| Tests | **181 Tests / 17 Dateien — alle grün, warnungsfrei** (Laufzeit ~21 s) |
 | Produktions-Build | **OK** — 93 Module, `dist/index.html` **1.145 kB (gzip 411 kB)**, Single-File inkl. Schriften |
 | Umfang | **25.561 Zeilen** TypeScript/TSX in `src/` |
 | Reifegrad | Feature-seitig weit fortgeschritten; **alle P1- und P3-Punkte des ersten Durchgangs sind umgesetzt** (siehe § 6). Dauerhaft offen bleiben nur die inhaltlich bewusst ausgeschlossenen P2-Punkte. |
@@ -62,7 +62,8 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 
 | # | Punkt | Warum offen |
 |---|---|---|
-| 7 | **MP3-/FLAC-Export** | Browser haben keinen nativen Encoder; nur WAV 16/24-bit + 32-bit Float. Für Streaming-Upload fehlt damit der letzte Schritt. **Nachgeprüft 2026-12-24:** `AudioEncoder.isConfigSupported({codec:"mp3"})` ist in allen Browsern `false` (MDN „Codec selection“), MP3 ginge nur über LAME (LGPL) und wurde deshalb bewusst **nicht** gebündelt. |
+| 7a | **FLAC-Export** | ✅ **umgesetzt** — eigener, spezifikationskonformer FLAC-Encoder (`src/lib/audio/flac.ts`, RFC 9639) ohne Fremdbibliothek: 16/24-bit, Mono/Stereo, beliebige Sampleraten, Fixed-Prädiktor + Rice, CRC-8/CRC-16. **Bit-genau gegen libFLAC/libsndfile verifiziert** (10 Testfälle, `tools/verify-flac.py`). Im Export-Panel als Standardformat wählbar. |
+| 7b | **MP3-Export** | ⬜ **bewusst offen** — `AudioEncoder.isConfigSupported({codec:"mp3"})` ist in allen Browsern `false` (MDN „Codec selection“); MP3 ginge nur über LAME (**LGPL**) und widerspricht der Lizenz-Grundregel des Projekts. |
 | 8 | **Neuronale Stem-Separation** | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
 | 9 | **Mehrspur-DAW-Timeline** | Bewusst zugunsten Loop-Station + Mix-Editor zurückgestellt. |
 | 10 | **ASIO / CoreAudio / JACK, Dual-Output-Cueing** | Browser-Limit; bräuchte Tauri/Electron-Wrapper. |
@@ -90,7 +91,7 @@ Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
 ```bash
 cd google_drive/extracted
 npm run typecheck              # 0 Fehler
-npm test                       # 16 Dateien, 171 Tests, alle grün (warningfrei)
+npm test                       # 17 Dateien, 181 Tests, alle grün (warningfrei)
 npm run build                  # dist/index.html 1.145,22 kB (gzip 411,00 kB)
 npm audit --audit-level=low    # 0 Schwachstellen
 curl -I http://localhost:5174/ # HTTP 200
@@ -100,12 +101,22 @@ Vorher/Nachher in den Kerngrößen:
 
 | Größe | vorher | nachher |
 |---|---|---|
-| Tests | 164 | **171** |
+| Tests | 164 | **181** |
 | `npm audit` | 1 critical | **0** |
 | Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
 | Bundle (gzip) | 285 kB | 411 kB (+126 kB = lokal gebündelte Schriften) |
 
 ---
+
+## 4a. FLAC-Encoder: Nachweis statt Behauptung
+
+| Prüfung | Ergebnis |
+|---|---|
+| libFLAC (WASM-Build, `@wasm-audio-decoders/flac`) | alle Testdateien fehlerfrei dekodiert, korrekte Länge/Samplerate/Kanäle |
+| libsndfile 1.2.2 (Referenzdecoder) | **bit-genau** identisch zu den quantisierten Eingangssamples bei 16/24-bit, Mono/Stereo, 44,1/48/96/37,8 kHz, Stille, Rauschen, 20 s Stereo |
+| Dateigröße | tonal ca. **−80 %** gegenüber 24-bit-PCM; bei reinem Rauschen **+29 %** (Fix-Prädiktor-Limit) → App warnt im Toast |
+| Rechenzeit 5 min Stereo 24-bit | 2,7 s (vor Optimierung 24 s), im Export asynchron mit Fortschrittsanzeige |
+| Fehler, die der Gegencheck aufgedeckt hat | invertierte Unary-Kodierung (FLAC nutzt *q* Nullen + 1), krumme Blockgrößen (2816 → falscher Standardcode), unvollständige STREAMINFO-Min/Max-Blockgröße. Alle drei behoben – ohne libFLAC-Gegencheck wären die Dateien für echte Player unlesbar gewesen. |
 
 ## 5. Was jetzt noch zu tun ist (externe Schritte, kein Code)
 
@@ -138,3 +149,9 @@ Vorher/Nachher in den Kerngrößen:
 | `src/lib/__tests__/productization.test.ts` | **neu** — 7 Regressionstests für genau diese Punkte |
 | `src/lib/__tests__/boot.test.ts` | Canvas-Stub gegen jsdom-Warnrauschen |
 | `README.md`, `THIRD_PARTY_LICENSES.md`, `DEPENDENCY_AUDIT.md` | Entwickler-/Lizenz-/Abhängigkeitsstand aktualisiert (Fonts OFL, kein LAME) |
+| `src/lib/audio/flac.ts` | **neu** — eigener FLAC-Encoder (Generator-Kern, sync + async mit Fortschritt, damit die UI nicht einfriert) |
+| `src/lib/audio/__tests__/flac.test.ts` | **neu** — 10 Tests: STREAMINFO, Bit-Roundtrip über eigenen Minimaldecoder, 16/24-bit, Mono/Stereo, 96 kHz, krumme Raten, Rauschen, async-Fortschritt, `renderExport`-Pfad |
+| `src/lib/audio/render.ts` | `ExportFormat` (`wav` \| `flac`), FLAC-Kodierung asynchron mit Fortschritt |
+| `src/lib/store.ts` | Dateiname/Toast je Format, Warnung wenn FLAC größer als PCM (Rauschmaterial) |
+| `src/pages/Studio.tsx` | Format-Umschalter im Export-Panel (FLAC Standard, WAV wahlweise) |
+| `tools/verify-flac.py` | **neu** — unabhängige Prüfung gegen libsndfile/libFLAC |

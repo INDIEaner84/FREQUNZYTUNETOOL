@@ -26,6 +26,15 @@ Beide Werte sind optional – ohne sie läuft die App vollständig. Kopiervorlag
 
 Pro-Lizenzen werden offline per ECDSA P-256 geprüft; der Private Key gehört **nicht** ins Repo (`tools/sign-license.mjs`).
 
+## Export
+
+| Format | Wann | Hinweis |
+|---|---|---|
+| **FLAC** (Standard) | Verlustfrei, komprimiert | Eigener Encoder in `src/lib/audio/flac.ts`, keine Fremdbibliothek. 16/24-bit, Mono/Stereo, beliebige Samplerate. Gegen libFLAC/libsndfile **bit-genau** verifiziert (`tools/verify-flac.py`). Typisch 30–60 % kleiner als WAV; bei reinem Rauschmaterial kann FLAC **größer** werden – die App weist im Export-Toast darauf hin. |
+| **WAV** | Verlustfrei, unkomprimiert | 16/24-bit PCM mit TPDF-Dither, 32-bit Float. Maximale Kompatibilität. |
+
+Ein 32-bit-Float-Master wird beim FLAC-Export auf 24-bit abgebildet (FLAC kennt kein Float).
+
 ## Offline & Schriften
 
 - Service Worker (`public/sw.js`): App-Shell precached, Navigation **network-first** (Updates kommen an), übrige GETs stale-while-revalidate. Eine neue Version wird in der UI aktiv angeboten (`public/sw.js` → `SKIP_WAITING`).
@@ -36,7 +45,8 @@ Pro-Lizenzen werden offline per ECDSA P-256 geprüft; der Private Key gehört **
 
 | Thema | Grund |
 |---|---|
-| MP3-/FLAC-Export | Kein Browser bietet einen MP3-Encoder in WebCodecs (`AudioEncoder.isConfigSupported({ codec: "mp3" })` ist überall `false`); MP3 bräuchte LAME (LGPL) – bewusst nicht gebündelt. Export bleibt verlustfrei: WAV 16/24-bit PCM (TPDF-Dither) und 32-bit Float. |
+| MP3-Export | Kein Browser bietet einen MP3-Encoder in WebCodecs (`AudioEncoder.isConfigSupported({ codec: "mp3" })` ist überall `false`). MP3 ginge nur über LAME – **LGPL**, das würde der Lizenz-Grundregel dieses Projekts widersprechen. |
+| FLAC-Kompression optimal | Der eigene FLAC-Encoder (siehe unten) nutzt Fixed-Prädiktoren bis Ordnung 4 und eine Rice-Partition. LPC und mehrere Partitionen würden weitere ~5–10 % Dateigröße sparen, kosten aber deutlich mehr Rechenzeit im Hauptthread. |
 | Neuronale Stem-Separation | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
 | Mehrspur-DAW-Timeline | Bewusst zugunsten Loop-Station und Mix-Kompositionsansicht priorisiert. |
 | ASIO / CoreAudio / JACK, Dual-Output-Cueing | Browser-Limit; bräuchte Desktop-Wrapper (Tauri/Electron). |

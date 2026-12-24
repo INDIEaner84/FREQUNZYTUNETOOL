@@ -45,7 +45,16 @@ Ein MP3-Export wurde geprüft und verworfen: Kein Browser stellt einen MP3-Encod
 in WebCodecs bereit (`AudioEncoder.isConfigSupported({ codec: "mp3" })` → `false`,
 vgl. MDN „Codec selection"), ein Encoder wäre also nur über LAME möglich – **LGPL**.
 Das würde der Grundregel dieses Projekts (keine Copyleft-Bindung) widersprechen.
-Export bleibt daher verlustfrei als WAV (16/24-bit PCM mit TPDF-Dither, 32-bit Float).
+Export bleibt daher verlustfrei: WAV (16/24-bit PCM mit TPDF-Dither, 32-bit Float) und
+**FLAC**.
+
+### FLAC-Encoder: Eigenimplementierung
+
+Der FLAC-Export (`src/lib/audio/flac.ts`) ist eine eigene Umsetzung nach der offenen
+Spezifikation (RFC 9639): STREAMINFO, Frame-Header mit CRC-8, Fixed-Prädiktor-Subframes
+(Ordnung 0–4), Rice-kodierte Restwerte und CRC-16. Kein Fremdcode, keine Lizenzbindung –
+FLAC selbst ist ein offenes Format ohne Patent-/Lizenzabgaben. Nachgewiesen bit-genau
+gegen libFLAC über libsndfile (`tools/verify-flac.py`).
 
 ## Browser-APIs
 

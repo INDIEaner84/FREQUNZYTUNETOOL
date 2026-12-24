@@ -13,6 +13,7 @@ import {
 import { normalizeRackOrder, type ChainSettings } from "./rules";
 import { masterBus } from "./masterBus";
 import { encodeWav, parseWav } from "./wav";
+import { encodeFlacAsync } from "./flac";
 
 export interface RenderResult {
   channels: Float32Array[];
@@ -148,7 +149,12 @@ export async function resampleAudio(channels: Float32Array[], fromRate: number, 
 
 /* ---------------- Export ---------------- */
 
+/** Exportformat: verlustfreies WAV (PCM/Float) oder verlustfreies FLAC. */
+export type ExportFormat = "wav" | "flac";
+
 export interface ExportOptions {
+  /** Standard: "wav". FLAC ist ebenfalls verlustfrei, aber komprimiert. */
+  format?: ExportFormat;
   bitDepth: 16 | 24 | 32;
   sampleRate: number;
   targetLufs: number | null;   // finale Loudness-Normalisierung (null = aus)
@@ -178,9 +184,23 @@ export async function renderExport(
     sr = opts.sampleRate;
   }
   onProgress?.({ phase: "Kodierung", fraction: 0.75 });
-  // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
-  const dither = opts.bitDepth !== 32;
-  const blob = encodeWav(work, sr, opts.bitDepth, dither, makeLcg(20260213));
+  const format = opts.format ?? "wav";
+  let blob: Blob;
+  if (format === "flac") {
+    // FLAC kennt kein 32-bit-Float: auf 24-bit PCM abbilden (verlustfrei
+    // gegenüber dem 24-bit-Master; 32-bit-Float-Master werden auf 24-bit gerundet).
+    const { bytes } = await encodeFlacAsync(
+      work,
+      sr,
+      { bitDepth: opts.bitDepth === 32 ? 24 : opts.bitDepth },
+      (f) => onProgress?.({ phase: "FLAC-Kodierung", fraction: 0.75 + 0.2 * f }),
+    );
+    blob = new Blob([bytes as unknown as BlobPart], { type: "audio/flac" });
+  } else {
+    // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
+    const dither = opts.bitDepth !== 32;
+    blob = encodeWav(work, sr, opts.bitDepth, dither, makeLcg(20260213));
+  }
   onProgress?.({ phase: "Integritätsprüfung", fraction: 0.95 });
   const analysis = analyzeAudio(work, sr);
   return { blob, channels: work, sampleRate: sr, analysis };
