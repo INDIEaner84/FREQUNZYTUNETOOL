@@ -676,7 +676,10 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
       (p) => progress(p.phase, p.fraction)
     );
     const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
-    const format = opts.format ?? "wav";
+    // FLAC kann nur Mono/Stereo abbilden. Mehrkanal-Master (z. B. 5.1) werden
+    // ehrlich als WAV exportiert statt still herunterzumischen.
+    const tooManyChannels = (opts.format ?? "wav") === "flac" && state.master.channels.length > 2;
+    const format = tooManyChannels ? "wav" : opts.format ?? "wav";
     // FLAC kennt nur 16/24-bit PCM → 32-bit-Float-Master wird als 24-bit kodiert.
     const depthTag = format === "flac" ? (opts.bitDepth === 32 ? 24 : opts.bitDepth) : opts.bitDepth === 32 ? "f32" : opts.bitDepth;
     const fname = `${base}_master_${state.profile}_${depthTag}bit_${opts.sampleRate / 1000}k.${format === "flac" ? "flac" : "wav"}`;
@@ -687,10 +690,14 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
     const bytesPerSample = format === "flac" ? Number(depthTag) / 8 : depthTag === "f32" ? 4 : Number(depthTag) / 8;
     const pcmBytes = res.channels.length * res.channels[0].length * bytesPerSample;
     const biggerThanPcm = format === "flac" && res.blob.size > pcmBytes;
-    const hint = biggerThanPcm ? " · Hinweis: bei rauschhaftem Material ist WAV kleiner" : "";
+    const hint = biggerThanPcm
+      ? " · Hinweis: bei rauschhaftem Material ist WAV kleiner"
+      : tooManyChannels
+        ? " · Hinweis: FLAC kann nur Mono/Stereo – Mehrkanal daher als WAV"
+        : "";
     toast(
       `Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB, ${lossless}) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}${hint}.`,
-      biggerThanPcm ? "warn" : "ok",
+      biggerThanPcm || tooManyChannels ? "warn" : "ok",
     );
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
