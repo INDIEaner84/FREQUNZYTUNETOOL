@@ -1,0 +1,62 @@
+name: Deploy Studio (PWA)
+
+# Veröffentlicht den Produktions-Build der Studio-PWA als GitHub-Pages-Seite.
+# Voraussetzung (einmalig): Repository → Settings → Pages → Source = "GitHub Actions".
+# Läuft nur manuell oder bei Änderungen am Studio-Ordner auf main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "google_drive/extracted/**"
+      - ".github/workflows/deploy-studio.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-studio
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: google_drive/extracted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: google_drive/extracted/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (relative Pfade für Unterpfad-Hosting)
+        run: npm run build -- --base=./
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: google_drive/extracted/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

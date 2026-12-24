@@ -177,7 +177,7 @@
   --hw-focus: rgba(79, 240, 255, 0.6);
   --hw-transition: 120ms;
 
-  --font-display: "JetBrains Mono", "Unbounded", ui-monospace, monospace;
+  --font-display: "JetBrains Mono Variable", "JetBrains Mono", "Unbounded Variable", "Unbounded", ui-monospace, monospace;
 }
 
 /* --------------------------------------------------------------------------
@@ -341,7 +341,7 @@
   --hw-focus: rgba(255, 255, 255, 0.6);
   --hw-transition: 90ms;
 
-  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-display: "Instrument Sans Variable", "Instrument Sans", system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------

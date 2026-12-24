@@ -10,8 +10,14 @@
  */
 
 /* Stripe Payment Link: im Stripe-Dashboard unter "Payment Links" anlegen und
-   die buy.stripe.com-URL hier eintragen – erst dann erscheint der Kauf-Button. */
-export const STRIPE_PAYMENT_LINK = "";
+   entweder hier eintragen oder beim Build/Dev-Server als Umgebungsvariable
+   VITE_STRIPE_PAYMENT_LINK setzen (z. B. https://buy.stripe.com/xxxx).
+   Erst dann erscheint der Kauf-Button; ohne Link bleibt die App ehrlich im
+   "Verkauf vorbereitet"-Zustand. */
+const ENV_STRIPE_LINK =
+  typeof import.meta !== "undefined" ? (import.meta.env?.VITE_STRIPE_PAYMENT_LINK ?? "").trim() : "";
+
+export const STRIPE_PAYMENT_LINK = ENV_STRIPE_LINK;
 
 export const PRO_PRICE_HINT = "einmalig 19 €";
 

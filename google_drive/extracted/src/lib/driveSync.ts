@@ -23,9 +23,15 @@ export interface DriveRemoteJam {
   jam: StoredJam;
 }
 
+/** Beim Build/Dev-Server gesetzte Client-ID (VITE_GOOGLE_CLIENT_ID) als Default. */
+const ENV_CLIENT_ID =
+  typeof import.meta !== "undefined" ? (import.meta.env?.VITE_GOOGLE_CLIENT_ID ?? "").trim() : "";
+
 export function getClientId(): string {
-  try { return localStorage.getItem(CLIENT_ID_KEY) ?? ""; } catch { return ""; }
+  try { return localStorage.getItem(CLIENT_ID_KEY) ?? ENV_CLIENT_ID; } catch { return ENV_CLIENT_ID; }
 }
+/** True, wenn die Client-ID aus der Build-Konfiguration kommt (nicht lokal eingetragen). */
+export function isEnvConfigured(): boolean { return ENV_CLIENT_ID.length > 0; }
 export function setClientId(id: string): void {
   try { if (id.trim()) localStorage.setItem(CLIENT_ID_KEY, id.trim()); else localStorage.removeItem(CLIENT_ID_KEY); } catch { /* ignore */ }
 }

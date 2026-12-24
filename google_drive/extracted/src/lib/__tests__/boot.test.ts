@@ -12,6 +12,14 @@ describe("Boot-Test MUSCAL/JAM (jsdom)", () => {
       '<!doctype html><html><body><div id="root"></div></body></html>',
       { url: "http://localhost/", pretendToBeVisual: true },
     );
+    // jsdom kann kein Canvas rendern. Ein no-op-2D-Kontext verhindert das
+    // "Not implemented: HTMLCanvasElement's getContext()"-Rauschen, ohne
+    // echte Messungen vorzutäuschen (die Canvas-Pfade prüfen `if (!ctx)`).
+    const canvasProto = (dom.window as unknown as {
+      HTMLCanvasElement: { prototype: Record<string, unknown> };
+    }).HTMLCanvasElement.prototype;
+    canvasProto.getContext = () => null;
+
     const g = globalThis as unknown as Record<string, unknown>;
     const w = dom.window as unknown as Record<string, unknown> & { document: Document };
 

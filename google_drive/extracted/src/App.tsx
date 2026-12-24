@@ -24,6 +24,7 @@ import { MasterControlBar } from "./ui/MasterControlBar";
 import { MusicPlayerBar } from "./ui/MusicPlayerBar";
 import { OneClickImproveModal } from "./ui/OneClickImprove";
 import { StudioMonitor } from "./ui/StudioMonitor";
+import { UpdateNotice } from "./ui/UpdateNotice";
 import { Term } from "./ui/tooltip";
 import { invalidateTheme, isReducedMotionPreferred, THEMES, type HelpLevel } from "./ui/theme";
 import { WelcomeAssistantModal } from "./ui/WelcomeAssistant";
@@ -556,6 +557,7 @@ export default function App() {
       <WelcomeAssistantModal />
       <OneClickImproveModal />
       <Toasts />
+      <UpdateNotice />
     </div>
   );
 }

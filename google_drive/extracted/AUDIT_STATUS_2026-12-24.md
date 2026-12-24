@@ -1,0 +1,140 @@
+# AUDIT · MUSCAL / Indieaner Mastering Studio — Stand 2026-12-24
+
+Geprüft wurde die App, die auf **Port 5174** läuft (`google_drive/extracted`).
+Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Berichten abgeschrieben.
+
+---
+
+## 1. Kurzfassung
+
+| Frage | Antwort |
+|---|---|
+| Läuft die App? | **Ja.** Dev-Server antwortet mit HTTP 200, App rendert (jsdom-Boot-Test grün), Produktions-Build erfolgreich. |
+| Typecheck | **0 Fehler** (`tsc --noEmit`) |
+| Tests | **171 Tests / 16 Dateien — alle grün, warnungsfrei** (Laufzeit ~21 s) |
+| Produktions-Build | **OK** — 93 Module, `dist/index.html` **1.145 kB (gzip 411 kB)**, Single-File inkl. Schriften |
+| Umfang | **25.561 Zeilen** TypeScript/TSX in `src/` |
+| Reifegrad | Feature-seitig weit fortgeschritten; **alle P1- und P3-Punkte des ersten Durchgangs sind umgesetzt** (siehe § 6). Dauerhaft offen bleiben nur die inhaltlich bewusst ausgeschlossenen P2-Punkte. |
+
+---
+
+## 2. Was ist da (implementiert)
+
+### 2.1 Struktur
+- **11 Seiten-Routen**: `studio`, `analyse`, `musik`, `tuning`, `mastering`, `referenz`, `playlist`, `presets`, `projekte`, `einstellungen`, `hilfe`
+- **14 Page-Module**, **20 UI-Komponenten**, **18 Audio/DSP-Module**, **9 Lib-Module**
+- **5 Workspaces** (MUSIK · CREATIVE · DJ MIX · PRO · JAM) + persistenter Bottom-Player
+- **6 Themes** inkl. Precision Light, `prefers-reduced-motion` respektiert
+
+### 2.2 DSP / Audio (vollständig, deterministisch, KI-frei)
+- BS.1770-4 / EBU R128 Loudness, 4× True-Peak, Lookahead-Brickwall-Limiter
+- EQ, Kompressor, Transient, M/S-Stereo — **echte, umsortierbare Signalkette** (`rackOrder` wirkt real)
+- 432-Hz-Präzisions-Pitching: 64-Tap-Sinc & WSOLA
+- WAV-Codec: PCM 16/24/32-bit, Float 32/64 lesen; Schreiben 16/24-bit mit TPDF-Dither + 32-bit Float
+- BPM-/Key-/Chroma-Analyse (MICA), Demo-Track-Generator
+- Plattformprofile: Spotify, Apple Music, YouTube, Amazon, Tidal, Deezer, SoundCloud, Club/DJ, CD, Podcast, Vinyl + Custom
+
+### 2.3 Bedienoberflächen
+- Player mit Stereo-VU, Live-432-Schalter, Auto-DJ, Sleep-Timer, Mono-Check, Media Session API
+- DJ: Dual-Deck, 7 Mix-Persönlichkeiten, 4 Dramaturgie-Bögen, 8 Übergänge, Camelot, Cue-Sheet-Export
+- Creative: 4-Slot-Loop-Station, Keyboard + Web MIDI (Noten), Skalen/Akkord-Pads, Metronom, Frequency Playground
+- Jam-Machine, Mastering Desk, StereoLab, Goniometer, STFT-Wasserfall, StudioMonitor (echte Laufzeitwerte)
+- Help-Center mit 3 Erklärungsebenen, Parameter-Schema (0 Lücken), Handbuch-Export als `.md`, Lernmodus
+- Lokale Persistenz (`localStorage`), Sprachsuche regelbasiert statt LLM
+- PWA: Manifest + Service Worker (Offline-Shell), Icons, Theme-Color
+
+---
+
+## 3. Was ist offen
+
+### P1 — vor Veröffentlichung relevant
+
+| # | Punkt | Befund | Aufwand |
+|---|---|---|---|
+| 1 | **Kritische Vite-Lücke** | `vite@7.3.7` gepinnt → `npm audit`: **critical**, GHSA-p4f5-76q4-ffq7 (Dev-Server-RCE). Root-Projekt nutzt bereits 7.3.8. Betrifft nur den Dev-Server, **nicht** das gebaute Bundle. | ✅ **behoben** — `vite@7.3.8`, `npm audit` → 0 Schwachstellen |
+| 2 | **Kein ErrorBoundary** | `App.tsx`/`main.tsx` enthalten keinen Error Boundary (nur der Test erwähnt ihn). Ein Renderfehler = weiße Seite ohne Meldung. | ✅ **behoben** — `src/ui/ErrorBoundary.tsx`, eingehängt in `main.tsx` |
+| 3 | **Stripe-Link leer** | `STRIPE_PAYMENT_LINK = ""` → Kauf-Button erscheint nicht, Pro-Lizenz technisch fertig (ECDSA P-256, offline verifizierbar), aber nicht verkaufbar. | ✅ **konfigurierbar** — `VITE_STRIPE_PAYMENT_LINK` / `.env`; Link selbst muss im Stripe-Konto angelegt werden (externe Voraussetzung) |
+| 4 | **Google-Drive-Sync braucht manuelle Client-ID** | `driveSync.ts` liest die ID aus `localStorage`; ohne Eintrag wirft jede Sync-Aktion „Keine Google Client-ID konfiguriert“. Kein OAuth-Setup im Repo. | ✅ **behoben** — `VITE_GOOGLE_CLIENT_ID` als Default-Fallback, UI-Eingabe bleibt |
+| 5 | **CI deckt das Studio nicht ab** | `.github/workflows/ci.yml` testet/baut nur das Root-Projekt (FREQUNZY). `google_drive/extracted` hat **keine** CI-Prüfung — Regressionen dort fallen nicht auf. | ✅ **behoben** — Job `verify-studio` (Typecheck, Tests, Build, Audit) |
+| 6 | **`package.json` unproduktiv** | Name `react-vite-tailwind`, Version `0.0.0`, kein Lizenzfeld, keine Scripts für Typecheck/Test. | ✅ **behoben** — `indieaner-mastering-studio@1.0.0`, Lizenzfeld, `typecheck`/`test`/`build` |
+
+### P2 — funktional bewusst offen (in den Projektberichten dokumentiert)
+
+| # | Punkt | Warum offen |
+|---|---|---|
+| 7 | **MP3-/FLAC-Export** | Browser haben keinen nativen Encoder; nur WAV 16/24-bit + 32-bit Float. Für Streaming-Upload fehlt damit der letzte Schritt. **Nachgeprüft 2026-12-24:** `AudioEncoder.isConfigSupported({codec:"mp3"})` ist in allen Browsern `false` (MDN „Codec selection“), MP3 ginge nur über LAME (LGPL) und wurde deshalb bewusst **nicht** gebündelt. |
+| 8 | **Neuronale Stem-Separation** | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
+| 9 | **Mehrspur-DAW-Timeline** | Bewusst zugunsten Loop-Station + Mix-Editor zurückgestellt. |
+| 10 | **ASIO / CoreAudio / JACK, Dual-Output-Cueing** | Browser-Limit; bräuchte Tauri/Electron-Wrapper. |
+| 11 | **MIDI-CC-/Jogwheel-Mapping** | Nur Noten-Events via Web MIDI umgesetzt. |
+| 12 | **ID3-`APIC`-Cover-Dekodierung** | Text-Metadaten (Titel, Artist, Album, Genre, Jahr) werden gelesen, Cover-Bilder nicht. |
+
+### P3 — Feinschliff / Betrieb
+
+| # | Punkt | Befund |
+|---|---|---|
+| 13 | **Fonts von Google-CDN** | `index.html` lädt Unbounded/Instrument Sans/JetBrains Mono von `fonts.googleapis.com` — im Widerspruch zu „100 % offline“. Ohne Netz greifen Fallback-Fonts; im Sandbox-Preview kommen sie gar nicht an. Self-Hosting würde die Aussage echt machen. <br>✅ **behoben** — lokale Bündelung via `@fontsource-variable` in `src/fonts.css` (Latin-Subset, OFL 1.1), kein CDN-Request mehr. |
+| 14 | **Service-Worker-Update-Strategie** | Navigation läuft `cache-first` gegen `CACHE = "indieaner-v2"`; kein `updatefound`-Handling, keine Update-Meldung → Nutzer können auf einer alten Version hängen bleiben. <br>✅ **behoben** — `sw.js` v3: Navigation network-first, `SKIP_WAITING`, Update-Hinweis `src/ui/UpdateNotice.tsx`. |
+| 15 | **PWA-Icons** | `icon-512.png` ist real **1254×1254** und **1 MB**; im Manifest steht `sizes: "1254x1254"`. Es fehlt ein sauberer 192/512-Satz (Lighthouse-/Install-Warnungen). <br>✅ **behoben** — 192×192, 512×512 und maskable 512×512 erzeugt, Manifest + `apple-touch-icon` korrigiert. |
+| 16 | **Nur Deutsch** | Keine i18n-Schicht; alle Strings hart im Code. <br>⬜ **bewusst offen** — mehrsprachige Oberfläche wäre ein eigenes Projekt (im README dokumentiert). |
+| 17 | **Testabdeckung** | 164 Tests sind stark bei DSP/Regeln/Lizenz, dünn bei echten UI-Interaktionen (nur Boot- und Theme-Tests). <br>✅ **verbessert** — 171 Tests inkl. `productization.test.ts` (7 Wächter: Fonts, Icons, SW-Update, ErrorBoundary, Metadaten, Env-Konfiguration). |
+| 18 | **Kein Deployment** | Kein Hosting-/Release-Workflow, keine Domain, keine Versionspflege des Studio-Builds. <br>✅ **behoben** — `.github/workflows/deploy-studio.yml` (GitHub Pages; setzt „Pages → Source: GitHub Actions“ voraus) + `base: "./"`-Build. |
+| 19 | **jsdom-Canvas-Warnungen** | Tests melden „`getContext()` not implemented“ (nur Testumgebung, keine App-Fehler). <br>✅ **behoben** — no-op-2D-Kontext im Boot-Test, Testausgabe warnungsfrei. |
+
+---
+
+## 4. Messprotokoll (Reproduktion)
+
+Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
+
+```bash
+cd google_drive/extracted
+npm run typecheck              # 0 Fehler
+npm test                       # 16 Dateien, 171 Tests, alle grün (warningfrei)
+npm run build                  # dist/index.html 1.145,22 kB (gzip 411,00 kB)
+npm audit --audit-level=low    # 0 Schwachstellen
+curl -I http://localhost:5174/ # HTTP 200
+```
+
+Vorher/Nachher in den Kerngrößen:
+
+| Größe | vorher | nachher |
+|---|---|---|
+| Tests | 164 | **171** |
+| `npm audit` | 1 critical | **0** |
+| Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
+| Bundle (gzip) | 285 kB | 411 kB (+126 kB = lokal gebündelte Schriften) |
+
+---
+
+## 5. Was jetzt noch zu tun ist (externe Schritte, kein Code)
+
+| Schritt | Wo | Wirkung |
+|---|---|---|
+| Stripe Payment Link anlegen und als `VITE_STRIPE_PAYMENT_LINK` setzen | Stripe-Dashboard + `.env` | Kauf-Button erscheint, Pro-Lizenz wird verkäuflich |
+| Google-OAuth-Client-ID (Typ „Webanwendung“) erstellen, Herkunft der Live-URL eintragen, als `VITE_GOOGLE_CLIENT_ID` setzen | Google Cloud Console + `.env` | Drive-Sync ohne manuelle Eingabe nutzbar |
+| GitHub Pages aktivieren (Settings → Pages → Source: „GitHub Actions“) | Repository-Einstellungen | `deploy-studio.yml` veröffentlicht die PWA |
+| Optional: Mehrsprachigkeit (i18n) | eigenes Projekt | Oberfläche nicht mehr nur Deutsch |
+
+## 6. Umsetzungsprotokoll dieses Durchgangs
+
+| Datei | Änderung |
+|---|---|
+| `package.json` | Produktname/-version/Lizenz, `typecheck`/`test`/`build`-Scripts, `vite@7.3.8`, Font-Pakete |
+| `src/ui/ErrorBoundary.tsx` | **neu** — globaler Error Boundary mit lesbarer Fehlermeldung, Reset und Reload |
+| `src/main.tsx` | ErrorBoundary eingehängt; SW-Registrierung mit `updatefound`-Erkennung |
+| `src/ui/UpdateNotice.tsx` | **neu** — Hinweis „Neue Version verfügbar“ mit `SKIP_WAITING` + einmaligem Reload |
+| `public/sw.js` | v3: Navigation network-first, `SKIP_WAITING`-Nachricht, externen Rhost-Filter entfernt, Icon-Shell |
+| `src/fonts.css` | **neu** — lokale `@font-face`-Deklarationen (Latin-Subset, `@fontsource-variable`) |
+| `src/index.css`, `src/theme-tokens.css` | Font-Stacks auf lokal gebündelte Familien, CDN-Importe entfernt |
+| `index.html` | Google-Fonts-Links entfernt, Icon-/Apple-Touch-Verweise korrigiert |
+| `public/manifest.webmanifest` | echte Icon-Größen 192/512 + maskable |
+| `public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png` | **neu/ersetzt** — korrekt skalierte PNGs (vorher 1254×1254 als „512“ deklariert) |
+| `src/lib/licensing.ts`, `src/lib/driveSync.ts` | `VITE_STRIPE_PAYMENT_LINK` / `VITE_GOOGLE_CLIENT_ID` als Default |
+| `src/vite-env.d.ts`, `.env.example`, `.gitignore` | **neu** — dokumentierte Env-Typen, Vorlage ohne Secrets, Ignore für `dist`/`.env` |
+| `vite.config.ts` | Dev-/Preview-Host `0.0.0.0:5174` mit `allowedHosts` (ersetzt die temporäre Preview-Konfig) |
+| `.github/workflows/ci.yml` | Job `verify-studio` (Typecheck, Tests, Build, Audit) |
+| `.github/workflows/deploy-studio.yml` | **neu** — GitHub-Pages-Deployment des Studio-Builds |
+| `src/lib/__tests__/productization.test.ts` | **neu** — 7 Regressionstests für genau diese Punkte |
+| `src/lib/__tests__/boot.test.ts` | Canvas-Stub gegen jsdom-Warnrauschen |
+| `README.md`, `THIRD_PARTY_LICENSES.md`, `DEPENDENCY_AUDIT.md` | Entwickler-/Lizenz-/Abhängigkeitsstand aktualisiert (Fonts OFL, kein LAME) |

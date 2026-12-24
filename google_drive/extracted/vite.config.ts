@@ -16,4 +16,16 @@ export default defineConfig({
       "@": path.resolve(__dirname, "src"),
     },
   },
+  server: {
+    host: "0.0.0.0",
+    port: 5174,
+    strictPort: true,
+    // Proxied Preview-Hosts (z. B. *.e2b.app) zulassen.
+    allowedHosts: [".e2b.app", "localhost", "127.0.0.1"],
+  },
+  preview: {
+    host: "0.0.0.0",
+    port: 5174,
+    allowedHosts: [".e2b.app", "localhost", "127.0.0.1"],
+  },
 });

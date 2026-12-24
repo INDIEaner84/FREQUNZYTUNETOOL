@@ -24,8 +24,28 @@ deren Lizenzen (GPL-3.0, AGPL-3.0) **keine Wirkung** auf dieses Projekt.
 ## Laufzeitabhängigkeiten (npm)
 
 Siehe `DEPENDENCY_AUDIT.md`. Zusammenfassung: Zur Laufzeit werden nur `react`,
-`react-dom`, `clsx` und `tailwind-merge` (alle MIT-lizenziert) verwendet.
-Sämtliche DSP-/Analyse-Algorithmen sind Eigenimplementierungen.
+`react-dom`, `clsx` und `tailwind-merge` (alle MIT-lizenziert) sowie die
+Schriftpakete (SIL OFL 1.1) verwendet. Sämtliche DSP-/Analyse-Algorithmen sind
+Eigenimplementierungen.
+
+| Paket | Lizenz | Verwendung |
+|---|---|---|
+| `@fontsource-variable/unbounded` | SIL OFL 1.1 | Display-Schrift, lokal gebündelt (`src/fonts.css`), Latin-Subset |
+| `@fontsource-variable/instrument-sans` | SIL OFL 1.1 | Fließtext, lokal gebündelt |
+| `@fontsource-variable/jetbrains-mono` | SIL OFL 1.1 | Messwerte/Zahlen/Code, lokal gebündelt |
+
+Die Schriften wurden zuvor zur Laufzeit von `fonts.googleapis.com` geladen; seit dem
+Audit vom 2026-12-24 liegen sie lokal im Bundle (kein Drittanbieter-Request, echtes
+Offline-Verhalten). Die OFL verlangt keine Quelloffenlegung dieses Projekts; die
+Lizenztexte liegen den npm-Paketen bei.
+
+### Bewusst NICHT aufgenommen: MP3-Encoder (LAME)
+
+Ein MP3-Export wurde geprüft und verworfen: Kein Browser stellt einen MP3-Encoder
+in WebCodecs bereit (`AudioEncoder.isConfigSupported({ codec: "mp3" })` → `false`,
+vgl. MDN „Codec selection"), ein Encoder wäre also nur über LAME möglich – **LGPL**.
+Das würde der Grundregel dieses Projekts (keine Copyleft-Bindung) widersprechen.
+Export bleibt daher verlustfrei als WAV (16/24-bit PCM mit TPDF-Dither, 32-bit Float).
 
 ## Browser-APIs
 

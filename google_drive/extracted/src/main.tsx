@@ -1,19 +1,52 @@
+/**
+ * App-Einstieg.
+ *
+ * - ErrorBoundary umschließt die App: ein Renderfehler zeigt eine lesbare
+ *   Meldung statt einer weißen Seite.
+ * - Service Worker: Offline-App-Shell inkl. Update-Meldung. Neue Versionen
+ *   werden erkannt und dem Nutzer aktiv angeboten (kein Festhängen im alten
+ *   Cache). Registrierung schlägt still fehl – die App bleibt nutzbar.
+ */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );
 
-// PWA: Service Worker für Offline-App-Shell (gleiche Origin, Fehler still ignoriert)
+const UPDATE_EVENT = "muscal:update-ready";
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
-      /* Offline-Shell optional – App bleibt voll nutzbar */
-    });
+    navigator.serviceWorker
+      .register("./sw.js")
+      .then((reg) => {
+        // Bereits wartende Version (z. B. zweiter Tab) sofort anbieten.
+        if (reg.waiting && navigator.serviceWorker.controller) announceUpdate();
+        reg.addEventListener("updatefound", () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed" && navigator.serviceWorker.controller) announceUpdate();
+          });
+        });
+      })
+      .catch(() => {
+        /* Offline-Shell optional – App bleibt voll nutzbar */
+      });
   });
 }
+
+/** Meldet eine bereitstehende neue App-Version als DOM-Event (die UI zeigt daraus einen Toast). */
+function announceUpdate(): void {
+  window.dispatchEvent(new CustomEvent(UPDATE_EVENT));
+}
+
+export { UPDATE_EVENT };

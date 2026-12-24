@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "./theme-tokens.css";
 
+/* Schriften lokal gebündelt (@fontsource) – kein Google-Fonts-CDN, kein Netz nötig. */
+@import "./fonts.css";
+
 /* ------------------------------------------------------------------ */
 /* MUSCAL · Indieaner Studio Generation 3 – Design- & Theme-System     */
 /* Globale Theme Engine: Farb-/Hardware-Tokens in theme-tokens.css.    */
@@ -8,9 +11,9 @@
 /* per html[data-theme].                                                */
 /* ------------------------------------------------------------------ */
 @theme {
-  --font-display: "Unbounded", "Space Grotesk", system-ui, sans-serif;
-  --font-body: "Instrument Sans", "IBM Plex Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+  --font-display: "Unbounded Variable", "Unbounded", "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Instrument Sans Variable", "Instrument Sans", "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
 
   /* 1. Studio Noir (Default) */
   --color-bg: #0b0e14;
