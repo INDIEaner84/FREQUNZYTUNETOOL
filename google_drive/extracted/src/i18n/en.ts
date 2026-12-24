@@ -1049,7 +1049,6 @@ export const EN: Record<string, string> = {
   "Cue-Lautstärke": "Cue volume",
   "Cue-Lautstärke im Kopfhörer": "Cue volume in headphones",
   "Der Cue-Weg läuft über einen zweiten AudioContext mit eigenem Ausgabegerät (MediaStream-Brücke). Am Deck schaltet die CUE-Taste das Vorhören pre-fader ein – der Fader bleibt dabei geschlossen. Gerätelabels erscheinen erst nach erteilter Audio-Erlaubnis.": "The cue path runs through a second AudioContext with its own output device (MediaStream bridge). On the deck, the CUE button enables pre-fader listening while the fader stays closed. Device labels only appear after audio permission has been granted.",
-  "Hinweis zu Browser-Grenzen: Native Treiber wie ASIO/CoreAudio/JACK sind in Standard-Webbrowsern nicht erreichbar (nur über Desktop-Wrapper wie Electron/Tauri). Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Siehe": "Browser limits: native drivers such as ASIO/CoreAudio/JACK are out of reach in standard browsers (only via desktop wrappers like Electron/Tauri). Headphone cueing, by contrast, is implemented through two output devices – see cue output above. See",
   "Cue-Ausgang deaktiviert – Vorhören läuft nicht mehr über Kopfhörer.": "Cue output disabled – pre-listening no longer runs through the headphones.",
   "Cue-Weg nicht verfügbar: zuerst ein Deck starten (Audio-Graph wird erst dann gebaut).": "Cue path unavailable: start a deck first (the audio graph is only built then).",
   "Cue-Ausgang aktiv: Decks lassen sich jetzt vorhören (CUE-Taste am Deck).": "Cue output active: decks can now be pre-listened (CUE button on the deck).",
@@ -1078,4 +1077,6 @@ export const EN: Record<string, string> = {
   "Bänder (Bass/Mitten/Höhen) und Phantommitte/Seiten als einzelne WAV-Dateien – keine neuronale Trennung": "Bands (bass/mid/high) and phantom center/side as individual WAV files – no neural separation",
   "Stems (Band/Center-Side)": "Stems (band/center-side)",
   "Cue-Weg konnte nicht aufgebaut werden – dieser Browser erlaubt kein zweites Ausgabegerät.": "The cue path could not be set up – this browser does not allow a second output device.",
+  "Hinweis zu Browser-Grenzen: ASIO, WASAPI-Exclusive, CoreAudio-Aggregate und JACK sind im Browser nicht erreichbar – ein Desktop-Wrapper (Electron/Tauri) allein ändert das nicht, dafür bräuchte es ein eigenes natives Audio-Backend. Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Machbarkeit & Aufwand einer nativen Engine:": "Browser limits: ASIO, WASAPI exclusive, CoreAudio aggregate devices and JACK are out of reach in the browser – a desktop wrapper (Electron/Tauri) alone does not change that; it would need its own native audio backend. Headphone cueing, by contrast, is implemented through two output devices – see cue output above. Feasibility and effort of a native engine:",
+  "NATIVE_AUDIO_FEASIBILITY.md": "NATIVE_AUDIO_FEASIBILITY.md",
 };

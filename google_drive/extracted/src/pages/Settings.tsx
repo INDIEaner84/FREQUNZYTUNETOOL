@@ -376,7 +376,7 @@ export default function Settings() {
               <p className="text-[10.5px] text-dim leading-relaxed">{cueBlockedReason}</p>
             )}
           </div>
-          <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Hinweis zu Browser-Grenzen: Native Treiber wie ASIO/CoreAudio/JACK sind in Standard-Webbrowsern nicht erreichbar (nur über Desktop-Wrapper wie Electron/Tauri). Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Siehe")} <span className="num text-ink">{tr("MUSCAL_ARCHITECTURE_AUDIT.md")}</span>.
+          <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Hinweis zu Browser-Grenzen: ASIO, WASAPI-Exclusive, CoreAudio-Aggregate und JACK sind im Browser nicht erreichbar – ein Desktop-Wrapper (Electron/Tauri) allein ändert das nicht, dafür bräuchte es ein eigenes natives Audio-Backend. Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Machbarkeit & Aufwand einer nativen Engine:")} <span className="num text-ink">{tr("NATIVE_AUDIO_FEASIBILITY.md")}</span>.
           </p>
         </div>
       </Panel>

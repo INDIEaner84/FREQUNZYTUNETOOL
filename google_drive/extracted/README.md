@@ -70,7 +70,7 @@ den Einstellungen; die Wahl liegt in `localStorage` und wird beim nächsten Star
 | FLAC-Kompression optimal | Der eigene FLAC-Encoder (siehe unten) nutzt Fixed-Prädiktoren bis Ordnung 4 und eine Rice-Partition. LPC und mehrere Partitionen würden weitere ~5–10 % Dateigröße sparen, kosten aber deutlich mehr Rechenzeit im Hauptthread. |
 | Neuronale Stem-Separation | Widerspricht der KI-freien Grundregel. Stattdessen echter **Band-/Center-Stem-Export** (`src/lib/audio/stems.ts`): drei Linkwitz-Riley-Bänder (180 Hz / 4 kHz) plus Phantommitte/Seiten als einzelne 24-bit-WAVs. Zwei Instrumente im selben Band bleiben zusammen – das ist Physik, keine Attrappe. |
 | Mehrspur-DAW-Timeline | Bewusst zugunsten Loop-Station und Mix-Kompositionsansicht priorisiert. |
-| ASIO / CoreAudio / JACK | Native Treiber sind im Browser nicht adressierbar (nur Desktop-Wrapper). **Dual-Output-Cueing ist dagegen umgesetzt**: zweiter `AudioContext` mit eigenem Gerät, Deck-Cue pre-fader, Gerätewahl in den Einstellungen (`src/lib/audio/outputs.ts`). Wo `setSinkId` fehlt (Safari), sagt die UI es mit Begründung. |
+| ASIO / CoreAudio / JACK | Im Browser architektonisch nicht erreichbar – **ein Electron-/Tauri-Wrapper allein hilft nicht**, es bräuchte ein eigenes natives Audio-Backend. Aufwand, Lizenzen und Go/No-Go stehen in `NATIVE_AUDIO_FEASIBILITY.md`. **Dual-Output-Cueing ist dagegen umgesetzt**: zweiter `AudioContext` mit eigenem Gerät, Deck-Cue pre-fader, Gerätewahl in den Einstellungen (`src/lib/audio/outputs.ts`). Wo `setSinkId` fehlt (Safari), sagt die UI es mit Begründung. |
 | Jogwheel / NRPN / RPN / MPE | MIDI-CC, Noten und Pitch-Bend sind umgesetzt (`src/lib/audio/midiCc.ts`, Learn-Modus + Persistenz). Jogwheel-Daten und 14-Bit-CC-Paare brauchen echte Controller-Hardware zum Verifizieren – lieber dokumentiert als geraten. |
 | ID3v1, Unsynchronisation, komprimierte Frames | Der ID3-Parser (`src/lib/audio/id3.ts`) deckt ID3v2.2/2.3/2.4 inkl. `APIC`/`PIC`-Covern ab; die seltenen Sonderfälle werden bewusst ignoriert statt falsch interpretiert. |
 | Weitere Sprachen | Deutsch und Englisch sind vollständig; jede weitere Sprache braucht "nur" eine neue Tabelle neben `src/i18n/en.ts`. Maschinelle Übersetzung wird bewusst nicht eingesetzt. |
@@ -79,4 +79,5 @@ den Einstellungen; die Wahl liegt in `localStorage` und wird beim nächsten Star
 
 - `ABSCHLUSSBERICHT.md`, `AGENT_REVIEW.md`, `MUSCAL_ARCHITECTURE_AUDIT.md`, `STUDIO_EVOLUTION_3_REPORT.md`, `TECHNICAL_REFERENCES.md` – Fach- und Architekturaudits
 - `AUDIT_STATUS_2026-12-24.md` – aktueller Reifegrad-, Sicherheits- und Produktisierungsstand inkl. Messprotokoll
+- `NATIVE_AUDIO_FEASIBILITY.md` – Machbarkeit, Aufwand (49–71 PT), Lizenzen und Go/No-Go für eine native Audio-Engine (ASIO/CoreAudio/JACK/Mehrkanal)
 - `THIRD_PARTY_LICENSES.md` / `DEPENDENCY_AUDIT.md` – Lizenzen und Abhängigkeiten
