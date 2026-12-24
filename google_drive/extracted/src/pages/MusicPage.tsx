@@ -1,4 +1,5 @@
 /** Music Intelligence Dashboard (MICA) – Struktur, Harmonik, Rhythmik, Klangcharakter. */
+import { semanticSectionLabel } from "@/lib/audio/music";
 import { useEffect, useRef } from "react";
 import { exportMusicReport, fmtTime, renameSection, seekTo, selectSection, setPage, useApp } from "@/lib/store";
 import { Btn, Hint, Icon, Metric, Panel } from "@/ui/components";
@@ -88,7 +89,7 @@ export default function MusicPage() {
               <button key={i} type="button" onClick={() => { seekTo(s.start); selectSection(i); }}
                 className={`text-[10.5px] num px-2 py-1 rounded border transition-colors ${app.selectedSection === i ? "border-ink/60 text-ink" : "border-line text-mut hover:text-ink"}`}
                 style={{ borderLeftColor: SEC_COLORS[s.cluster % SEC_COLORS.length], borderLeftWidth: 3 }}>
-                {s.label} · {fmtTime(s.start)} · {s.occurrences}×
+                {s.label} · {semanticSectionLabel(m.sections, i)} · {fmtTime(s.start)} · {s.occurrences}×
               </button>
             ))}
           </div>

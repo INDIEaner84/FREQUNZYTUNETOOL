@@ -969,8 +969,26 @@ Bewusst nicht in diesen 5: P5.2 Globales Undo (§13.3), P5.4 Recording-Workflow 
 **Verifiziert:** tsc 0 · 413/413 Tests (44 Dateien, neue `deckLoad.test.ts` mit Fake-Audio-Graph) · Build grün.
 Bewusst offen: visuelle/touch Abnahme im Browser [T]; „In Bibliothek“ ohne songId deaktiviert (ehrlich).
 
+### NÄCHSTE 10 SCHRITTE (Owner: „nächste 10“) — erledigt, rechnerisch verifiziert [T] = Browser-/Gerätetest offen
+
+| # | Item | Umsetzung | Abnahme |
+|---|---|---|---|
+| 1 | **P5.4 Take→Pattern→Export** | `takeToPattern()` (projectModel: neues Pattern mit 1. Version, Take bleibt; Bars-Schätzung ehrlich gerundet) + PianoRoll-UI „Take…→Pattern“ + **.mid-Export** (bestehender `exportMidi`) | 3 Tests ✓ · Download-Klick [T] |
+| 2 | **P6.2a „Falscher Ton“** | Academy-Spiel: Skala aus echter Tonart (`music.keyPc/keyMode`), 1 Fremdton, MIDI-Keyboard-Eingabe, Treffer-Score + Tonart-Feedback | Catalog-Eintrag + Mechanik ✓ · Spielablauf [T] |
+| 3 | **P6.2b „Klangquelle lesen“** | Academy-Spiel aus ECHTEN Messwerten (Onsets/s, Centroid, Flatness, Regelmäßigkeit) → Antwort = `instruments[0]` inkl. Basis-Text (Heuristik-Leseschulung, kein Fake-Hören) | Mechanik ✓ · braucht analysierten Track [T] |
+| 4 | **P6.4 Stimmen-A/B** | PianoRoll: A/B-Slots (keys/pad/bass/bell) + Umschalt-Toggle, Voice wird vor jedem `noteOn` gesetzt (Vergleich beim Anspielen). **Crossfade bewusst offen** (Monosynth) | Code ✓ · Hörvergleich [T] |
+| 5 | **P7.1 Sync-Warteschlange** | NEU `src/lib/syncQueue.ts` (enqueue dedup, flush mit Backoff 5 s·2^n, max 10 Versuche, In-Memory-Fallback) + JamMachine reicht bei Upload-Fehler ein + `online`-Event flusht | 4 Tests ✓ |
+| 6 | **WakeLock-Haltung** | NEU `src/lib/wakeLock.ts` (Gate, ehrlich false ohne API) + App-Kopplung (Studio/DJ-Playing, 2-s-Abtastung, Release bei Pause/Unmount) | 4 Tests ✓ · echtes Gerät [T] |
+| 7 | **Latenz-Erweiterung** | StudioMonitor: dritter Wert **Wiedergabe-Rückstand** via `getOutputTimestamp().contextTime` (Chrome-only, sonst „– (Browser)“) neben base/output | Anzeige ✓ · echter Gerätevergleich [T] |
+| 8 | **Section-Semantik** | `semanticSectionLabel()` (music.ts): Intro/Build/Drop/Break/Outro aus Position/Lautstärke/Dichte – ergänzt das Cluster-Label, ersetzt es nicht; Anzeige in MusicPage | 5 Tests ✓ |
+| 9 | **Academy „Übungssong wählen“** | TrackPicker → `setSongContext` (inkl. `upsertSongsForTracks` für Legacy-Tracks) | Logik ✓ · UI [T] |
+| 10 | **Jam „Begleittrack“ + Composer „Referenz“** | JamMachine: Begleittrack-Picker (Song-Anker). NEU `setReferenceFromTrack()` (Bibliothek→Referenz ohne Datei-Dialog, gleiche Analyse-Pipeline wie `importReference`) im PianoRoll-Button „Referenz“ | Code ✓ · Hör-/Master-Abgleich [T] |
+
+**Verifiziert gesamt:** tsc 0 · **429/429 Tests (48 Dateien)** · Build grün.
+Nicht in diesen 10 (unverändert offen): §13.3 (Undo/library), PR#2/#4, Chrome-only (OPFS/setSinkId), [T]-Backlog, H19-Rest, P6.4-Crossfade, P7.5, P8.5.
+
 **Weiterhin offen (mit Begründung), Stand nach Piano Roll + 5 Schritten + Deck-UX:**
-- **Code noch offen:** P5.4 MIDI-Recording-Workflow (Aufnahme→Pattern→Export), P6.2 Lernspiel-Erweiterungen (`catalog.ts`), P6.4 A/B-Preset-Vergleich, P7.1 Sync-Warteschlange/Retry (Online/Offline-Listener ✓), WakeLock-Haltung (Gate ✓, Halter fehlt), Audio-Latenz-Messung, kontextuelle Bibliotheks-Ressource für Composer/Jam/Academy (Architektur-Ziel; DJ-Kern ✓).
+- **Code noch offen:** P6.4-Crossfade (A/B steht), kontextuelle Bibliothek für die verbleibenden Stellen (Mastering-Referenz-Datei-Dialog existiert ✓; PianoRoll/Jam/Academy-Consumer ✓), PWA-Rest-Prüfung. *Erledigt in den letzten 10:* P5.4, P6.2 (2 Spiele), P7.1-Queue, WakeLock, Latenz-Erweiterung, Section-Semantik, Bibliothek-Consumer DJ/Composer/Jam/Academy.
 - **Nicht testbar hier [T]:** Mobile-DJ-Ein-Deck-Endlayout (Stacking ✓, Endabnahme = echtes Handy), Deck-UX/Touch/DnD-Abnahme, Fehlerbild-Echttest (Browser), Android-Hintergrund (setPositionState ✓, Gerätetest fehlt), MIDI-Clock-Gerätetest, Piano-Roll-Klick/Loop-Abnahme.
 - **Chrome-only:** P7.2 OPFS-Offline-Audio, P7.4 setSinkId-Gerätewahl.
 - **Blockiert/fremd:** Globales Undo + library-Änderungen (§13.3, 4 Dateien unverändert), PR#2/#4 (fremde Branches).

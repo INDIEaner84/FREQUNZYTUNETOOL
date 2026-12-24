@@ -13,7 +13,7 @@ import {
   type ScaleId,
 } from "@/lib/audio/creative";
 import { getAudioContext } from "@/lib/audio/render";
-import { toast, useApp } from "@/lib/store";
+import { toast, useApp , setSongContext, upsertSongsForTracks} from "@/lib/store";
 import { idb, type StoredJam } from "@/lib/storage";
 import {
   connect as driveConnect, deleteRemote, downloadJam, exportJamJson, getClientId, isConfigured as driveIsConfigured,
@@ -22,6 +22,7 @@ import {
 import { PRO_MAX_FREE_PROJECTS } from "@/lib/licensing";
 import { useLicense } from "@/lib/useLicense";
 import { Btn, Hint, Icon, Panel, ProGate, Segmented } from "@/ui/components";
+import { TrackPicker } from "@/ui/TrackPicker";
 
 /* ------------------------------------------------------------------ */
 /* Musiktheorie-Helfer                                                 */
@@ -141,6 +142,8 @@ const noteName = (midi: number) => `${NOTE_LABELS[((midi % 12) + 12) % 12]}${Mat
 export default function JamMachine() {
   const app = useApp();
   const activeA4 = app.masterTuningMode !== "original" ? app.masterTargetHz : 440.0;
+
+  const [begleitOpen, setBegleitOpen] = useState(false);
 
   const [rootPc, setRootPc] = useState(9); // A
   const [scale, setScale] = useState<ScaleId>("minor");
@@ -378,13 +381,19 @@ export default function JamMachine() {
     finally { setDriveBusy(false); }
   };
   const driveUpload = async () => {
+    const jam = buildJam();
     try {
       setDriveBusy(true);
-      const result = await uploadJam(buildJam());
+      const result = await uploadJam(jam);
       toast(result === "updated" ? "Jam im Drive aktualisiert (kein Doppel-Eintrag)." : "Jam zu Google Drive hochgeladen.", "ok");
       await refreshRemote();
     }
-    catch (e) { toast(`Upload fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err"); }
+    catch (e) {
+      // P7.1: statt Datenverlust in die Sync-Queue (Retry bei „online“)
+      const { enqueueUpload, queueSize } = await import("@/lib/syncQueue");
+      enqueueUpload(jam.id, jam.name);
+      toast(`Upload fehlgeschlagen (${e instanceof Error ? e.message : "Fehler"}) – wartet in Sync-Queue (#${queueSize()}).`, "err");
+    }
     finally { setDriveBusy(false); }
   };
   const driveDownload = async (fileId: string) => {
@@ -464,6 +473,22 @@ export default function JamMachine() {
       {/* ============================================================ */}
       <Panel title={`Akkord-Engine · ${NOTE_LABELS[rootPc]} ${SCALE_DEFS[scale].label} · A4 ${activeA4.toFixed(1)} Hz`}
         icon="note" tone="text-amber">
+      <div className="px-3.5 pb-1 flex flex-wrap items-center gap-2">
+        <Btn className="h-7 text-[11px]" onClick={() => setBegleitOpen(true)} title="UX: Begleittrack aus der Bibliothek als Song-Anker">Begleittrack wählen</Btn>
+        {app.songContext.songId && <span className="text-[10px] text-dim">· Song verankert</span>}
+        {begleitOpen && (
+          <TrackPicker target="A" tracks={app.playlist}
+            onPick={(i) => {
+              const pt = app.playlist[i];
+              if (pt) {
+                if (!pt.songId) void upsertSongsForTracks([pt], [`file:${pt.name}`]);
+                setSongContext(pt.songId ?? `file:${pt.name}`);
+              }
+              setBegleitOpen(false);
+            }}
+            onClose={() => setBegleitOpen(false)} />
+        )}
+      </div>
         <div className="p-3.5 grid gap-3">
           {keyControls}
           <div className="grid gap-3 lg:grid-cols-2">

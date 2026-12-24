@@ -832,6 +832,26 @@ export async function importReference(file: File): Promise<void> {
 
 export function setRefOptions(o: RefMatchOptions): void { set({ refOptions: o }); }
 
+/**
+ * UX (Owner): „Composer → Audio-Referenz laden“ – Referenz direkt aus der
+ * Bibliothek (PlaylistTrack), ohne Datei-Dialog. Gleiche Analyse-Pipeline
+ * wie importReference (nur ohne Decode – Kanäle sind bereits berechnet).
+ */
+export function setReferenceFromTrack(track: PlaylistTrack): void {
+  try {
+    const analysis = analyzeAudio(track.channels, track.sampleRate);
+    const reference: RefState = {
+      name: track.name, channels: track.channels, sampleRate: track.sampleRate,
+      peaks: computeWavePeaks(track.channels, 1600), analysis,
+    };
+    player.setVariantData("reference", track.channels, track.sampleRate, analysis.integratedLufs);
+    set({ reference, refAnalyzing: false });
+    toast(`Referenz aus der Bibliothek: „${track.name}“ (${analysis.integratedLufs.toFixed(1)} LUFS).`);
+  } catch (e) {
+    toast(`Referenz fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
 export function applyReferenceMatching(): void {
   const { track, reference, refOptions } = state;
   if (!track?.analysis || !reference) return;

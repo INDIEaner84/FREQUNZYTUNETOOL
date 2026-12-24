@@ -175,6 +175,30 @@ export function currentVersion(p: ComposerProject, patternId: string): PatternVe
   return pat.versions[pat.currentVersion];
 }
 
+/**
+ * P5.4: Take → Pattern (Aufnahme→Pattern). Hängt das Take als NEUES Pattern
+ * mit ERSTER Version an – das Take selbst bleibt unverändert (nichts gelöscht).
+ * Bars-Schätzung aus den Events (Take speichert kein Loop-Timing, ehrlich gerundet).
+ */
+export function takeToPattern(
+  p: ComposerProject,
+  takeId: string,
+  name: string,
+  kind: PatternKind = "melody",
+  now = Date.now(),
+): ComposerProject {
+  const take = p.takes.find((t) => t.id === takeId);
+  if (!take || take.events.length === 0) return p;
+  const tempo = p.meta.tempo > 0 ? p.meta.tempo : 100;
+  const timeSigNum = p.meta.timeSigNum > 0 ? p.meta.timeSigNum : 4;
+  const beatMs = 60000 / tempo;
+  const maxAt = take.events.reduce((m, e) => Math.max(m, e.at), 0);
+  const bars = Math.max(1, Math.round(maxAt / (beatMs * 4 * timeSigNum)) || 1);
+  const pattern = createPattern(kind, name, now);
+  const withPattern = addPattern(p, pattern, now);
+  return appendPatternVersion(withPattern, pattern.id, take.events, { quantized: take.quantized, bars }, now);
+}
+
 /** Take ans Projekt anhängen (immutable). */
 export function addTake(p: ComposerProject, take: MidiTake, now = Date.now()): ComposerProject {
   return { ...p, takes: [...p.takes, take], updatedAt: now };

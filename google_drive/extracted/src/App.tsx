@@ -16,6 +16,7 @@ import {
   importFile, loadDemoTrack, player, setExperienceMode, setGlobalMono,
   setHelpLevel, setLearningTourStep, setPage, setProfile, setShowWelcomeAssistant,
   startMastering, stopPlayback, togglePlay, useApp, type ExperienceMode, type PageId,
+  liveDj,
 } from "./lib/store";
 import { AmbientBackdrop, AudioHorizon, EqBars } from "./ui/Ambient";
 import { Icon, Led, Toasts } from "./ui/components";
@@ -32,6 +33,7 @@ import Capture from "./pages/Capture";
 import CreativeMode from "./pages/CreativeMode";
 import PianoRoll from "./pages/PianoRoll";
 import { SuggestionOverlay } from "./ui/SuggestionOverlay";
+import { acquireWakeLock, releaseWakeLock } from "./lib/wakeLock";
 import HelpCenter from "./pages/HelpCenter";
 import Mastering from "./pages/Mastering";
 import MusicPage from "./pages/MusicPage";
@@ -229,6 +231,20 @@ export default function App() {
 
   const qa = app.master ? qaOverall(app.master.qa) : null;
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  // P2.6: WakeLock-Haltung solange Studio- oder DJ-Wiedergabe läuft (2-s-Abtastung).
+  useEffect(() => {
+    const check = () => {
+      const djPlaying = liveDj.getSnapshot().playing;
+      const on = app.playing || djPlaying;
+      void (on ? acquireWakeLock() : Promise.resolve()).then(() => {
+        if (!on) releaseWakeLock();
+      });
+    };
+    check();
+    const iv = window.setInterval(check, 2000);
+    return () => { window.clearInterval(iv); releaseWakeLock(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.playing]);
   const [title, subtitle] = TITLES[app.page];
   const anyLoopPlaying = app.loopSlots.some((s) => s.playing || s.recording);
   const somethingPlaying = app.playing || app.dj.playing || app.playgroundRunning || anyLoopPlaying;

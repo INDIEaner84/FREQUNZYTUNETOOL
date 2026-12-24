@@ -7,23 +7,34 @@
  *  - Klang: bestehender creativeSynth (keine zweite Audio-Engine).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { creativeSynth } from "@/lib/audio/creative";
+import { creativeSynth, type SynthVoiceId } from "@/lib/audio/creative";
 import { idb } from "@/lib/storage";
 import type { ComposerProject, Pattern } from "@/lib/composer/projectModel";
 import {
   activeVersion, loopMsOf, noteAt, pitchRange, playbackQueue, rollSteps,
   stepVersionPointer, toggleNoteAt,
 } from "@/lib/pianoRoll";
+import { takeToPattern } from "@/lib/composer/projectModel";
+import { exportMidi } from "@/lib/composer/midiExport";
 import { Icon, Panel, Segmented, Btn } from "@/ui/components";
-import { toast } from "@/lib/store";
+import { setReferenceFromTrack, toast, useApp } from "@/lib/store";
+import { TrackPicker } from "@/ui/TrackPicker";
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteLabel = (n: number): string => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
 
 export default function PianoRoll() {
+  const app = useApp();
+  const appPlaylist = app.playlist;
   const [project, setProject] = useState<ComposerProject | null>(null);
   const [patternId, setPatternId] = useState("");
   const [playing, setPlaying] = useState(false);
+  const [takeId, setTakeId] = useState("");
+  /** P6.4: Stimmen-A/B (Vergleich beim Anspielen; Crossfade folgt – Monosynth). */
+  const [voiceA, setVoiceA] = useState<SynthVoiceId>("keys");
+  const [voiceB, setVoiceB] = useState<SynthVoiceId>("pad");
+  const [voiceSlot, setVoiceSlot] = useState<"A" | "B">("A");
+  const [refPickerOpen, setRefPickerOpen] = useState(false);
   const [octaveView, setOctaveView] = useState<"auto" | "low" | "high">("auto");
   const timersRef = useRef<number[]>([]);
 
@@ -60,6 +71,10 @@ export default function PianoRoll() {
     void idb.putComposer(next).catch(() => { /* still – UI bleibt */ });
   }, []);
 
+  const applyVoice = useCallback(() => {
+    creativeSynth.setVoice(voiceSlot === "A" ? voiceA : voiceB);
+  }, [voiceSlot, voiceA, voiceB]);
+
   const onCell = useCallback((note: number, step: number) => {
     if (!project || !pattern) return;
     const existing = noteAt(events, note, step, tempo);
@@ -68,9 +83,38 @@ export default function PianoRoll() {
     if (existing) {
       // entfernte Note leise quittieren
     } else {
+      applyVoice();
       creativeSynth.noteOn(note, 0.8, 0.4);
     }
-  }, [project, pattern, events, tempo, commit]);
+  }, [project, pattern, events, tempo, commit, applyVoice]);
+
+  /** P5.4: Take → eigenes Pattern (immutable, Take bleibt). */
+  const onTakeToPattern = useCallback(() => {
+    if (!project || !takeId) return;
+    const take = project.takes.find((t) => t.id === takeId);
+    const next = takeToPattern(project, takeId, `Pattern aus Take ${takeId.replace(/^take-\d+-/, "")}`);
+    if (next === project) return;
+    commit(next);
+    const created = next.patterns[next.patterns.length - 1];
+    if (created) setPatternId(created.id);
+    setTakeId("");
+    toast(`Take → Pattern „${created?.name ?? ""}“ (${take?.events.length ?? 0} Noten). Take bleibt erhalten.`);
+  }, [project, takeId, commit]);
+
+  /** P5.4: Aktuelles Pattern als .mid exportieren (bestehender midiExport). */
+  const onExportMidi = useCallback(() => {
+    if (!pattern || !ver || ver.events.length === 0 || !project) return;
+    const bytes = exportMidi([{ name: pattern.name, events: ver.events }], tempo);
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const blob = new Blob([ab], { type: "audio/midi" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${pattern.name.replace(/[^\w\-]+/g, "_") || "pattern"}.mid`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`MIDI exportiert: ${a.download} (${ver.events.length} Noten).`);
+  }, [pattern, ver, project, tempo]);
 
   const undo = useCallback(() => {
     if (!project || !pattern) return;
@@ -95,6 +139,7 @@ export default function PianoRoll() {
     const schedule = () => {
       for (const e of queue) {
         const t = window.setTimeout(() => {
+          applyVoice();
           creativeSynth.noteOn(e.note, Math.max(0.2, Math.min(1, e.vel / 127)), 0.35);
         }, e.at + cycle * loop);
         timersRef.current.push(t);
@@ -108,7 +153,7 @@ export default function PianoRoll() {
       if (cycle > 100) stopLoop();
     }, loop);
     timersRef.current.push(rep);
-  }, [pattern, events, bars, tempo, project, playing, stopLoop]);
+  }, [pattern, events, bars, tempo, project, playing, stopLoop, applyVoice]);
 
   useEffect(() => () => stopLoop(), [stopLoop]);
 
@@ -129,6 +174,28 @@ export default function PianoRoll() {
                 ))}
               </select>
             )}
+            <Btn className="h-7 text-[11px]" title="UX: Audio-Referenz aus der Bibliothek laden (Owner: Composer → Referenz)"
+              onClick={() => setRefPickerOpen(true)}>
+              Referenz
+            </Btn>
+            {project && project.takes.length > 0 && (
+              <>
+                <select aria-label="Take wählen" value={takeId}
+                  onChange={(e) => setTakeId(e.target.value)}
+                  className="num text-[11px] bg-panel2 border border-line rounded px-2 h-7 text-ink">
+                  <option value="">Take…</option>
+                  {project.takes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Take {t.id.replace(/^take-\d+-/, "")} ({t.events.length} N.)
+                    </option>
+                  ))}
+                </select>
+                <Btn className="h-7 text-[11px]" disabled={!takeId} title="P5.4: Take als neues Pattern übernehmen (Take bleibt erhalten)"
+                  onClick={onTakeToPattern}>
+                  → Pattern
+                </Btn>
+              </>
+            )}
             <Segmented small value={octaveView} onChange={(v) => setOctaveView(v as "auto" | "low" | "high")}
               options={[{ id: "low", label: "Tief" }, { id: "auto", label: "Auto" }, { id: "high", label: "Hoch" }]} />
             <Btn className="h-7 text-[11px]" onClick={undo} disabled={!pattern || (pattern?.currentVersion ?? 0) === 0}
@@ -139,6 +206,27 @@ export default function PianoRoll() {
               onClick={() => (playing ? stopLoop() : startLoop())}
               disabled={!pattern || events.length === 0}>
               {playing ? "■ Stopp" : "▶ Loop"}
+            </Btn>
+            <span className="flex items-center gap-1 text-[10px] text-dim" title="P6.4: Stimmen-A/B – Vergleich beim Anspielen (Crossfade folgt)">
+              <select aria-label="Stimme A" value={voiceA} onChange={(e) => setVoiceA(e.target.value as SynthVoiceId)}
+                className="num text-[10.5px] bg-panel2 border border-line rounded px-1 h-7 text-ink">
+                {(["keys", "pad", "bass", "bell"] as SynthVoiceId[]).map((v) => <option key={v} value={v}>A: {v}</option>)}
+              </select>
+              <select aria-label="Stimme B" value={voiceB} onChange={(e) => setVoiceB(e.target.value as SynthVoiceId)}
+                className="num text-[10.5px] bg-panel2 border border-line rounded px-1 h-7 text-ink">
+                {(["keys", "pad", "bass", "bell"] as SynthVoiceId[]).map((v) => <option key={v} value={v}>B: {v}</option>)}
+              </select>
+              <button type="button" onClick={() => setVoiceSlot((s2) => (s2 === "A" ? "B" : "A"))}
+                className={`num text-[10.5px] px-1.5 h-7 rounded border transition ${
+                  voiceSlot === "A" ? "border-teal text-teal bg-teal/10" : "border-amber text-amber bg-amber/10"
+                }`} title="Aktive Stimme umschalten">
+                {voiceSlot}
+              </button>
+            </span>
+            <Btn className="h-7 text-[11px]" onClick={onExportMidi}
+              disabled={!pattern || events.length === 0}
+              title="Aktuelles Pattern als Standard-MIDI exportieren">
+              .mid
             </Btn>
           </div>
         }>
@@ -201,6 +289,15 @@ export default function PianoRoll() {
       <p className="text-[10px] text-dim">
         Klang über den bestehenden Kreativ-Synth; Wiedergabe nicht im Song-Transport eingebunden (offen).
       </p>
+      {refPickerOpen && (
+        <TrackPicker target="A" tracks={appPlaylist}
+          onPick={(i) => {
+            const pt = appPlaylist[i];
+            if (pt) setReferenceFromTrack(pt);
+            setRefPickerOpen(false);
+          }}
+          onClose={() => setRefPickerOpen(false)} />
+      )}
     </div>
   );
 }

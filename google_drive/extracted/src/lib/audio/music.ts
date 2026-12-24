@@ -12,6 +12,28 @@ export interface Section {
   rmsDb: number; centroid: number; onsetRate: number;
 }
 
+/**
+ * Semantische Lesart eines Abschnitts (P/Section-Semantik): aus Position,
+ * Lautstärke und Transientendichte – HEURISTISCH, ergänzt das generische
+ * Cluster-Label („Abschnitt A“), ersetzt es nicht.
+ */
+export function semanticSectionLabel(sections: readonly Section[], idx: number): string {
+  const sec = sections[idx];
+  if (!sec) return "";
+  const total = sections.length;
+  const prev = idx > 0 ? sections[idx - 1] : null;
+  const energy = sec.rmsDb;
+  const dense = sec.onsetRate;
+  if (idx === 0) return energy > -28 && dense > 1.5 ? "Intro-Beat" : "Intro";
+  if (idx === total - 1) return energy < -30 ? "Outro (Ausfade)" : "Outro";
+  if (dense >= 3.5 && energy > -22) return "Drop / Peak";
+  if (prev && energy - prev.rmsDb > 3 && dense >= prev.onsetRate) return "Build";
+  if (prev && prev.rmsDb - energy > 3) return "Break / Drop-Aus";
+  if (dense < 1.2) return "Break / Ruhe";
+  if (energy < -26) return "Part (leise)";
+  return "Part";
+}
+
 /** Auto-Cue wie er von der Analyse erzeugt wird (Intro + deutliche Sprünge). */
 export interface AutoCue {
   label: string;

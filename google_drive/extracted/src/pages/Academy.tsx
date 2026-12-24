@@ -13,8 +13,12 @@ import {
   ACADEMY_EXERCISES, exerciseById, pitchScoreResult, sequenceScoreResult,
   type AcademyExercise,
 } from "@/lib/learning/catalog";
-import { loadLearningFromStore, recordLearningAttempt, recommendNextExercise, useApp } from "@/lib/store";
+import {
+  loadLearningFromStore, recordLearningAttempt, recommendNextExercise, useApp,
+  setSongContext, upsertSongsForTracks,
+} from "@/lib/store";
 import { Btn, Hint, Panel } from "@/ui/components";
+import { TrackPicker } from "@/ui/TrackPicker";
 
 const INSTRUMENT_LABELS: Record<string, string> = {
   piano: "Klavier",
@@ -143,12 +147,15 @@ function ExerciseRunner({ ex, midiNote$ }: {
   if (ex.id === "timing_beat") return <TimingGame ex={ex} midiNote$={midiNote$} />;
   if (ex.id === "pitch_match") return <PitchGame ex={ex} midiNote$={midiNote$} />;
   if (ex.id === "seq_memory") return <SeqGame ex={ex} midiNote$={midiNote$} />;
+  if (ex.id === "wrong_note") return <WrongNoteGame ex={ex} midiNote$={midiNote$} />;
+  if (ex.id === "instrument_detect") return <InstrumentGame ex={ex} />;
   return null;
 }
 
 function ProgressPanel({ exerciseId }: { exerciseId: string }) {
   const app = useApp();
   const rec = app.learningState.progress[exerciseId];
+  const [songPickerOpen, setSongPickerOpen] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-3 num text-[10.5px] text-mut mt-3 pt-3 border-t border-line/60">
       <span>Fortschritt:</span>
@@ -162,6 +169,19 @@ function ProgressPanel({ exerciseId }: { exerciseId: string }) {
         </>
       )}
       {app.songContext.songId && <span className="text-dim">· wird am Song verankert</span>}
+      <Btn className="h-7 text-[11px]" onClick={() => setSongPickerOpen(true)}>Übungssong wählen</Btn>
+      {songPickerOpen && (
+        <TrackPicker target="A" tracks={app.playlist}
+          onPick={(i) => {
+            const pt = app.playlist[i];
+            if (pt) {
+              if (!pt.songId) void upsertSongsForTracks([pt], [`file:${pt.name}`]);
+              setSongContext(pt.songId ?? `file:${pt.name}`);
+            }
+            setSongPickerOpen(false);
+          }}
+          onClose={() => setSongPickerOpen(false)} />
+      )}
     </div>
   );
 }
@@ -388,6 +408,186 @@ function SeqGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current:
             {last.feedback.map((f) => <li key={f}>· {f}</li>)}
           </ul>
         </div>
+      )}
+      <ProgressPanel exerciseId={ex.id} />
+    </Panel>
+  );
+}
+
+
+/* ---------------- P6.2a: Falscher Ton (regelbasiert, aus der Tonart) ------- */
+
+const MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_SCALE = [0, 2, 3, 5, 7, 8, 10];
+
+function scalePcs(keyPc: number, mode: "Dur" | "Moll"): number[] {
+  const base = mode === "Moll" ? MINOR_SCALE : MAJOR_SCALE;
+  return base.map((x) => (keyPc + x) % 12);
+}
+
+function WrongNoteGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current: ((n: number) => void) | null } }) {
+  const app = useApp();
+  const level = app.learningState.progress[ex.id]?.level ?? ex.level;
+  const music = app.track?.music ?? null;
+  const keyPc = music?.keyPc ?? 0;
+  const keyMode = music?.keyMode ?? "Dur";
+  const keyName = music ? `${music.keyName} ${music.keyMode}` : "C Dur (Standard – Studio-Track analysieren für echte Tonart)";
+  const count = Math.min(7, 4 + Math.floor((level - 1) / 2)); // 4–7 Töne
+  const [notes, setNotes] = useState<{ pc: number; midi: number; isWrong: boolean }[]>([]);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [score, setScore] = useState<number | null>(null);
+
+  // MIDI-Keyboard: gespielte Note = Auswahl (während Runde offen)
+  useEffect(() => {
+    midiNote$.current = (n) => {
+      const target = notes.find((x) => x.midi === n);
+      if (target) pick(target);
+    };
+    return () => { midiNote$.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, score]);
+
+  const build = () => {
+    const scale = scalePcs(keyPc, keyMode);
+    const wrongPc = (keyPc + (scale.includes(6) ? 1 : 6)) % 12; // Tritonus/b2 außerhalb der Skala
+    const seq: { pc: number; midi: number; isWrong: boolean }[] = [];
+    const used = new Set<number>();
+    while (seq.length < count - 1) {
+      const pc = scale[Math.floor(Math.random() * scale.length)]!;
+      if (used.has(pc)) continue;
+      used.add(pc);
+      seq.push({ pc, midi: 48 + pc + 12, isWrong: false });
+    }
+    seq.push({ pc: wrongPc, midi: 48 + wrongPc + 12, isWrong: true });
+    // mischen
+    for (let i = seq.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [seq[i], seq[j]] = [seq[j]!, seq[i]!];
+    }
+    setNotes(seq);
+    setPicked(null);
+    setScore(null);
+  };
+
+  const pick = (n: { pc: number; midi: number; isWrong: boolean }) => {
+    if (score !== null) return;
+    creativeSynth.noteOn(n.midi, 0.7, 0.35);
+    const ok = n.isWrong;
+    setPicked(n.pc);
+    setScore(ok ? 100 : 0);
+    recordLearningAttempt(ex.id, ok ? 100 : 0);
+  };
+
+  return (
+    <Panel title="Falscher Ton" right={<span className="num text-[10.5px] text-dim">Stufe {level} · {count} Töne</span>}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Btn kind="primary" onClick={build}>▶ Neue Runde</Btn>
+        <span className="text-[11.5px] text-mut">
+          {notes.length === 0 && `Klicke den Ton, der nicht zu ${keyName} gehört.`}
+          {notes.length > 0 && score === null && "Höre dir die Töne an (Klick zum Anspielen) und wähle den Fremdklang."}
+          {score !== null && (score === 100 ? "✓ Treffer – der Fremdklang war richtig erkannt." : `✕ Nicht der Fremdklang. Zu ${keyName} gehört die Skala ohne ${picked !== null ? NOTE_NAMES[picked % 12] : "?"}.`)}
+        </span>
+      </div>
+      {notes.length > 0 && (
+        <div className="flex flex-wrap gap-2 mt-3">
+          {notes.map((n, i) => (
+            <button key={`${n.pc}-${i}`} type="button" onClick={() => pick(n)}
+              className={`px-3 py-2 rounded border text-[12px] num transition ${
+                picked === n.pc
+                  ? n.isWrong ? "border-teal bg-teal/15 text-teal" : "border-red bg-red/10 text-red"
+                  : "border-line bg-panel2 text-ink hover:border-amber"
+              }`}>
+              {NOTE_NAMES[n.pc % 12]}
+            </button>
+          ))}
+        </div>
+      )}
+      {score !== null && (
+        <div className="mt-3 text-[12.5px]">
+          <span className={score === 100 ? "text-teal" : "text-red"}>{score} Punkte · Tonart {keyName}</span>
+        </div>
+      )}
+      <ProgressPanel exerciseId={ex.id} />
+    </Panel>
+  );
+}
+
+/* ---------------- P6.2b: Klangquelle lesen (echte Messwerte + Heuristik) --- */
+
+function InstrumentGame({ ex }: { ex: AcademyExercise }) {
+  const app = useApp();
+  const level = app.learningState.progress[ex.id]?.level ?? ex.level;
+  const music = app.track?.music ?? null;
+  const analysis = app.track?.analysis ?? null;
+  const hyps = music?.instruments ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const [score, setScore] = useState<number | null>(null);
+
+  const ready = !!music && !!analysis && hyps.length >= 2;
+  const answer = hyps[0]?.name ?? "";
+  const options = (() => {
+    if (!ready) return [];
+    const distract = ["Schlagzeug / Percussion", "Bass", "Harmonisches Instrument (Keys/Gitarre/Synth)", "Flächen / Pads", "Gesang (unklar)"]
+      .filter((x) => x !== answer);
+    const pickedOpts = [answer, ...distract.slice(0, Math.min(3, level >= 4 ? 3 : 2))];
+    return pickedOpts.sort(() => Math.random() - 0.5);
+  })();
+
+  const pick = (name: string) => {
+    if (score !== null || !ready) return;
+    const ok = name === answer;
+    setPicked(name);
+    setScore(ok ? 100 : 0);
+    recordLearningAttempt(ex.id, ok ? 100 : 0);
+  };
+
+  return (
+    <Panel title="Klangquelle lesen" right={<span className="num text-[10.5px] text-dim">Stufe {level}</span>}>
+      {!ready ? (
+        <p className="text-[11.5px] text-dim">
+          Braucht einen analysierten Studio-Track mit mindestens zwei Klangquellen-Hypothesen
+          (Import → Analyse). Dann erscheinen hier echte Messwerte.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 num text-[10.5px]">
+            <div className="border border-line rounded px-2 py-1.5 bg-panel2">
+              <div className="text-dim">Onsets</div>
+              <div className="text-ink">{music!.onsetRate.toFixed(1)}/s</div>
+            </div>
+            <div className="border border-line rounded px-2 py-1.5 bg-panel2">
+              <div className="text-dim">Schwerpunkt</div>
+              <div className="text-ink">{Math.round(analysis!.spectralCentroid)} Hz</div>
+            </div>
+            <div className="border border-line rounded px-2 py-1.5 bg-panel2">
+              <div className="text-dim">Flatness</div>
+              <div className="text-ink">{analysis!.spectralFlatnessDb.toFixed(1)} dB</div>
+            </div>
+            <div className="border border-line rounded px-2 py-1.5 bg-panel2">
+              <div className="text-dim">Regelmäßigkeit</div>
+              <div className="text-ink">{Math.round(music!.regularity * 100)} %</div>
+            </div>
+          </div>
+          <p className="text-[11.5px] text-mut mt-2">Welche Klangquelle dominiert laut Heuristik?</p>
+          <div className="flex flex-wrap gap-2 mt-1">
+            {options.map((o) => (
+              <button key={o} type="button" disabled={score !== null} onClick={() => pick(o)}
+                className={`px-3 py-2 rounded border text-[11.5px] transition ${
+                  picked === o
+                    ? o === answer ? "border-teal bg-teal/15 text-teal" : "border-red bg-red/10 text-red"
+                    : "border-line bg-panel2 text-ink hover:border-amber disabled:opacity-60"
+                }`}>
+                {o}
+              </button>
+            ))}
+          </div>
+          {score !== null && (
+            <div className="mt-3 text-[11.5px]">
+              <span className={score === 100 ? "text-teal" : "text-red"}>{score} Punkte</span>
+              <span className="text-mut"> · Basis: {hyps[0]?.basis ?? "–"} (Heuristik ohne Modell)</span>
+            </div>
+          )}
+        </>
       )}
       <ProgressPanel exerciseId={ex.id} />
     </Panel>

@@ -76,5 +76,18 @@ applyHashRoute();
 
 // P7.1: Online/Offline-Transparenz – der Nutzer sieht den Verbindungszustand.
 import { toast as appToast } from "@/lib/store";
-window.addEventListener("online", () => appToast("Verbindung wiederhergestellt."));
+window.addEventListener("online", () => {
+  appToast("Verbindung wiederhergestellt.");
+  // P7.1: wartende Sync-Warteschlange leeren (best effort, kein Hintergrundzwang)
+  void (async () => {
+    try {
+      const { flushQueue, queueSize } = await import("@/lib/syncQueue");
+      const { idb } = await import("@/lib/storage");
+      if (queueSize() > 0) {
+        const r = await flushQueue(await idb.listJams());
+        if (r.uploaded > 0) appToast(`Sync-Queue: ${r.uploaded} Jam(s) hochgeladen.`);
+      }
+    } catch { /* still – Queue bleibt für nächsten Versuch */ }
+  })();
+});
 window.addEventListener("offline", () => appToast("Offline – lokale Daten bleiben nutzbar."));

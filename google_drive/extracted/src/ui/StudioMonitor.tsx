@@ -20,6 +20,8 @@ interface MonitorData {
   sampleRate: number;
   baseLatencyMs: number | null;
   outputLatencyMs: number | null;
+  /** Geschätzter Wiedergabe-Rückstand (ctx.currentTime − outputTimestamp.contextTime), Chrome-only sonst null. */
+  playbackLagMs: number | null;
   frameMs: number;
   fps: number;
   heapUsedMb: number | null;
@@ -36,6 +38,7 @@ interface MonitorData {
 
 const EMPTY: MonitorData = {
   ctxState: "–", sampleRate: 0, baseLatencyMs: null, outputLatencyMs: null,
+  playbackLagMs: null,
   frameMs: 0, fps: 0, heapUsedMb: null, heapLimitMb: null, activeSources: [],
   workletSupported: false, recording: false, swState: "–", online: true,
   usage: null, quota: null, storagePersisted: null,
@@ -80,12 +83,22 @@ export function StudioMonitor() {
       let sampleRate = 0;
       let baseLatencyMs: number | null = null;
       let outputLatencyMs: number | null = null;
+      let playbackLagMs: number | null = null;
       try {
         const ctx = getAudioContext();
         ctxState = ctx.state;
         sampleRate = ctx.sampleRate;
         baseLatencyMs = typeof ctx.baseLatency === "number" ? ctx.baseLatency * 1000 : null;
         outputLatencyMs = typeof ctx.outputLatency === "number" ? ctx.outputLatency * 1000 : null;
+        // Latenz-Ergänzung: realer Wiedergabe-Rückstand (ctx.currentTime − contextTime), Chrome-only sonst null
+        try {
+          const ext = ctx as AudioContext & { getOutputTimestamp?: () => { contextTime?: number } };
+          const ts = typeof ext.getOutputTimestamp === "function" ? ext.getOutputTimestamp() : null;
+          if (ts && typeof ts.contextTime === "number" && ts.contextTime > 0) {
+            const lag = (ctx.currentTime - ts.contextTime) * 1000;
+            playbackLagMs = lag >= 0 && lag < 5000 ? Math.round(lag * 10) / 10 : null;
+          }
+        } catch { playbackLagMs = null; }
       } catch { /* AudioContext nicht verfügbar */ }
 
       const perfMem = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
@@ -99,7 +112,7 @@ export function StudioMonitor() {
       if (a.recording) activeSources.push("Session-REC");
 
       setData((prev) => ({
-        ctxState, sampleRate, baseLatencyMs, outputLatencyMs,
+        ctxState, sampleRate, baseLatencyMs, outputLatencyMs, playbackLagMs,
         frameMs: avgFrame,
         fps: avgFrame > 0 ? 1000 / avgFrame : 0,
         heapUsedMb: perfMem ? perfMem.usedJSHeapSize / 1048576 : null,
@@ -182,10 +195,11 @@ export function StudioMonitor() {
                 <div className="num text-ink font-semibold">{data.sampleRate ? `${(data.sampleRate / 1000).toFixed(1)} kHz` : "–"}</div>
               </div>
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
-                <div className="text-[9px] uppercase tracking-wider text-dim">Latenz (base / output)</div>
+                <div className="text-[9px] uppercase tracking-wider text-dim">Latenz (base / output / Wiedergabe)</div>
                 <div className="num text-ink font-semibold">
                   {data.baseLatencyMs !== null ? `${data.baseLatencyMs.toFixed(1)} ms` : "–"}
                   <span className="text-dim"> / {data.outputLatencyMs !== null ? `${data.outputLatencyMs.toFixed(1)} ms` : "–"}</span>
+                  <span className="text-dim"> / {data.playbackLagMs !== null ? `${data.playbackLagMs.toFixed(1)} ms` : "– (Browser)"}</span>
                 </div>
               </div>
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">

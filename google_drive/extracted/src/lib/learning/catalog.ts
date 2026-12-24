@@ -48,6 +48,22 @@ export const ACADEMY_EXERCISES: readonly AcademyExercise[] = [
     howTo: "Merke dir die gezeigte Tastenfolge und spiele sie nach. Bewertet über scoreSequence (indexweise Trefferquote).",
   },
   {
+    id: "wrong_note",
+    instrument: "eartraining",
+    title: "Falscher Ton",
+    level: 3,
+    status: "spielbar",
+    howTo: "Eine Tonfolge aus der Tonart wird gezeigt – einer der Töne gehört NICHT dazu. Klicke den Fremdklang. Bewertet über Treffer (100/0), Feedback nennt die Tonart.",
+  },
+  {
+    id: "instrument_detect",
+    instrument: "sounddesign",
+    title: "Klangquelle lesen",
+    level: 4,
+    status: "spielbar",
+    howTo: "Echte Messwerte (Onsets/s, Schwerpunkt, Flatness) eines Studio-Tracks + Hypothesen-Heuristik – wähle die dominierende Klangquelle. Ohne trainiertes Modell; Antwort = beste Hypothese inkl. Basis-Text.",
+  },
+  {
     id: "sounddesign_recon",
     instrument: "sounddesign",
     title: "Klang nachbauen",
