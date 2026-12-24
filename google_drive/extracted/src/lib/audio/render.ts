@@ -274,6 +274,13 @@ export class Player {
     return v ? v.channels[0].length / v.sampleRate : 0;
   }
 
+  /** A/B-Nachweis: welche Variante liegt in welcher Lautheit im Player? */
+  variantInfo(id: VariantId): { sampleRate: number; integratedLufs: number; samples: number } | null {
+    const v = this.variants.get(id);
+    if (!v || !v.channels[0]) return null;
+    return { sampleRate: v.sampleRate, integratedLufs: v.integratedLufs, samples: v.channels[0].length };
+  }
+
   trimDb(id: VariantId): number {
     const v = this.variants.get(id);
     if (!v || !this.matchLoudness) return 0;

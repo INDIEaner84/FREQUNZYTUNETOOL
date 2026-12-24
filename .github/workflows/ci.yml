@@ -67,6 +67,15 @@ jobs:
       - name: Run DSP, licensing & UI tests
         run: npm test
 
+      - name: End-to-End-Härtung (Mastering-Pipeline, Fehlerfälle, Neustart)
+        run: npx vitest run src/lib/__tests__/mastering.e2e.test.ts
+
+      - name: Mutationstest der reparierten Logik (muss 100 % getötet sein)
+        run: node tools/mutation-check.mjs
+
+      - name: i18n-Coverage (DE/EN muss vollständig sein)
+        run: node tools/i18n-coverage.mjs
+
       - name: Production build (single file)
         run: npm run build
 

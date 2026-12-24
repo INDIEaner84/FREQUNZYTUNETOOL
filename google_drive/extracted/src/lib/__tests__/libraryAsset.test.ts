@@ -53,6 +53,13 @@ describe("Bibliothek → Mastering (Asset-ID)", () => {
     expect(prepareLibraryTransfer(asset, null).reusedAnalysis).toBe(false);
   });
 
+  it("lehnt Titel ohne nutzbare Audiodaten ab, statt leere Kopien zu erzeugen", () => {
+    const asset = makeAsset();
+    expect(() => prepareLibraryTransfer({ ...asset, channels: [] }, null)).toThrow();
+    expect(() => prepareLibraryTransfer({ ...asset, sampleRate: 0 }, null)).toThrow();
+    expect(() => prepareLibraryTransfer({ ...asset, channels: [new Float32Array(0)] }, null)).toThrow();
+  });
+
   it("schreibt den Masteringstatus an den Titel (Analyse + Master zusammen)", () => {
     const status = buildMasterStatus({
       lufs: -14.2, truePeakDb: -1.0, versionId: "mv_1", profile: "warm", qaStatus: "PASS", at: 1234,

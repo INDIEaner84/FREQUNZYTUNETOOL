@@ -1,0 +1,44 @@
+# Mutationstest-Bericht — Mastering-Reparatur
+
+Erzeugt von `tools/mutation-check.mjs` (deterministisch, ohne Netzwerk/Dev-Abhängigkeiten).
+Jede Mutation entfernt genau eine reparierte Regel; „getötet" heißt, dass ein echter
+Unit-/Integrations-/E2E-Test rot wurde.
+
+**Mutations-Score: 100 % (19/19 getötet)**
+
+Keine überlebenden Mutanten.
+
+| ID | Bereich | Mutierte Regel | Datei | Ergebnis |
+|---|---|---|---|---|
+| NORM-OFF | B | Normalisierung verstärkt auch ohne Freigabe | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| NORM-CEILING | B | Normalisierung ignoriert die True-Peak-Reserve | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| NORM-SILENCE | B | Stille/kein Messwert wird hochgezogen | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| EXPORT-NORM | B | Export normalisiert immer, auch ohne Schalter | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| CLIP-HARD | B | harte Clips werden nicht als kritisch erkannt | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| NEUTRAL-COMP | B | isSignalNeutral ignoriert den Kompressor | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| SANITIZE-CLAMP | C | gespeicherte Pegel werden nicht begrenzt | `src/lib/audio/gainStaging.ts` | ✅ getötet |
+| GAIN01-GATE | B | Regel-Engine hebt den Pegel ohne Freigabe an | `src/lib/audio/rules.ts` | ✅ getötet |
+| PROFILE-COMP | B | Profilschalter werden ignoriert, Kompressor immer an | `src/lib/audio/rules.ts` | ✅ getötet |
+| PROFILE-LIMITER | B | Limiter ist immer an, auch im Neutral-Profil | `src/lib/audio/rules.ts` | ✅ getötet |
+| ASSET-ID | A | Übergabe verliert die Asset-ID | `src/lib/libraryAsset.ts` | ✅ getötet |
+| ASSET-COPY | A | Bibliotheks-Audio wird per Referenz statt Kopie verarbeitet | `src/lib/libraryAsset.ts` | ✅ getötet |
+| ASSET-CACHE | A | Analyse-Cache wird verschwiegen (Re-Import nötig) | `src/lib/libraryAsset.ts` | ✅ getötet |
+| ASSET-INVALID | A | Titel ohne Audiodaten werden durchgelassen | `src/lib/libraryAsset.ts` | ✅ getötet |
+| DSP-LIMITER-GATE | B | Limiter arbeitet auch im Bypass | `src/lib/audio/render.ts` | ✅ getötet |
+| DSP-COMP-GATE | B | Kompressor arbeitet auch im Bypass | `src/lib/audio/render.ts` | ✅ getötet |
+| STORAGE-NORM | C | Neustart schaltet die Normalisierung wieder ein | `src/lib/storage.ts` | ✅ getötet |
+| STORAGE-CHAIN | C | gespeicherte Kette wird nicht wiederhergestellt | `src/lib/storage.ts` | ✅ getötet |
+| E2E-STALE | D | Ergebnis landet nach Trackwechsel am falschen Titel | `src/lib/store.ts` | ✅ getötet |
+
+Reproduktion:
+
+```bash
+cd google_drive/extracted
+node tools/mutation-check.mjs --list          # Mutationen anzeigen
+node tools/mutation-check.mjs                 # alle laufen lassen
+node tools/mutation-check.mjs --only=GAIN01-GATE,NORM-OFF
+```
+
+Hinweis: Der Ablauf stellt jede Quelldatei in `finally` wieder her. Ein Abbruch
+(Ctrl-C, Timeout) kann höchstens die gerade mutierte Datei betreffen – im Zweifel
+`git diff` prüfen und `git checkout -- <datei>` ausführen.

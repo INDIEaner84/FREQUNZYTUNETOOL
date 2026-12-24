@@ -170,6 +170,11 @@ export interface AppSettings {
   autoNormalize: boolean;
   /** Loudness-Angleichung beim Export. Standard: aus (kein unbeabsichtigter Gain). */
   exportNormalize?: boolean;
+  /**
+   * Erlaubt der Regel-Engine, den Pegel automatisch anzuheben (Regel GAIN-01).
+   * Standard: aus. Unabhängig von der Normalisierung im Rendering.
+   */
+  autoGain?: boolean;
   saveAudioWithProject: boolean;
   theme: "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
     | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
@@ -207,6 +212,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultBitDepth: 24,
   autoNormalize: false,
   exportNormalize: false,
+  autoGain: false,
   saveAudioWithProject: true,
   theme: "retro-lcd",
   helpLevel: "beginner",
@@ -250,6 +256,7 @@ export function loadSettings(): AppSettings {
         : 432;
       merged.autoNormalize = merged.autoNormalize === true;
       merged.exportNormalize = merged.exportNormalize === true;
+      merged.autoGain = merged.autoGain === true;
       return merged;
     }
   } catch { /* korrumpiert → Defaults */ }

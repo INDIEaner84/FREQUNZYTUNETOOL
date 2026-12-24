@@ -473,7 +473,7 @@ export function setProfile(p: Exclude<ProfileId, "custom">, intensity?: number):
     analysis: state.track.analysis, music: state.track.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
-    autoGain: state.settings.autoNormalize === true,
+    autoGain: state.settings.autoGain === true,
   };
   const { settings, decisions } = runDecisionEngine(p, inten, ctx);
   set({ profile: p, intensity: inten, chain: settings, master: null });
@@ -560,12 +560,22 @@ export function setMasterTrimSilence(on: boolean): void {
 export async function startMastering(): Promise<void> {
   const t = state.track;
   if (!t?.analysis || state.busy.active) return;
+  if (!t.channels.some((c) => c.length > 0)) {
+    toast("Der Track enthält keine Audiodaten – Mastering abgebrochen.", "err");
+    return;
+  }
+  /* Quelle festhalten: Wenn der Nutzer während des Renderns den Track wechselt,
+   * darf das Ergebnis nicht am falschen Titel landen. */
+  const sourceAssetId = t.assetId ?? null;
+  const sourceName = t.name;
+  const stillSameSource = () =>
+    state.track?.assetId === sourceAssetId && state.track?.name === sourceName;
   const plat = getPlatformPreset(state.platformId);
   const ctx = {
     analysis: t.analysis, music: t.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
-    autoGain: state.settings.autoNormalize === true,
+    autoGain: state.settings.autoGain === true,
   };
   // Regel-Engine (frisch, mit aktueller Intensität) – außer bei manueller Kette
   let chain = state.chain;
@@ -722,6 +732,11 @@ export async function startMastering(): Promise<void> {
       normalizationDb,
       snapshot: master,
     };
+    if (!stillSameSource()) {
+      set({ busy: { active: false, label: "", fraction: 1 } });
+      toast("Track wurde während des Renderns gewechselt – Mastering-Ergebnis verworfen.", "warn");
+      return;
+    }
     const nextVersions = [ver, ...state.masterVersions].slice(0, 6);
     player.setVariantData("master", final.channels, final.sampleRate, finalAnalysis.integratedLufs);
     set({
@@ -823,6 +838,10 @@ export function exportStemsAction(ids: StemId[] = STEM_DEFS.map((d) => d.id)): v
 
 export async function exportMaster(opts: ExportOptions): Promise<void> {
   if (!state.master || state.busy.active) return;
+  if (!state.master.channels.some((c) => c.length > 0)) {
+    toast("Der Master enthält keine Audiodaten – Export abgebrochen.", "err");
+    return;
+  }
   set({ busy: { active: true, label: "Export wird vorbereitet …", fraction: 0 } });
   try {
     const res = await renderExport(
@@ -1034,7 +1053,7 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
     analysis: t.analysis, music: t.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
-    autoGain: state.settings.autoNormalize === true,
+    autoGain: state.settings.autoGain === true,
   };
   player.stop();
   set({ busy: { active: true, label: "Profilvergleich: Rendering läuft …", fraction: 0.02 } });
@@ -1882,8 +1901,14 @@ export function toggleFavoriteTrack(id: string): void {
  */
 export function loadLibraryTrackIntoStudio(id: string): void {
   const tr = state.playlist.find((x) => x.id === id);
-  if (!tr) return;
-  const transfer = prepareLibraryTransfer(tr, assetAnalysisCache.get(tr.id) ?? null);
+  if (!tr) { toast("Titel nicht in der Bibliothek gefunden.", "warn"); return; }
+  let transfer;
+  try {
+    transfer = prepareLibraryTransfer(tr, assetAnalysisCache.get(tr.id) ?? null);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : "Titel konnte nicht geöffnet werden.", "err");
+    return;
+  }
   adoptSource(
     transfer.name, 0, "Bibliothek (32-bit Float)", 32,
     transfer.channels, transfer.sampleRate,

@@ -1133,4 +1133,7 @@ export const EN: Record<string, string> = {
   "Feste Stufe – immer im Signalweg": "Fixed stage – always in the signal path",
   "Modul aktiv – klicken für Bypass": "Module active – click for bypass",
   "Bypass – klicken für Aktivierung": "Bypassed – click to activate",
+  "Regel-Engine darf den Pegel anheben (GAIN-01)": "Let the rule engine raise the level (GAIN-01)",
+  "Nur mit dieser Freigabe verstärkt die Regel-Engine leise Titel automatisch. Absenkungen zum Schutz vor Übersteuerung bleiben immer aktiv. Standard: aus.": "Only with this permission does the rule engine boost quiet tracks automatically. Attenuation to protect against clipping always stays active. Default: off.",
+  "Auto-Gain der Regel-Engine": "Rule-engine auto gain",
 };

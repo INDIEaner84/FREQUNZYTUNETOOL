@@ -45,10 +45,19 @@ export interface AssetTransfer<M = unknown, T = unknown, F = unknown> {
 
 /** Tiefe Kopie der Kanaldaten – nie die Bibliotheks-Originale weiterverarbeiten. */
 export function copyForProcessing(channels: Float32Array[]): Float32Array[] {
+  if (!Array.isArray(channels)) return [];
   return channels.map((c) => new Float32Array(c));
 }
 
+/** Ein Titel ist nur dann masterbar, wenn wirklich Audiodaten und eine Rate da sind. */
+export function isValidLibraryAsset(asset: Partial<LibraryAssetLike> | null | undefined): boolean {
+  if (!asset || !Array.isArray(asset.channels) || asset.channels.length === 0) return false;
+  if (!((asset.sampleRate ?? 0) > 0)) return false;
+  return asset.channels.every((c) => c instanceof Float32Array && c.length > 0);
+}
+
 export function channelsEqual(a: Float32Array[], b: Float32Array[]): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
   if (a.length !== b.length) return false;
   for (let ch = 0; ch < a.length; ch++) {
     if (a[ch].length !== b[ch].length) return false;
@@ -67,6 +76,9 @@ export function prepareLibraryTransfer<M, T, F>(
   asset: LibraryAssetLike,
   cached: AssetAnalysisSnapshot<M, T, F> | null,
 ): AssetTransfer<M, T, F> {
+  if (!isValidLibraryAsset(asset)) {
+    throw new Error("Bibliothekstitel enthält keine nutzbaren Audiodaten.");
+  }
   const channels = copyForProcessing(asset.channels);
   return {
     assetId: asset.id,

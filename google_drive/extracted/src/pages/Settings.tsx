@@ -323,6 +323,13 @@ export default function Settings() {
           </div>
           <div className="flex items-center justify-between sm:col-span-2 border-t border-line pt-3">
             <div>
+              <div className="text-[12px] text-ink">{tr("Regel-Engine darf den Pegel anheben (GAIN-01)")}</div>
+              <div className="text-[10px] text-dim">{tr("Nur mit dieser Freigabe verstärkt die Regel-Engine leise Titel automatisch. Absenkungen zum Schutz vor Übersteuerung bleiben immer aktiv. Standard: aus.")}</div>
+            </div>
+            <Toggle on={s.autoGain === true} onChange={(v) => updateSettings({ autoGain: v })} label={tr("Auto-Gain der Regel-Engine")} />
+          </div>
+          <div className="flex items-center justify-between sm:col-span-2 border-t border-line pt-3">
+            <div>
               <div className="text-[12px] text-ink">{tr("Loudness-Angleichung beim Export")}</div>
               <div className="text-[10px] text-dim">{tr("Zieht die exportierte Datei auf das Plattform-Ziel. Standard: aus – der Export bleibt pegelneutral zum Master.")}</div>
             </div>

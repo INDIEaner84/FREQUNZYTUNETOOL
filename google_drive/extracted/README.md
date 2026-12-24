@@ -11,10 +11,20 @@ Ausführlich (inkl. ZIP-Variante, PWA-Installation je Betriebssystem und Fehlers
 npm install
 npm run dev        # http://localhost:5174
 npm run typecheck  # strikte TypeScript-Prüfung
-npm test           # 235 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
+npm test           # 281 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
+npm run test:e2e   # 9 End-to-End-Härtungstests der Mastering-Pipeline (Fehlerfälle, Neustart)
+npm run mutation   # Mutationstest der reparierten Logik (muss 100 % getötet sein)
+npm run i18n       # DE/EN-Coverage-Report (muss 100 % sein)
+npm run verify     # alles zusammen: Typecheck, Tests, E2E, Mutation, i18n, Build
 npm run build      # Typecheck + Single-File-Build nach dist/
 npm run preview    # Produktions-Build lokal ansehen (ebenfalls :5174)
 ```
+
+Qualitätsnachweise der Mastering-Reparatur (2026-12-24) stehen in
+[`MASTERING_AUDIT_2026-12-24.md`](MASTERING_AUDIT_2026-12-24.md) und
+[`MUTATION_REPORT.md`](MUTATION_REPORT.md): gemeinsame Asset-ID Bibliothek ↔
+Mastering, signalneutrale Loudness-Messung, keine automatische Verstärkung ohne
+Freigabe, persistente und rücksetzbare Einstellungen.
 
 Der Build erzeugt `dist/index.html` (App inkl. CSS/JS/Schriften inline) plus `manifest.webmanifest`, `sw.js` und die PWA-Icons.
 

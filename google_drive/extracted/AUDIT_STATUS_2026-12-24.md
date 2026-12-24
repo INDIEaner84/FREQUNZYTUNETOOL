@@ -145,8 +145,17 @@ standardmäßig **aus** und nur im Rendering (nicht mehr in der Kette); Export-
 Normalisierung als eigener Schalter; Clipping-/True-Peak-Meldung sichtbar;
 Mastering-Zustand wird persistiert und ist auf definierte Defaults rücksetzbar.
 
-Messstand danach: `tsc` 0 · **266 Tests / 30 Dateien** grün · i18n **906 / 906
-(100 %)** · Build `dist/index.html` 1.318,31 kB (gzip 473,22 kB).
+Nachgezogen: **End-to-End-Härtung** (echte Store-Pipeline inkl. Fehlerpfade und
+simuliertem Neustart, `src/lib/__tests__/mastering.e2e.test.ts`) und
+**Mutationstest** der reparierten Logik (`tools/mutation-check.mjs`,
+`MUTATION_REPORT.md`, 19/19 getötet). Zusätzlicher Schalter `autoGain`
+(Regel-Engine darf Pegel anheben, Standard aus) trennt Engine-Gain und
+Render-Normalisierung.
+
+Messstand danach: `tsc` 0 · **281 Tests / 31 Dateien** grün (davon 9 E2E) ·
+Mutationen **19/19 (100 %)** · i18n **909 / 909 (100 %)** · Build
+`dist/index.html` 1.321,21 kB (gzip 474,18 kB) · CI-Gate erweitert
+(E2E, Mutation, i18n) · `npm run verify` = alles in einem Lauf.
 
 ---
 

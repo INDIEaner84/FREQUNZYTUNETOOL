@@ -76,6 +76,14 @@ describe("Einstellungen: Persistenz", () => {
     expect(loaded.masterPitchMode).toBe("varispeed");
   });
 
+  it("liest eine gespeicherte Einstellung 'Normalisierung aus' auch als aus", () => {
+    saveSettings({ ...DEFAULT_SETTINGS, autoNormalize: false, exportNormalize: false, autoGain: false });
+    const loaded = loadSettings();
+    expect(loaded.autoNormalize).toBe(false);
+    expect(loaded.exportNormalize).toBe(false);
+    expect(loaded.autoGain).toBe(false);
+  });
+
   it("behält eine bewusst eingeschaltete Normalisierung bei (keine stille Umstellung)", () => {
     saveSettings({ ...DEFAULT_SETTINGS, autoNormalize: true, exportNormalize: true });
     const loaded = loadSettings();

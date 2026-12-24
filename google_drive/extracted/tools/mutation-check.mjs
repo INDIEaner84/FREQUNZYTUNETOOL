@@ -1,0 +1,292 @@
+#!/usr/bin/env node
+/**
+ * Mutationstest für die reparierte Mastering-Logik (Audit 2026-12-24).
+ *
+ * Warum ein eigenes Werkzeug statt Stryker?
+ *  - keine zusätzliche Dev-Abhängigkeit (kein Netzinstall, kein CI-Gewicht),
+ *  - der Mutationsumfang ist bewusst klein und fachlich begründet: jede Mutation
+ *    entspricht genau einer der reparierten Regeln aus Bereich A/B/C,
+ *  - das Ergebnis ist reproduzierbar: „getötet" heißt, ein echter Test schlägt fehl.
+ *
+ * Ablauf je Mutation:
+ *   1. Quelldatei lesen, Zielstelle exakt einmal finden (sonst Abbruch),
+ *   2. mutierte Fassung schreiben,
+ *   3. die zugeordneten Testdateien laufen lassen,
+ *   4. Original in jedem Fall wiederherstellen (auch bei Fehler/Abbruch),
+ *   5. „getötet" = Tests rot, „überlebt" = Tests weiter grün (Testlücke!).
+ *
+ * Aufruf:
+ *   node tools/mutation-check.mjs            # alle Mutationen, Report schreiben
+ *   node tools/mutation-check.mjs --list     # nur auflisten
+ *   node tools/mutation-check.mjs --only=GAIN-01,NEUTRAL
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+const T = {
+  gainStaging: "src/lib/audio/__tests__/gain_staging.test.ts",
+  dsp: "src/lib/audio/__tests__/mastering_repair.test.ts",
+  asset: "src/lib/__tests__/libraryAsset.test.ts",
+  flow: "src/lib/__tests__/mastering.e2e.test.ts",
+  settings: "src/lib/__tests__/settingsPersistence.test.ts",
+  profiles: "src/lib/audio/__tests__/muscal_intelligence.test.ts",
+};
+
+/**
+ * Jede Mutation beschreibt eine Verhaltensregel, die der Audit eingeführt hat.
+ * Wird sie entfernt oder verfälscht, MUSS mindestens ein Test rot werden.
+ */
+const MUTATIONS = [
+  {
+    id: "NORM-OFF",
+    area: "B",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "Normalisierung verstärkt auch ohne Freigabe",
+    find: "  if (!req.enabled) return 0;",
+    replace: "  if (false) return 0;",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "NORM-CEILING",
+    area: "B",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "Normalisierung ignoriert die True-Peak-Reserve",
+    find: "  const gain = Math.min(Math.max(lufsGain, -max), Math.min(max, tpHeadroom));",
+    replace: "  const gain = Math.min(Math.max(lufsGain, -max), max);",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "NORM-SILENCE",
+    area: "B",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "Stille/kein Messwert wird hochgezogen",
+    find: "  if (req.integratedLufs <= -70) return 0; // Stille/kein Messwert – nicht \"hochziehen\"",
+    replace: "  if (req.integratedLufs <= -700) return 0;",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "EXPORT-NORM",
+    area: "B",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "Export normalisiert immer, auch ohne Schalter",
+    find: "  return requested ? settings.targetLufs : null;",
+    replace: "  return settings.targetLufs;",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "CLIP-HARD",
+    area: "B",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "harte Clips werden nicht als kritisch erkannt",
+    find: "  if (a2.hardClipSamples > 0) {",
+    replace: "  if (a2.hardClipSamples > 1e9) {",
+    tests: [T.gainStaging, T.dsp],
+  },
+  {
+    id: "NEUTRAL-COMP",
+    area: "B",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "isSignalNeutral ignoriert den Kompressor",
+    find: "  if (chain.comp.on && (chain.comp.ratio > 1.01 || chain.comp.makeupDb > tolDb)) return false;",
+    replace: "  if (false) return false;",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "SANITIZE-CLAMP",
+    area: "C",
+    file: "src/lib/audio/gainStaging.ts",
+    description: "gespeicherte Pegel werden nicht begrenzt",
+    find: "    return Math.min(hi, Math.max(lo, v));",
+    replace: "    return v;",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "GAIN01-GATE",
+    area: "B",
+    file: "src/lib/audio/rules.ts",
+    description: "Regel-Engine hebt den Pegel ohne Freigabe an",
+    find: "      if (ctx.autoGain !== true) return; // keine ungewollte automatische Verstärkung",
+    replace: "      if (false) return;",
+    tests: [T.gainStaging],
+  },
+  {
+    id: "PROFILE-COMP",
+    area: "B",
+    file: "src/lib/audio/rules.ts",
+    description: "Profilschalter werden ignoriert, Kompressor immer an",
+    find: "  c.comp.on = p.comp.on;",
+    replace: "  c.comp.on = true;",
+    tests: [T.gainStaging, T.profiles],
+  },
+  {
+    id: "PROFILE-LIMITER",
+    area: "B",
+    file: "src/lib/audio/rules.ts",
+    description: "Limiter ist immer an, auch im Neutral-Profil",
+    find: "  c.limiter.on = p.limiter.on;",
+    replace: "  c.limiter.on = true;",
+    tests: [T.gainStaging, T.profiles],
+  },
+  {
+    id: "ASSET-ID",
+    area: "A",
+    file: "src/lib/libraryAsset.ts",
+    description: "Übergabe verliert die Asset-ID",
+    find: "    assetId: asset.id,",
+    replace: '    assetId: "unbekannt",',
+    tests: [T.asset, T.flow],
+  },
+  {
+    id: "ASSET-COPY",
+    area: "A",
+    file: "src/lib/libraryAsset.ts",
+    description: "Bibliotheks-Audio wird per Referenz statt Kopie verarbeitet",
+    find: "  return channels.map((c) => new Float32Array(c));",
+    replace: "  return channels;",
+    tests: [T.asset, T.flow],
+  },
+  {
+    id: "ASSET-CACHE",
+    area: "A",
+    file: "src/lib/libraryAsset.ts",
+    description: "Analyse-Cache wird verschwiegen (Re-Import nötig)",
+    find: "    reusedAnalysis: cached !== null,",
+    replace: "    reusedAnalysis: false,",
+    tests: [T.asset],
+  },
+  {
+    id: "ASSET-INVALID",
+    area: "A",
+    file: "src/lib/libraryAsset.ts",
+    description: "Titel ohne Audiodaten werden durchgelassen",
+    find: "  if (!isValidLibraryAsset(asset)) {",
+    replace: "  if (false) {",
+    tests: [T.asset],
+  },
+  {
+    id: "DSP-LIMITER-GATE",
+    area: "B",
+    file: "src/lib/audio/render.ts",
+    description: "Limiter arbeitet auch im Bypass",
+    find: "        if (settings.limiter.on) processLimiter(",
+    replace: "        if (true) processLimiter(",
+    tests: [T.dsp],
+  },
+  {
+    id: "DSP-COMP-GATE",
+    area: "B",
+    file: "src/lib/audio/render.ts",
+    description: "Kompressor arbeitet auch im Bypass",
+    find: "        if (settings.comp.on) processCompressor(",
+    replace: "        if (true) processCompressor(",
+    tests: [T.dsp],
+  },
+  {
+    id: "STORAGE-NORM",
+    area: "C",
+    file: "src/lib/storage.ts",
+    description: "Neustart schaltet die Normalisierung wieder ein",
+    find: "      merged.autoNormalize = merged.autoNormalize === true;",
+    replace: "      merged.autoNormalize = true;",
+    tests: [T.settings],
+  },
+  {
+    id: "STORAGE-CHAIN",
+    area: "C",
+    file: "src/lib/storage.ts",
+    description: "gespeicherte Kette wird nicht wiederhergestellt",
+    find: "      if (merged.masterChain) merged.masterChain = sanitizeChain(merged.masterChain);",
+    replace: "      delete merged.masterChain;",
+    tests: [T.settings, T.flow],
+  },
+  {
+    id: "E2E-STALE",
+    area: "D",
+    file: "src/lib/store.ts",
+    description: "Ergebnis landet nach Trackwechsel am falschen Titel",
+    find: "    if (!stillSameSource()) {",
+    replace: "    if (false) {",
+    tests: [T.flow],
+  },
+];
+
+const args = process.argv.slice(2);
+const onlyArg = args.find((a) => a.startsWith("--only="));
+const only = onlyArg ? new Set(onlyArg.slice("--only=".length).split(",").map((s) => s.trim())) : null;
+const selected = only ? MUTATIONS.filter((m) => only.has(m.id)) : MUTATIONS;
+
+if (args.includes("--list")) {
+  for (const m of MUTATIONS) console.log(`${m.id.padEnd(18)} [${m.area}] ${m.description}`);
+  process.exit(0);
+}
+
+const runTests = (files) => {
+  const res = spawnSync("npx", ["vitest", "run", ...files, "--reporter=dot", "--silent"], {
+    cwd: ROOT, encoding: "utf8", timeout: 600000,
+  });
+  return res.status === 0;
+};
+
+const results = [];
+for (const m of selected) {
+  const path = resolve(ROOT, m.file);
+  const original = readFileSync(path, "utf8");
+  const hits = original.split(m.find).length - 1;
+  if (hits !== 1) {
+    results.push({ ...m, status: "UNGUELTIG", detail: `Fundstelle ${hits}× statt 1×` });
+    console.log(`✗ ${m.id}: Fundstelle ${hits}× statt 1× – Mutation nicht anwendbar`);
+    continue;
+  }
+  writeFileSync(path, original.replace(m.find, m.replace));
+  let survived;
+  try {
+    survived = runTests(m.tests);
+  } finally {
+    writeFileSync(path, original);
+  }
+  results.push({ ...m, status: survived ? "UEBERLEBT" : "GETOETET", detail: survived ? "Tests blieben grün" : "Tests wurden rot" });
+  console.log(`${survived ? "✗" : "✓"} ${m.id}: ${survived ? "ÜBERLEBT (Testlücke)" : "getötet"}`);
+}
+
+const killed = results.filter((r) => r.status === "GETOETET").length;
+const survived = results.filter((r) => r.status === "UEBERLEBT");
+const invalid = results.filter((r) => r.status === "UNGUELTIG");
+const score = results.length ? Math.round((killed / results.length) * 1000) / 10 : 0;
+
+const rows = results
+  .map((r) => `| ${r.id} | ${r.area} | ${r.description} | \`${r.file}\` | ${r.status === "GETOETET" ? "✅ getötet" : r.status === "UEBERLEBT" ? "❌ überlebt" : `⚠️ ${r.detail}`} |`)
+  .join("\n");
+
+const report = `# Mutationstest-Bericht — Mastering-Reparatur
+
+Erzeugt von \`tools/mutation-check.mjs\` (deterministisch, ohne Netzwerk/Dev-Abhängigkeiten).
+Jede Mutation entfernt genau eine reparierte Regel; „getötet" heißt, dass ein echter
+Unit-/Integrations-/E2E-Test rot wurde.
+
+**Mutations-Score: ${score} % (${killed}/${results.length} getötet)**
+${survived.length ? `\nÜberlebende Mutanten (Testlücken): ${survived.map((s) => s.id).join(", ")}\n` : "\nKeine überlebenden Mutanten.\n"}
+| ID | Bereich | Mutierte Regel | Datei | Ergebnis |
+|---|---|---|---|---|
+${rows}
+
+Reproduktion:
+
+\`\`\`bash
+cd google_drive/extracted
+node tools/mutation-check.mjs --list          # Mutationen anzeigen
+node tools/mutation-check.mjs                 # alle laufen lassen
+node tools/mutation-check.mjs --only=GAIN01-GATE,NORM-OFF
+\`\`\`
+
+Hinweis: Der Ablauf stellt jede Quelldatei in \`finally\` wieder her. Ein Abbruch
+(Ctrl-C, Timeout) kann höchstens die gerade mutierte Datei betreffen – im Zweifel
+\`git diff\` prüfen und \`git checkout -- <datei>\` ausführen.
+`;
+
+writeFileSync(resolve(ROOT, "MUTATION_REPORT.md"), report);
+console.log(`\nMutations-Score: ${score} % (${killed}/${results.length}) · Report: MUTATION_REPORT.md`);
+if (survived.length || invalid.length) process.exitCode = 1;

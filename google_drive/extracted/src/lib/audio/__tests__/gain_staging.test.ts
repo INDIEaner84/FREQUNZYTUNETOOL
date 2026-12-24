@@ -31,6 +31,25 @@ describe("Signalneutralität", () => {
     expect(chainGainTotalDb(neutral)).toBe(0);
   });
 
+  it("erkennt einen nur zugeschalteten Kompressor als nicht-neutral", () => {
+    const compOnly = {
+      ...TRANSPARENT_CHAIN,
+      comp: { ...TRANSPARENT_CHAIN.comp, on: true, ratio: 2, makeupDb: 3 },
+    };
+    expect(isSignalNeutral(compOnly)).toBe(false);
+    const limiterOnly = {
+      ...TRANSPARENT_CHAIN,
+      limiter: { ...TRANSPARENT_CHAIN.limiter, on: true, inputGainDb: 2 },
+    };
+    expect(isSignalNeutral(limiterOnly)).toBe(false);
+  });
+
+  it("kreative Profile sind nicht signalneutral (Dynamik/Limiter wirken wirklich)", () => {
+    for (const p of ["warm", "powerful", "club", "cinematic", "hypnotic"] as const) {
+      expect(isSignalNeutral(buildChain(p, 100))).toBe(false);
+    }
+  });
+
   it("kreative Profile verstärken sichtbar über mehrere Stufen (dokumentiert, nicht versteckt)", () => {
     const club = buildChain("club", 100);
     const active = chainGainStages(club).filter((s) => s.active && Math.abs(s.db) > 0.01);
@@ -59,6 +78,12 @@ describe("Auto-Normalisierung", () => {
     // Kleine Abweichung unter der Schwelle bleibt unangetastet.
     expect(normalizationGainDb({
       enabled: true, integratedLufs: -14.4, truePeakDb: -6, targetLufs: -14, ceilingDb: -1, thresholdDb: 0.75,
+    })).toBe(0);
+  });
+
+  it("zieht Stille nicht hoch (kein Messwert = kein Gain)", () => {
+    expect(normalizationGainDb({
+      enabled: true, integratedLufs: -120, truePeakDb: -120, targetLufs: -14, ceilingDb: -1,
     })).toBe(0);
   });
 
@@ -111,6 +136,25 @@ describe("Ketten-Validierung", () => {
     expect(sanitizeChain(undefined)).toEqual(TRANSPARENT_CHAIN);
     expect(sanitizeChain({ comp: null })).toEqual(TRANSPARENT_CHAIN);
     expect(sanitizeChain("quatsch")).toEqual(TRANSPARENT_CHAIN);
+  });
+
+  it("begrenzt absurde gespeicherte Werte (kein 999-dB-Gain aus dem Speicher)", () => {
+    const restored = sanitizeChain({
+      ...NEUTRAL_CHAIN,
+      inputGainDb: 999,
+      outputGainDb: -999,
+      comp: { ...NEUTRAL_CHAIN.comp, makeupDb: 300, ratio: 500 },
+      limiter: { ...NEUTRAL_CHAIN.limiter, inputGainDb: 200, ceilingDb: 6, lookaheadMs: -5 },
+      stereo: { ...NEUTRAL_CHAIN.stereo, width: 42 },
+    });
+    expect(restored.inputGainDb).toBe(24);
+    expect(restored.outputGainDb).toBe(-24);
+    expect(restored.comp.makeupDb).toBe(24);
+    expect(restored.comp.ratio).toBe(20);
+    expect(restored.limiter.inputGainDb).toBe(24);
+    expect(restored.limiter.ceilingDb).toBeLessThan(0);
+    expect(restored.limiter.lookaheadMs).toBeGreaterThan(0);
+    expect(restored.stereo.width).toBe(2);
   });
 
   it("repariert unvollständige Ketten ohne Pegel zu erfinden", () => {

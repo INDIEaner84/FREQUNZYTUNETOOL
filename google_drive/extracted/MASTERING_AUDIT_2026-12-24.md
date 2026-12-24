@@ -17,7 +17,7 @@ Keine neuen Features außerhalb des Auftrags, keine Attrappen, keine stillen Peg
 | A Bibliothek → Mastering | drei getrennte Einstiege, Studio-Kopie **ohne** Bezug zum Titel, Analyse wurde neu gerechnet, Master-Status nirgends am Titel | **gemeinsame Asset-ID**, Analyse-Cache pro Asset (kein Re-Import), Original unveränderlich, Master-Status + Version am Titel |
 | B Loudness | Limiter + Kompressor in „Neutral" **immer an**, Profil-Makeup **und** Limiter-Drive gleichzeitig, Regel `GAIN-01` hob den Pegel automatisch, Auto-Normalisierung standardmäßig **an** und schrieb den Korrektur-Gain **in die Kette** | Messung immer an und signalneutral, Verstärkung nur mit Freigabe, Neutral = transparent, Normalisierung standardmäßig **aus** und nur im Rendering, Clipping-/True-Peak-Meldung sichtbar |
 | C Einstellungen | Kette/Profil/Plattform/Tuning nur im Speicher (Neustart-Verlust), zwei Schalter ohne Funktion | vollständig persistiert, validiert, rücksetzbar; Attrappen-Schalter entfernt |
-| D Nachweise | — | **7 Pflicht-Tests** + 31 neue Tests (235 → 266), 30 Dateien grün |
+| D Nachweise | — | **7 Pflicht-Tests**, E2E-Härtung, **Mutationstest 19/19 (100 %)**, 281 Tests / 31 Dateien grün |
 
 ---
 
@@ -67,7 +67,7 @@ Keine neuen Features außerhalb des Auftrags, keine Attrappen, keine stillen Peg
 |---|---|
 | Messung default aktiv, aber signalneutral | `analyzeAudio()` bleibt rein messend (Test: Signal danach bitgleich); Anzeige im Mastering-Panel „Messung (immer aktiv, signalneutral)" |
 | Normalisierung default aus | `DEFAULT_SETTINGS.autoNormalize = false`, zusätzlich `exportNormalize = false` (eigener Schalter) |
-| Keine ungewollte automatische Verstärkung | neue `EngineContext.autoGain` — ohne Freigabe überspringt `GAIN-01` jede Anhebung (Absenkungen bleiben als Schutz aktiv); Freigabe nur über `autoNormalize` |
+| Keine ungewollte automatische Verstärkung | neue `EngineContext.autoGain` — ohne Freigabe überspringt `GAIN-01` jede Anhebung (Absenkungen bleiben als Schutz aktiv). Eigener Schalter `settings.autoGain` (Standard aus, getrennt von der Render-Normalisierung) |
 | Neutral = transparent | `NEUTRAL_CHAIN` ohne Compressor/Limiter, `buildChain()` übernimmt Modulschalter jetzt aus dem Profil (kreative Profile limitieren weiter) |
 | Limiter separat schaltbar | Modulschalter im Mastering (bereits vorhanden) – jetzt in der Kette persistiert und mit Test abgesichert |
 | Master-Gain manuell | `inputGainDb`/`outputGainDb` bleiben reine Nutzer-Regler; Normalisierung schreibt **nie** mehr in die Kette (`normalizationDb` lebt nur im Rendering und im Master-Snapshot) |
@@ -98,6 +98,7 @@ Zustandsanzeige → Persistenz → Reset.
 | Ziel-Plattform / LUFS / Ceiling / max. EQ / max. Gain | Auswahl + Zahlenfelder | Regel-Engine + QA + Export | Wert im Kopf | ✅ | Plattform-Reset |
 | Tuning-Modus / Ziel-Hz / Pitch-Modus / Silence-Trim | Auswahl + Feld | `applyPrecisionTuning`, `trimSilenceChannels` | Auswahl + Hinweis | ✅ | ✅ |
 | Auto-Normalisierung | Schalter | `normalizationGainDb` (nur Rendering) | „an/aus (Standard)" im Panel + Toast | ✅ | ✅ |
+| Auto-Gain der Regel-Engine | **neu** Schalter in Einstellungen | `EngineContext.autoGain` → `GAIN-01` | Toggle + Beschreibung | ✅ | ✅ |
 | Export-Normalisierung | **neu** Schalter in Einstellungen | `renderExport({ targetLufs })` | Toggle + Beschreibung | ✅ | ✅ |
 
 **Entfernte Attrappen:** die Modul-Schalter von „Input Gain" und „Output Gain"
@@ -129,15 +130,53 @@ Reproduktion:
 
 ```bash
 cd google_drive/extracted
+npm run verify                     # Typecheck + Tests + E2E + Mutation + i18n + Build
 npm run typecheck                  # 0 Fehler
-npm test                           # 30 Dateien, 266 Tests, alle grün
-node tools/i18n-coverage.mjs       # 906 / 906 Schlüssel (100 %)
-npm run build                      # dist/index.html 1.318,31 kB (gzip 473,22 kB)
+npm test                           # 31 Dateien, 281 Tests, alle grün
+npm run test:e2e                   # 9 E2E-Härtungstests
+npm run mutation                   # Mutationstest, 19/19 getötet (100 %)
+npm run i18n                       # 909 / 909 Schlüssel (100 %)
+npm run build                      # dist/index.html 1.321,21 kB (gzip 474,18 kB)
 ```
 
-Neue Testdateien: `libraryAsset.test.ts` (4), `libraryMasteringFlow.test.ts` (3),
-`gain_staging.test.ts` (13), `mastering_repair.test.ts` (7),
-`settingsPersistence.test.ts` (4) — zusammen **31 neue Tests**.
+Neue Testdateien: `libraryAsset.test.ts` (5), `libraryMasteringFlow.test.ts` (3),
+`gain_staging.test.ts` (17), `mastering_repair.test.ts` (7),
+`settingsPersistence.test.ts` (5), `mastering.e2e.test.ts` (9).
+
+### 5.1 E2E-Härtung (`src/lib/__tests__/mastering.e2e.test.ts`)
+
+Der Test fährt die echte Store-API durch: Demo → Bibliothek → Studio →
+`startMastering()` → Master-Version + `masterStatus` am Titel → A/B-Varianten im
+Player → `renderExport()` → simulierter Neustart (`vi.resetModules()` + derselbe
+`localStorage`). Zusätzlich die Fehlerpfade: Trackwechsel während des Renderns,
+unbekannter Bibliothekstitel, leerer Master, ungültige Titel ohne Audiodaten.
+
+Dafür zusätzlich im Produktivcode gehärtet:
+
+| Stelle | Härtung |
+|---|---|
+| `startMastering()` | Quelle (Asset-ID + Name) wird festgehalten; wechselt der Track während des Renderns, wird das Ergebnis **verworfen** (Toast) statt am falschen Titel zu landen; Track ohne Audiodaten → klare Meldung |
+| `exportMaster()` | leerer Master → Abbruch mit Meldung statt leerer Datei |
+| `loadLibraryTrackIntoStudio()` | unbekannter Titel / Titel ohne Audiodaten → übersetzte Meldung statt stiller No-Op |
+| `prepareLibraryTransfer()` | wirft bei fehlenden Kanälen/Rate; `isValidLibraryAsset()` prüft vorher |
+| `normalizationGainDb()` | ignoriert nicht-endliche Ziele und Stille (≤ −70 LUFS) |
+| `clippingReport()` | NaN/fehlende Werte werden als „kein Messwert" behandelt, nicht als OK |
+| `sanitizeChain()` | begrenzt gespeicherte Werte (Gains ±24 dB, Ceiling −24…−0,1 dBTP, Ratio ≤ 20, Width 0…2) |
+| `Player.variantInfo()` | A/B-Nachweis: welche Variante mit welcher Lautheit im Player liegt |
+
+### 5.2 Mutationstest (`tools/mutation-check.mjs`, Bericht `MUTATION_REPORT.md`)
+
+19 Mutationen, jede entfernt genau eine reparierte Regel (Asset-ID, Kopie statt
+Referenz, Analyse-Cache, Neutralität, `GAIN-01`-Freigabe, Limiter-/Kompressor-
+Bypass, Normalisierung, Export-Normalisierung, Clipping-Erkennung, Ketten-
+Begrenzung, Persistenz, Stale-Guard). Ergebnis: **19/19 getötet (100 %)**.
+
+Bewusst ohne Stryker: keine zusätzliche Dev-Abhängigkeit, kein Netzinstall, und
+der Umfang ist fachlich begrenzt statt flächig. Die drei zuerst **überlebenden**
+Mutanten waren echte Testlücken (Stille-Gain, reiner Kompressor-Mutant,
+gespeicherte „Normalisierung aus") und wurden mit gezielten Tests geschlossen –
+der Score ist damit belegt, nicht behauptet. Ablauf: `node tools/mutation-check.mjs`
+(`--list`, `--only=…`), jede Datei wird im `finally` wiederhergestellt.
 
 ---
 

@@ -13,6 +13,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "vitest run src/lib/__tests__/mastering.e2e.test.ts",
+    "mutation": "node tools/mutation-check.mjs",
+    "i18n": "node tools/i18n-coverage.mjs",
+    "verify": "npm run typecheck && npm test && npm run test:e2e && npm run mutation && npm run i18n && npm run build",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

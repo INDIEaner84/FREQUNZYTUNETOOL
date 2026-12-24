@@ -131,6 +131,8 @@ export interface NormalizationRequest {
 export function normalizationGainDb(req: NormalizationRequest): number {
   if (!req.enabled) return 0;
   if (!Number.isFinite(req.integratedLufs) || !Number.isFinite(req.truePeakDb)) return 0;
+  if (!Number.isFinite(req.targetLufs) || !Number.isFinite(req.ceilingDb)) return 0;
+  if (req.integratedLufs <= -70) return 0; // Stille/kein Messwert – nicht "hochziehen"
   const max = req.maxDb ?? 12;
   const threshold = req.thresholdDb ?? 0.3;
   const lufsGain = req.targetLufs - req.integratedLufs;
@@ -161,15 +163,18 @@ export interface ClippingReport {
 
 /** Bewertet echtes digitales Clipping (Samples ≥ 1,0) und Ceiling-Überschreitung. */
 export function clippingReport(a: Pick<Analysis, "hardClipSamples" | "truePeakDb">, ceilingDb: number): ClippingReport {
-  const peakDb = a.truePeakDb;
-  const over = peakDb > ceilingDb + 0.15;
-  if (a.hardClipSamples > 0) {
+  const peakDb = Number.isFinite(a.truePeakDb) ? a.truePeakDb : -240;
+  const hardClips = Number.isFinite(a.hardClipSamples) ? Math.max(0, Math.round(a.hardClipSamples)) : 0;
+  const ceiling = Number.isFinite(ceilingDb) ? ceilingDb : -1;
+  const over = peakDb > ceiling + 0.15;
+  const a2 = { hardClipSamples: hardClips };
+  if (a2.hardClipSamples > 0) {
     return {
       level: "KRITISCH",
-      hardClips: a.hardClipSamples,
+      hardClips,
       peakDb,
-      ceilingDb,
-      message: `${a.hardClipSamples} harte Clips – Gain reduzieren oder Limiter einschalten.`,
+      ceilingDb: ceiling,
+      message: `${hardClips} harte Clips – Gain reduzieren oder Limiter einschalten.`,
     };
   }
   if (over) {
@@ -177,11 +182,11 @@ export function clippingReport(a: Pick<Analysis, "hardClipSamples" | "truePeakDb
       level: "WARNUNG",
       hardClips: 0,
       peakDb,
-      ceilingDb,
-      message: `True Peak ${peakDb.toFixed(2)} dBTP über Ceiling ${ceilingDb.toFixed(1)} dBTP.`,
+      ceilingDb: ceiling,
+      message: `True Peak ${peakDb.toFixed(2)} dBTP über Ceiling ${ceiling.toFixed(1)} dBTP.`,
     };
   }
-  return { level: "OK", hardClips: 0, peakDb, ceilingDb, message: "Kein Clipping, Ceiling eingehalten." };
+  return { level: "OK", hardClips: 0, peakDb, ceilingDb: ceiling, message: "Kein Clipping, Ceiling eingehalten." };
 }
 
 /* ---------------- Ketten-Validierung ---------------- */
@@ -207,10 +212,19 @@ export function sanitizeChain(input: unknown, fallback: ChainSettings = TRANSPAR
     limiter: { ...base.limiter, ...raw.limiter },
   };
   merged.rackOrder = normalizeRackOrder(merged.rackOrder);
-  const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  const num = (v: unknown, d: number, lo = -24, hi = 24) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) return d;
+    return Math.min(hi, Math.max(lo, v));
+  };
   merged.inputGainDb = num(merged.inputGainDb, 0);
   merged.outputGainDb = num(merged.outputGainDb, 0);
-  merged.comp.makeupDb = num(merged.comp.makeupDb, 0);
-  merged.limiter.inputGainDb = num(merged.limiter.inputGainDb, 0);
+  merged.comp.makeupDb = num(merged.comp.makeupDb, 0, 0, 24);
+  merged.limiter.inputGainDb = num(merged.limiter.inputGainDb, 0, 0, 24);
+  merged.limiter.ceilingDb = num(merged.limiter.ceilingDb, -1, -24, -0.1);
+  merged.limiter.lookaheadMs = num(merged.limiter.lookaheadMs, 5, 0.1, 50);
+  merged.limiter.releaseMs = num(merged.limiter.releaseMs, 120, 5, 2000);
+  merged.comp.ratio = num(merged.comp.ratio, 1.4, 1, 20);
+  merged.comp.thresholdDb = num(merged.comp.thresholdDb, -20, -80, 0);
+  merged.stereo.width = num(merged.stereo.width, 1, 0, 2);
   return merged;
 }
