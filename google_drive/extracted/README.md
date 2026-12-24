@@ -8,7 +8,7 @@ Lokale, **KI-freie** Audio-Mastering- und Analyse-PWA: Player, DJ-Mix, Creative-
 npm install
 npm run dev        # http://localhost:5173
 npm run typecheck  # strikte TypeScript-Prüfung
-npm test           # 171 Tests (DSP, Regeln, Lizenz, Themes, Boot, Produktisierung)
+npm test           # 216 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
 npm run build      # Typecheck + Single-File-Build nach dist/
 npm run preview    # Produktions-Build lokal ansehen
 ```
@@ -70,9 +70,9 @@ den Einstellungen; die Wahl liegt in `localStorage` und wird beim nächsten Star
 | FLAC-Kompression optimal | Der eigene FLAC-Encoder (siehe unten) nutzt Fixed-Prädiktoren bis Ordnung 4 und eine Rice-Partition. LPC und mehrere Partitionen würden weitere ~5–10 % Dateigröße sparen, kosten aber deutlich mehr Rechenzeit im Hauptthread. |
 | Neuronale Stem-Separation | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
 | Mehrspur-DAW-Timeline | Bewusst zugunsten Loop-Station und Mix-Kompositionsansicht priorisiert. |
-| ASIO / CoreAudio / JACK, Dual-Output-Cueing | Browser-Limit; bräuchte Desktop-Wrapper (Tauri/Electron). |
-| MIDI-CC-/Jogwheel-Mapping | Web MIDI wird für Noten unterstützt, Controller-Mapping ist offen. |
-| ID3-`APIC`-Coverdekodierung | Text-Metadaten werden gelesen, Cover-Bilder nicht. |
+| ASIO / CoreAudio / JACK | Native Treiber sind im Browser nicht adressierbar (nur Desktop-Wrapper). **Dual-Output-Cueing ist dagegen umgesetzt**: zweiter `AudioContext` mit eigenem Gerät, Deck-Cue pre-fader, Gerätewahl in den Einstellungen (`src/lib/audio/outputs.ts`). Wo `setSinkId` fehlt (Safari), sagt die UI es mit Begründung. |
+| Jogwheel / NRPN / RPN / MPE | MIDI-CC, Noten und Pitch-Bend sind umgesetzt (`src/lib/audio/midiCc.ts`, Learn-Modus + Persistenz). Jogwheel-Daten und 14-Bit-CC-Paare brauchen echte Controller-Hardware zum Verifizieren – lieber dokumentiert als geraten. |
+| ID3v1, Unsynchronisation, komprimierte Frames | Der ID3-Parser (`src/lib/audio/id3.ts`) deckt ID3v2.2/2.3/2.4 inkl. `APIC`/`PIC`-Covern ab; die seltenen Sonderfälle werden bewusst ignoriert statt falsch interpretiert. |
 | Weitere Sprachen | Deutsch und Englisch sind vollständig; jede weitere Sprache braucht "nur" eine neue Tabelle neben `src/i18n/en.ts`. Maschinelle Übersetzung wird bewusst nicht eingesetzt. |
 
 ## Dokumentation

@@ -4,6 +4,6 @@ Stand: automatisch erzeugt von `tools/i18n-coverage.mjs`
 
 | Metrik | Wert |
 |---|---|
-| Benutzte Schlüssel | 819 |
+| Benutzte Schlüssel | 845 |
 | Fehlende Übersetzungen | 0 |
-| Sichtbare Texte übersetzt | 819 / 819 (100.0 %) |
+| Sichtbare Texte übersetzt | 845 / 845 (100.0 %) |

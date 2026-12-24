@@ -3,12 +3,16 @@
  * Läuft über den EINEN gemeinsamen Unified Master Bus & übernimmt den aktuellen A4-Kammerton
  * (z. B. 432 Hz / 440 Hz) sowie optional BPM & Tonart des aktiven Tracks/DJ-Decks.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildScaleChords, creativeSynth, evaluateRhythmTap, generateChallengePattern,
   isMidiInScale, loopStation, metronome, NOTE_LABELS, SCALE_DEFS,
   type LoopSourceKind, type ScaleId, type SynthVoiceId,
 } from "@/lib/audio/creative";
+import {
+  bindCc, ccToValue, DEFAULT_CC_MAPPINGS, loadMidiMappings, MIDI_CC_TARGETS,
+  parseMidiMessage, saveMidiMappings, type MidiCcMapping, type MidiCcTargetId,
+} from "@/lib/audio/midiCc";
 import { computePlaygroundFrequencies, type PlaygroundFilterType, type PlaygroundWave } from "@/lib/audio/playground";
 import { useLicense } from "@/lib/useLicense";
 import {
@@ -40,6 +44,14 @@ export default function CreativeMode() {
   const [pressedMidis, setPressedMidis] = useState<number[]>([]);
   const [midiStatus, setMidiStatus] = useState<string>("nicht verbunden");
   const [kbTyping, setKbTyping] = useState(false);
+  /* --- MIDI-CC-Zuordnung (Learn-Modus, lokal gespeichert) --- */
+  const [ccMappings, setCcMappings] = useState<MidiCcMapping[]>(() => loadMidiMappings());
+  const [learnTarget, setLearnTarget] = useState<MidiCcTargetId | null>(null);
+  const [lastCc, setLastCc] = useState<{ cc: number; value: number } | null>(null);
+  const ccMappingsRef = useRef(ccMappings);
+  const learnRef = useRef<MidiCcTargetId | null>(null);
+  ccMappingsRef.current = ccMappings;
+  learnRef.current = learnTarget;
   const [creativeTab, setCreativeTab] = useState<"tools" | "jam">("tools");
 
   /* --- Loop Station --- */
@@ -187,6 +199,27 @@ export default function CreativeMode() {
     };
   }, [kbTyping, octave, triggerNoteDown, triggerNoteUp]);
 
+  /** Wendet einen CC-Wert (0..127) auf das zugeordnete Klangziel an. */
+  const applyCc = useCallback((target: MidiCcTargetId, value127: number) => {
+    const v = ccToValue(value127, target);
+    if (target === "volume") creativeSynth.setGain(v);
+    else if (target === "cutoff") creativeSynth.setCutoff(v);
+    else if (target === "resonance") creativeSynth.setResonance(v);
+    else if (target === "bpm") metronome.setBpm(Math.round(v));
+  }, []);
+
+  const startLearn = (target: MidiCcTargetId) => {
+    setLearnTarget(target);
+    toast(tr("Learn aktiv: bewege jetzt den Regler am MIDI-Gerät."), "ok");
+  };
+
+  const resetCcMappings = () => {
+    setCcMappings([...DEFAULT_CC_MAPPINGS]);
+    saveMidiMappings([...DEFAULT_CC_MAPPINGS]);
+    setLearnTarget(null);
+    toast(tr("CC-Zuordnung auf Standard zurückgesetzt."));
+  };
+
   /* --- Web MIDI (optional) --- */
   const connectMidi = async () => {
     const nav = navigator as Navigator & { requestMIDIAccess?: () => Promise<{ inputs: Map<string, { name?: string; onmidimessage: ((ev: { data: Uint8Array }) => void) | null }> }> };
@@ -201,11 +234,25 @@ export default function CreativeMode() {
       access.inputs.forEach((input) => {
         count++;
         input.onmidimessage = (ev) => {
-          if (!ev.data || ev.data.length < 3) return;
-          const status = ev.data[0], note = ev.data[1], vel = ev.data[2];
-          const cmd = status & 0xf0;
-          if (cmd === 0x90 && vel > 0) triggerNoteDown(note, vel / 127);
-          else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) triggerNoteUp(note);
+          const msg = parseMidiMessage(ev.data ?? []);
+          if (msg.kind === "noteOn") triggerNoteDown(msg.note, msg.velocity);
+          else if (msg.kind === "noteOff") triggerNoteUp(msg.note);
+          else if (msg.kind === "pitchBend") creativeSynth.setPitchBend(msg.semitones);
+          else if (msg.kind === "cc") {
+            const ccValue127 = Math.round(msg.value * 127);
+            setLastCc({ cc: msg.cc, value: ccValue127 });
+            const learning = learnRef.current;
+            if (learning) {
+              const next = bindCc(ccMappingsRef.current, msg.cc, learning);
+              setCcMappings(next);
+              saveMidiMappings(next);
+              setLearnTarget(null);
+              toast(tr("CC {cc} ist jetzt mit „{ziel}“ verknüpft.", { cc: String(msg.cc), ziel: MIDI_CC_TARGETS.find((t) => t.id === learning)?.label ?? learning }), "ok");
+              return;
+            }
+            const target = ccMappingsRef.current.find((m) => m.cc === msg.cc)?.target;
+            if (target) applyCc(target, ccValue127);
+          }
         };
       });
       setMidiStatus(count > 0 ? `${count} Gerät(e) aktiv` : "kein MIDI-Gerät erkannt");
@@ -341,6 +388,47 @@ export default function CreativeMode() {
               )}
             </div>
           ))}
+        </div>
+      </Panel>
+
+      {/* MIDI-CC-Zuordnung: Learn-Modus für echte Klangparameter */}
+      <Panel title={tr("MIDI-CC-Zuordnung")} icon="sliders" tone="text-teal"
+        right={<Btn kind="ghost" onClick={resetCcMappings}>{tr("Standard wiederherstellen")}</Btn>}>
+        <div className="p-3.5 grid gap-2.5">
+          <p className="text-[11px] text-mut leading-relaxed">
+            {tr("Regler und Mod-Wheel steuern die Klangparameter direkt (7 Bit, keine NRPN-/RPN-Unterstützung). „Learn“ anklicken und den Regler am Gerät bewegen – die Zuordnung wird lokal gespeichert.")}
+          </p>
+          <div className="grid gap-1.5">
+            {MIDI_CC_TARGETS.map((t) => {
+              const bound = ccMappings.find((m) => m.target === t.id);
+              const learning = learnTarget === t.id;
+              return (
+                <div key={t.id} className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                  <span className="text-ink min-w-[128px]">{tr(t.label)}</span>
+                  <span className="num text-[10.5px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut min-w-[64px] text-center">
+                    {bound ? `CC ${bound.cc}` : tr("nicht belegt")}
+                  </span>
+                  <button type="button" onClick={() => startLearn(t.id)}
+                    className={`num text-[10px] px-2 py-0.5 rounded border transition ${
+                      learning ? "border-amber bg-[#2e2512] text-amber font-semibold" : "border-line bg-bg text-dim hover:text-ink"
+                    }`}>
+                    {learning ? tr("wartet auf Regler…") : tr("Learn")}
+                  </button>
+                  {learning && (
+                    <button type="button" onClick={() => setLearnTarget(null)} className="text-[10px] text-dim hover:text-ink">
+                      {tr("abbrechen")}
+                    </button>
+                  )}
+                  {t.id === "bpm" && <span className="num text-[10px] text-dim">{metronome.getBpm()} BPM</span>}
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-dim num">
+            <span>{lastCc ? tr("zuletzt: CC {cc} = {value}", { cc: String(lastCc.cc), value: String(lastCc.value) }) : tr("noch kein CC-Signal empfangen")}</span>
+            <span>·</span>
+            <span>{tr("Pitch-Bend wirkt auf klingende Töne (±2 Halbtöne)")}</span>
+          </div>
         </div>
       </Panel>
 

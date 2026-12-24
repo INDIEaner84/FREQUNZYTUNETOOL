@@ -66,9 +66,10 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 | 7b | **MP3-Export** | ✅ **optional umgesetzt** — Browser können kein MP3 kodieren (`AudioEncoder.isConfigSupported({codec:"mp3"})` = `false`, MDN „Codec selection“), daher LAME (**LGPL-2.1**) als Opt-in: `node tools/fetch-lame.mjs` → `public/vendor/lame.min.js` (gitignored), dynamischer Laufzeit-Import, MP3-Eintrag nur bei installierter Datei sichtbar. **Kein LGPL-Code in Repo/Bundle**, Lizenztext via `LICENSE-lame.txt`. 320 kbit/s, Mono/Stereo ≤ 48 kHz, sonst WAV-Fallback mit Hinweis. Extern gegen libsndfile geprüft (Länge, Samplerate, Tonhöhen). |
 | 8 | **Neuronale Stem-Separation** | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
 | 9 | **Mehrspur-DAW-Timeline** | Bewusst zugunsten Loop-Station + Mix-Editor zurückgestellt. |
-| 10 | **ASIO / CoreAudio / JACK, Dual-Output-Cueing** | Browser-Limit; bräuchte Tauri/Electron-Wrapper. |
-| 11 | **MIDI-CC-/Jogwheel-Mapping** | Nur Noten-Events via Web MIDI umgesetzt. |
-| 12 | **ID3-`APIC`-Cover-Dekodierung** | Text-Metadaten (Titel, Artist, Album, Genre, Jahr) werden gelesen, Cover-Bilder nicht. |
+| 10a | **Dual-Output-Kopfhörer-Cueing** | ✅ **umgesetzt** — `src/lib/audio/outputs.ts` (`CueRouter`): zweiter `AudioContext` mit eigenem Ausgabegerät, Brücke per `MediaStreamAudioDestinationNode` → `MediaStreamAudioSourceNode`. Im Live-DJ greift der Cue-Bus **pre-fader** ab (`cueSend` hinter dem Deck-EQ, vor dem Fader), CUE-Taste je Deck, Gerätewahl + Cue-Lautstärke in den Einstellungen. Fehlt `setSinkId` (z. B. Safari), sagt die UI es mit Begründung statt still zu scheitern. |
+| 10b | **ASIO / CoreAudio / JACK** | ⬜ **bleibt offen (echtes Browser-Limit)** — native Treiber sind aus dem Browser nicht adressierbar; braucht Tauri/Electron-Wrapper. Keine Attrappe. |
+| 11 | **MIDI-CC-/Jogwheel-Mapping** | ✅ **umgesetzt (CC)** — `src/lib/audio/midiCc.ts`: `parseMidiMessage()` (Note-On/Off, CC, 14-Bit-Pitch-Bend), Zuordnungstabelle mit **Learn-Modus**, 1:1-Bindung (CC ↔ Ziel), Persistenz in `localStorage`. Ziele: Synth-Lautstärke, Filter-Cutoff, Filter-Resonanz, Tempo. Cutoff/Resonanz sind echte Synth-Parameter (`creative.ts`), Pitch-Bend wirkt auf klingende Stimmen. **Jogwheel/NRPN/RPN/MPE: bewusst nicht** (im Code dokumentiert). |
+| 12 | **ID3-`APIC`-Cover-Dekodierung** | ✅ **umgesetzt** — `src/lib/audio/id3.ts`: eigener Parser für ID3v2.2 `PIC` und v2.3/2.4 `APIC`, Textframes (UTF-8/UTF-16/ISO-8859-1), erweiterter Header, synchsafe Größen, 8-MB-Limit, Format-Erkennung über Magic Bytes. Cover wird beim Import als Blob-URL an den Track gehängt (`PlaylistTrack.coverUrl`) und in `CoverArt`/`MiniDisc` **vor** dem generierten Canvas-Cover gezeichnet. Nicht unterstützt (dokumentiert): ID3v1, Unsynchronisation, komprimierte/verschlüsselte Frames. |
 
 ### P3 — Feinschliff / Betrieb
 
@@ -91,8 +92,8 @@ Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
 ```bash
 cd google_drive/extracted
 npm run typecheck              # 0 Fehler
-npm test                       # 19 Dateien, 195 Tests, alle grün (warningfrei)
-npm run build                  # dist/index.html 1.145,22 kB (gzip 411,00 kB)
+npm test                       # 22 Dateien, 216 Tests, alle grün (warningfrei)
+npm run build                  # dist/index.html 1.285,95 kB (gzip 462,61 kB)
 npm audit --audit-level=low    # 0 Schwachstellen
 curl -I http://localhost:5174/ # HTTP 200
 ```
@@ -101,10 +102,10 @@ Vorher/Nachher in den Kerngrößen:
 
 | Größe | vorher | nachher |
 |---|---|---|
-| Tests | 164 | **195** |
+| Tests | 164 | **216** |
 | `npm audit` | 1 critical | **0** |
 | Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
-| Bundle (gzip) | 285 kB | 411 kB (+126 kB = lokal gebündelte Schriften) |
+| Bundle (gzip) | 285 kB | 462 kB (+177 kB = lokal gebündelte Schriften, i18n, ID3-Parser, Cue-Routing) |
 
 ---
 
@@ -117,6 +118,16 @@ Vorher/Nachher in den Kerngrößen:
 | Dateigröße | tonal ca. **−80 %** gegenüber 24-bit-PCM; bei reinem Rauschen **+29 %** (Fix-Prädiktor-Limit) → App warnt im Toast |
 | Rechenzeit 5 min Stereo 24-bit | 2,7 s (vor Optimierung 24 s), im Export asynchron mit Fortschrittsanzeige |
 | Fehler, die der Gegencheck aufgedeckt hat | invertierte Unary-Kodierung (FLAC nutzt *q* Nullen + 1), krumme Blockgrößen (2816 → falscher Standardcode), unvollständige STREAMINFO-Min/Max-Blockgröße. Alle drei behoben – ohne libFLAC-Gegencheck wären die Dateien für echte Player unlesbar gewesen. |
+
+## 4b. Bewusst offen – und warum (Stand nach diesem Durchgang)
+
+| Punkt | Status | Begründung |
+|---|---|---|
+| Neuronale Stem-Separation | ⬜ offen | Widerspricht der KI-freien Grundregel; Ersatz: 3-Band-Kill je Deck + Mix-Editor. |
+| Mehrspur-DAW-Timeline | ⬜ offen | Loop-Station + Mix-Editor decken den Workflow; eine Timeline wäre ein eigenes Produkt. |
+| ASIO / CoreAudio / JACK | ⬜ offen | Native Treiber im Browser nicht erreichbar (Tauri/Electron nötig). Deshalb keine Attrappe, sondern dokumentiert. |
+| Jogwheel / NRPN / RPN / MPE | ⬜ offen | Web MIDI liefert die Daten, aber ohne echte Controller-Hardware nicht verifizierbar → nur dokumentierte CC-Unterstützung. |
+| ID3v1, Unsynchronisation, komprimierte Frames | ⬜ offen | Selten in der Praxis; der Parser ignoriert sie bewusst statt zu raten. |
 
 ## 5. Was jetzt noch zu tun ist (externe Schritte, kein Code)
 

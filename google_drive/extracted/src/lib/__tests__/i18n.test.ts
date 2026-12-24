@@ -62,6 +62,8 @@ describe("i18n (DE/EN)", () => {
       "Pegel & Loudness", "Frequenz & EQ", "Dynamik", "Stereo & Phase", "Musik-Intelligenz",
       "Tuning & 432 Hz", "Binaural & Isochron", "DJ-Mix & Übergänge", "Export & Technik",
       "Einsteiger", "Praxis", "DSP / Mathe", "Beginner", "Advanced", "Engineering",
+      // Zielnamen der MIDI-CC-Zuordnung (kommen aus MIDI_CC_TARGETS, gerendert via tr(t.label))
+      "Synth-Lautstärke", "Filter-Cutoff", "Filter-Resonanz",
       "Einfach & anschaulich ohne Fachjargon", "Misch- & Mastering-Praxis und Klangwirkung",
       "Formeln, Normen, Einheiten & Algorithmen",
       // Navigationslabels, Workspaces und Seitentitel werden über Variable gerendert
