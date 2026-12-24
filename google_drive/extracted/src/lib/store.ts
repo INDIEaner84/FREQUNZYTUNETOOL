@@ -37,6 +37,7 @@ import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, d
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
 import { encodeWav } from "./audio/wav";
+import { splitStems, STEM_DEFS, type StemId } from "./audio/stems";
 import {
   idb, loadPresets, loadSettings, savePresets, saveSettings,
   type AppSettings, type PresetEntry, type StoredAudio, type StoredPartySession, type StoredProject,
@@ -671,6 +672,36 @@ export function applyReferenceMatching(): void {
 }
 
 /* ---------------- Export ---------------- */
+
+/**
+ * Exportiert Band-/Center-Stems des aktuellen Masters als einzelne 24-bit-WAVs.
+ * Ehrlich benannt: Bänder + Phantommitte, keine neuronale Quellentrennung.
+ */
+export function exportStemsAction(ids: StemId[] = STEM_DEFS.map((d) => d.id)): void {
+  const master = state.master;
+  if (!master) {
+    toast(tr("Zuerst ein Mastering erzeugen – Stems entstehen aus dem Master."), "warn");
+    return;
+  }
+  try {
+    const stems = splitStems(master.channels, master.sampleRate);
+    const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
+    let count = 0;
+    for (const id of ids) {
+      const def = STEM_DEFS.find((d) => d.id === id);
+      if (!def) continue;
+      const blob = encodeWav(stems[id], master.sampleRate, 24, false);
+      downloadBlob(`${base}_stem_${id}_24bit_${Math.round(master.sampleRate / 1000)}k.wav`, blob);
+      count++;
+    }
+    toast(
+      tr("{n} Stems exportiert (Bänder + Center/Side, 24-bit) – im selben Band liegende Instrumente bleiben zusammen.", { n: String(count) }),
+      "ok",
+    );
+  } catch (e) {
+    toast(`${tr("Stem-Export fehlgeschlagen:")} ${e instanceof Error ? e.message : tr("unbekannter Fehler")}`, "err");
+  }
+}
 
 export async function exportMaster(opts: ExportOptions): Promise<void> {
   if (!state.master || state.busy.active) return;
@@ -1381,7 +1412,16 @@ export async function addDemoSetToPlaylist(): Promise<void> {
 }
 
 export function removePlaylistTrack(id: string): void {
+  // Blob-URL des ID3-Covers freigeben (sonst hält der Browser die Bilddaten im Speicher).
+  const gone = state.playlist.find((t) => t.id === id);
+  if (gone?.coverUrl) releaseCoverUrl(gone.coverUrl);
   setPlaylistSynced(state.playlist.filter((t) => t.id !== id), undefined, true);
+}
+
+/** Gibt eine Cover-Blob-URL frei – nur, wenn es wirklich eine Blob-URL ist. */
+function releaseCoverUrl(url: string): void {
+  if (!url.startsWith("blob:") || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  try { URL.revokeObjectURL(url); } catch { /* bereits freigegeben */ }
 }
 
 export function movePlaylistTrack(idx: number, dir: -1 | 1): void {

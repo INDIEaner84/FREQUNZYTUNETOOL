@@ -6,7 +6,7 @@ import type { PitchMode } from "@/lib/audio/tuning";
 import type { GlossaryId } from "@/lib/glossary";
 import {
   activateMasterVersion, addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
-  exportMaster, exportMusicReport, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
+  exportMaster, exportMusicReport, exportStemsAction, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
   setLearningTourStep, setMasterTrimSilence, setMasterTuning, setPage, setPlatform, setProfile,
   startMastering, useApp, type MasterTuningMode,
 } from "@/lib/store";
@@ -289,6 +289,10 @@ export default function Studio() {
                 <Icon name="download" size={14} /> {expFormat === "flac" ? "FLAC" : expFormat === "mp3" ? "MP3" : "WAV"} exportieren ({plat.short})
               </Btn>
               <Btn onClick={exportMusicReport}><Icon name="save" size={13} /> {tr("Analysebericht (.md)")}</Btn>
+              <Btn disabled={!app.master || app.busy.active} onClick={() => exportStemsAction()}
+                title={tr("Bänder (Bass/Mitten/Höhen) und Phantommitte/Seiten als einzelne WAV-Dateien – keine neuronale Trennung")}>
+                <Icon name="layers" size={13} /> {tr("Stems (Band/Center-Side)")}
+              </Btn>
               {!app.master && <span className="text-[11px] text-dim">{tr("Zuerst rechts „Mastering starten“ klicken.")}</span>}
             </div>
             <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Profil")} <span className="num text-mut">v{plat.version} ({plat.updatedAt})</span> · Ziel {app.settings.targetLufs} <Term id="lufs">{tr("LUFS")}</Term> · <Term id="ceiling">{tr("Ceiling")}</Term> {app.settings.ceilingDb} <Term id="true_peak">{tr("dBTP")}</Term> ·{" "}

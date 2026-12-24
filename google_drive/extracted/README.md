@@ -8,7 +8,7 @@ Lokale, **KI-freie** Audio-Mastering- und Analyse-PWA: Player, DJ-Mix, Creative-
 npm install
 npm run dev        # http://localhost:5173
 npm run typecheck  # strikte TypeScript-Prüfung
-npm test           # 216 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
+npm test           # 225 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
 npm run build      # Typecheck + Single-File-Build nach dist/
 npm run preview    # Produktions-Build lokal ansehen
 ```
@@ -68,7 +68,7 @@ den Einstellungen; die Wahl liegt in `localStorage` und wird beim nächsten Star
 |---|---|
 | MP3 im Standard-Build | Kein Browser bietet einen MP3-Encoder in WebCodecs (`AudioEncoder.isConfigSupported({ codec: "mp3" })` ist überall `false`), es geht nur über LAME – **LGPL**. Damit das Projekt ohne Copyleft-Bindung bleibt, wandert LAME per Opt-in-Skript nach `public/vendor/` (gitignored) und wird zur Laufzeit dynamisch geladen; im Repo und im Bundle ist kein LGPL-Code. |
 | FLAC-Kompression optimal | Der eigene FLAC-Encoder (siehe unten) nutzt Fixed-Prädiktoren bis Ordnung 4 und eine Rice-Partition. LPC und mehrere Partitionen würden weitere ~5–10 % Dateigröße sparen, kosten aber deutlich mehr Rechenzeit im Hauptthread. |
-| Neuronale Stem-Separation | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
+| Neuronale Stem-Separation | Widerspricht der KI-freien Grundregel. Stattdessen echter **Band-/Center-Stem-Export** (`src/lib/audio/stems.ts`): drei Linkwitz-Riley-Bänder (180 Hz / 4 kHz) plus Phantommitte/Seiten als einzelne 24-bit-WAVs. Zwei Instrumente im selben Band bleiben zusammen – das ist Physik, keine Attrappe. |
 | Mehrspur-DAW-Timeline | Bewusst zugunsten Loop-Station und Mix-Kompositionsansicht priorisiert. |
 | ASIO / CoreAudio / JACK | Native Treiber sind im Browser nicht adressierbar (nur Desktop-Wrapper). **Dual-Output-Cueing ist dagegen umgesetzt**: zweiter `AudioContext` mit eigenem Gerät, Deck-Cue pre-fader, Gerätewahl in den Einstellungen (`src/lib/audio/outputs.ts`). Wo `setSinkId` fehlt (Safari), sagt die UI es mit Begründung. |
 | Jogwheel / NRPN / RPN / MPE | MIDI-CC, Noten und Pitch-Bend sind umgesetzt (`src/lib/audio/midiCc.ts`, Learn-Modus + Persistenz). Jogwheel-Daten und 14-Bit-CC-Paare brauchen echte Controller-Hardware zum Verifizieren – lieber dokumentiert als geraten. |

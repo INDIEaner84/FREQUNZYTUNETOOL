@@ -179,8 +179,12 @@ export function MiniDisc({ track, playing, size = 40 }: { track: PlaylistTrack; 
   const pal = coverPalette(track);
   return (
     <div
-      className={`rounded-full shrink-0 flex items-center justify-center ${playing ? "animate-[spin_6s_linear_infinite]" : ""}`}
-      style={{ width: size, height: size, background: pal.bg, boxShadow: `inset 0 0 0 ${Math.max(1, size * 0.04)}px rgba(0,0,0,0.5)` }}
+      className={`rounded-full shrink-0 flex items-center justify-center overflow-hidden ${playing ? "animate-[spin_6s_linear_infinite]" : ""}`}
+      style={{
+        width: size, height: size,
+        background: track.coverUrl ? `center / cover no-repeat url(${track.coverUrl})` : pal.bg,
+        boxShadow: `inset 0 0 0 ${Math.max(1, size * 0.04)}px rgba(0,0,0,0.5)`,
+      }}
       aria-hidden
     >
       <div className="rounded-full flex items-center justify-center" style={{ width: size * 0.42, height: size * 0.42, background: "rgba(10,12,18,0.8)", border: `2px solid ${pal.a}` }}>

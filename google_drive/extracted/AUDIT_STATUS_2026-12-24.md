@@ -64,7 +64,8 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 |---|---|---|
 | 7a | **FLAC-Export** | ✅ **umgesetzt** — eigener, spezifikationskonformer FLAC-Encoder (`src/lib/audio/flac.ts`, RFC 9639) ohne Fremdbibliothek: 16/24-bit, Mono/Stereo, beliebige Sampleraten, Fixed-Prädiktor + Rice, CRC-8/CRC-16. **Bit-genau gegen libFLAC/libsndfile verifiziert** (10 Testfälle, `tools/verify-flac.py`). Im Export-Panel als Standardformat wählbar. |
 | 7b | **MP3-Export** | ✅ **optional umgesetzt** — Browser können kein MP3 kodieren (`AudioEncoder.isConfigSupported({codec:"mp3"})` = `false`, MDN „Codec selection“), daher LAME (**LGPL-2.1**) als Opt-in: `node tools/fetch-lame.mjs` → `public/vendor/lame.min.js` (gitignored), dynamischer Laufzeit-Import, MP3-Eintrag nur bei installierter Datei sichtbar. **Kein LGPL-Code in Repo/Bundle**, Lizenztext via `LICENSE-lame.txt`. 320 kbit/s, Mono/Stereo ≤ 48 kHz, sonst WAV-Fallback mit Hinweis. Extern gegen libsndfile geprüft (Länge, Samplerate, Tonhöhen). |
-| 8 | **Neuronale Stem-Separation** | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
+| 8a | **Neuronale Stem-Separation** | ⬜ **bleibt offen** — widerspricht der KI-freien Grundregel. |
+| 8b | **Band-/Center-Stems als Export** | ✅ **umgesetzt** — `src/lib/audio/stems.ts`: drei Bänder über Linkwitz-Riley 4. Ordnung (Crossover 180 Hz / 4 kHz) plus M/S-Zerlegung (Phantommitte / Seiten); Export als einzelne 24-bit-WAVs im Studio-Export. Ehrlich benannt: im selben Band liegende Instrumente bleiben zusammen, das ist Physik, keine Attrappe. Tests: `stems.test.ts` (9) prüfen messbar, wohin 50 Hz/1 kHz/10 kHz wandern und dass Center/Side korrekt getrennt werden. |
 | 9 | **Mehrspur-DAW-Timeline** | Bewusst zugunsten Loop-Station + Mix-Editor zurückgestellt. |
 | 10a | **Dual-Output-Kopfhörer-Cueing** | ✅ **umgesetzt** — `src/lib/audio/outputs.ts` (`CueRouter`): zweiter `AudioContext` mit eigenem Ausgabegerät, Brücke per `MediaStreamAudioDestinationNode` → `MediaStreamAudioSourceNode`. Im Live-DJ greift der Cue-Bus **pre-fader** ab (`cueSend` hinter dem Deck-EQ, vor dem Fader), CUE-Taste je Deck, Gerätewahl + Cue-Lautstärke in den Einstellungen. Fehlt `setSinkId` (z. B. Safari), sagt die UI es mit Begründung statt still zu scheitern. |
 | 10b | **ASIO / CoreAudio / JACK** | ⬜ **bleibt offen (echtes Browser-Limit)** — native Treiber sind aus dem Browser nicht adressierbar; braucht Tauri/Electron-Wrapper. Keine Attrappe. |
@@ -92,7 +93,7 @@ Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
 ```bash
 cd google_drive/extracted
 npm run typecheck              # 0 Fehler
-npm test                       # 22 Dateien, 216 Tests, alle grün (warningfrei)
+npm test                       # 23 Dateien, 225 Tests, alle grün (warningfrei)
 npm run build                  # dist/index.html 1.285,95 kB (gzip 462,61 kB)
 npm audit --audit-level=low    # 0 Schwachstellen
 curl -I http://localhost:5174/ # HTTP 200
@@ -102,7 +103,7 @@ Vorher/Nachher in den Kerngrößen:
 
 | Größe | vorher | nachher |
 |---|---|---|
-| Tests | 164 | **216** |
+| Tests | 164 | **225** |
 | `npm audit` | 1 critical | **0** |
 | Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
 | Bundle (gzip) | 285 kB | 462 kB (+177 kB = lokal gebündelte Schriften, i18n, ID3-Parser, Cue-Routing) |
@@ -123,7 +124,7 @@ Vorher/Nachher in den Kerngrößen:
 
 | Punkt | Status | Begründung |
 |---|---|---|
-| Neuronale Stem-Separation | ⬜ offen | Widerspricht der KI-freien Grundregel; Ersatz: 3-Band-Kill je Deck + Mix-Editor. |
+| Neuronale Stem-Separation | ⬜ offen | Widerspricht der KI-freien Grundregel. Praktischer Ersatz ist umgesetzt: Band-/Center-Stem-Export (`stems.ts`) + 3-Band-Kills je Deck. |
 | Mehrspur-DAW-Timeline | ⬜ offen | Loop-Station + Mix-Editor decken den Workflow; eine Timeline wäre ein eigenes Produkt. |
 | ASIO / CoreAudio / JACK | ⬜ offen | Native Treiber im Browser nicht erreichbar (Tauri/Electron nötig). Deshalb keine Attrappe, sondern dokumentiert. |
 | Jogwheel / NRPN / RPN / MPE | ⬜ offen | Web MIDI liefert die Daten, aber ohne echte Controller-Hardware nicht verifizierbar → nur dokumentierte CC-Unterstützung. |
