@@ -3,3 +3,6 @@ dist/
 .env
 .env.local
 *.log
+
+# Optionaler MP3-Encoder (LAME, LGPL) – lokal per tools/fetch-lame.mjs erzeugt
+public/vendor/

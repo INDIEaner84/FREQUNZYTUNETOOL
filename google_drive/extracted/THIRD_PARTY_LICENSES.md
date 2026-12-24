@@ -39,14 +39,26 @@ Audit vom 2026-12-24 liegen sie lokal im Bundle (kein Drittanbieter-Request, ech
 Offline-Verhalten). Die OFL verlangt keine Quelloffenlegung dieses Projekts; die
 Lizenztexte liegen den npm-Paketen bei.
 
-### Bewusst NICHT aufgenommen: MP3-Encoder (LAME)
+### Optionaler MP3-Encoder (LAME) – Opt-in, nicht im Lieferumfang
 
-Ein MP3-Export wurde geprüft und verworfen: Kein Browser stellt einen MP3-Encoder
-in WebCodecs bereit (`AudioEncoder.isConfigSupported({ codec: "mp3" })` → `false`,
-vgl. MDN „Codec selection"), ein Encoder wäre also nur über LAME möglich – **LGPL**.
-Das würde der Grundregel dieses Projekts (keine Copyleft-Bindung) widersprechen.
-Export bleibt daher verlustfrei: WAV (16/24-bit PCM mit TPDF-Dither, 32-bit Float) und
-**FLAC**.
+Kein Browser stellt einen MP3-Encoder in WebCodecs bereit
+(`AudioEncoder.isConfigSupported({ codec: "mp3" })` → `false`, vgl. MDN „Codec
+selection"), ein Encoder ist also nur über LAME möglich. LAME steht unter der
+**LGPL-2.1**. Damit die Grundregel dieses Projekts (keine Copyleft-Bindung im
+Auslieferungsstand) gilt, ist der MP3-Export ein **Opt-in zur Laufzeit**:
+
+| Punkt | Umsetzung |
+|---|---|
+| Code im Repo | **keiner** – `@breezystack/lamejs` ist keine `dependency`, das Bundle enthält keine LAME-Zeilen |
+| Bezug | `node tools/fetch-lame.mjs` lädt `@breezystack/lamejs@1.2.7` per `npm pack` und legt `public/vendor/lame.min.js` + `LICENSE-lame.txt` ab (`public/vendor/` ist in `.gitignore`) |
+| Laden | `src/lib/audio/mp3.ts` prüft per HEAD-Request und lädt die Datei dynamisch (`import(/* @vite-ignore */ url)`) – die Bibliothek bleibt als eigene Datei **ersetzbar** (LGPL-Anforderung) |
+| UI | Ohne installierte Datei erscheint der MP3-Eintrag nicht; stattdessen steht der Installationsbefehl in der UI |
+| Lizenztext | liegt nach dem Download in `public/vendor/LICENSE-lame.txt` (LGPL-2.1) |
+
+Wer den MP3-Export nutzt, verteilt LAME mit und muss die LGPL-2.1-Bedingungen
+einhalten (Lizenztext beilegen, Bibliothek austauschbar halten). Der verlustfreie
+Standardweg – WAV (16/24-bit PCM mit TPDF-Dither, 32-bit Float) und **FLAC** –
+bleibt davon unberührt und komplett frei von Copyleft-Code.
 
 ### FLAC-Encoder: Eigenimplementierung
 

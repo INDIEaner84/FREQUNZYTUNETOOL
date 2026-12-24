@@ -32,8 +32,10 @@ Pro-Lizenzen werden offline per ECDSA P-256 geprüft; der Private Key gehört **
 |---|---|---|
 | **FLAC** (Standard) | Verlustfrei, komprimiert | Eigener Encoder in `src/lib/audio/flac.ts`, keine Fremdbibliothek. 16/24-bit, Mono/Stereo, beliebige Samplerate. Gegen libFLAC/libsndfile **bit-genau** verifiziert (`tools/verify-flac.py`). Typisch 30–60 % kleiner als WAV; bei reinem Rauschmaterial kann FLAC **größer** werden – die App weist im Export-Toast darauf hin. |
 | **WAV** | Verlustfrei, unkomprimiert | 16/24-bit PCM mit TPDF-Dither, 32-bit Float. Maximale Kompatibilität. |
+| **MP3** (optional) | Hörprobe, Upload, Versand | Verlustbehaftet, 320 kbit/s. **Nicht im Standard-Build**: der Encoder (LAME, LGPL-2.1) wird bewusst nicht mitgeliefert. Einmalig lokal nachladen mit `node tools/fetch-lame.mjs` → `public/vendor/lame.min.js` (in `.gitignore`). Ohne die Datei blendet die App den MP3-Eintrag aus und zeigt den Befehl an. Für Master: FLAC oder WAV. |
 
 Ein 32-bit-Float-Master wird beim FLAC-Export auf 24-bit abgebildet (FLAC kennt kein Float).
+MP3 kennt nur Mono/Stereo und max. 48 kHz – bei mehr Kanälen oder 96 kHz fällt der Export auf WAV zurück und sagt das im Toast.
 
 ## Offline & Schriften
 
@@ -45,7 +47,7 @@ Ein 32-bit-Float-Master wird beim FLAC-Export auf 24-bit abgebildet (FLAC kennt 
 
 | Thema | Grund |
 |---|---|
-| MP3-Export | Kein Browser bietet einen MP3-Encoder in WebCodecs (`AudioEncoder.isConfigSupported({ codec: "mp3" })` ist überall `false`). MP3 ginge nur über LAME – **LGPL**, das würde der Lizenz-Grundregel dieses Projekts widersprechen. |
+| MP3 im Standard-Build | Kein Browser bietet einen MP3-Encoder in WebCodecs (`AudioEncoder.isConfigSupported({ codec: "mp3" })` ist überall `false`), es geht nur über LAME – **LGPL**. Damit das Projekt ohne Copyleft-Bindung bleibt, wandert LAME per Opt-in-Skript nach `public/vendor/` (gitignored) und wird zur Laufzeit dynamisch geladen; im Repo und im Bundle ist kein LGPL-Code. |
 | FLAC-Kompression optimal | Der eigene FLAC-Encoder (siehe unten) nutzt Fixed-Prädiktoren bis Ordnung 4 und eine Rice-Partition. LPC und mehrere Partitionen würden weitere ~5–10 % Dateigröße sparen, kosten aber deutlich mehr Rechenzeit im Hauptthread. |
 | Neuronale Stem-Separation | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
 | Mehrspur-DAW-Timeline | Bewusst zugunsten Loop-Station und Mix-Kompositionsansicht priorisiert. |

@@ -1,5 +1,5 @@
 /** Studio – Hauptansicht: Import, Wellenform, Plattform- & 432-Hz-Mastering, A/B-Vergleich, Export. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { estimatePlatformPlayback, getPlatformPreset, PLATFORM_PRESETS, type PlatformId } from "@/lib/audio/platforms";
 import { PROFILE_LIST, qaOverall } from "@/lib/audio/rules";
 import type { PitchMode } from "@/lib/audio/tuning";
@@ -11,10 +11,13 @@ import {
   startMastering, useApp, type MasterTuningMode,
 } from "@/lib/store";
 import { Btn, Hint, Icon, Metric, Panel, ProgressBar, Segmented, StatusBadge, Toggle } from "@/ui/components";
+import { detectMp3Encoder } from "@/lib/audio/mp3";
 import { WaveformCanvas } from "@/ui/canvas";
 import { SignalFlowChain } from "@/ui/SignalFlowChain";
 import { Term } from "@/ui/tooltip";
 import { Transport, usePlayhead } from "@/ui/transport";
+
+type FormatOption = "wav" | "flac" | "mp3";
 
 function EmptyState({ onPickSingle, onPickLibrary }: { onPickSingle: () => void; onPickLibrary: () => void }) {
   return (
@@ -92,7 +95,14 @@ export default function Studio() {
   const [expMode, setExpMode] = useState<"platform" | "cd" | "hires" | "custom">("platform");
   const [expSr, setExpSr] = useState<number | "original">("original");
   const [expBits, setExpBits] = useState<16 | 24 | 32>(24);
-  const [expFormat, setExpFormat] = useState<"wav" | "flac">("flac");
+  const [expFormat, setExpFormat] = useState<FormatOption>("flac");
+  // MP3 nur anbieten, wenn der optionale LAME-Encoder lokal liegt (LGPL-Opt-in).
+  const [mp3Available, setMp3Available] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void detectMp3Encoder().then((r) => { if (alive) setMp3Available(r.available); });
+    return () => { alive = false; };
+  }, []);
 
   if (!app.track) {
     return (
@@ -127,6 +137,13 @@ export default function Studio() {
     return { sampleRate: expSr === "original" ? srcSr : expSr, bitDepth: expBits };
   };
   const expParams = resolveExportParams();
+  const formatOptions: { id: FormatOption; label: string; hint?: string }[] = [
+    { id: "flac", label: "FLAC (verlustfrei, klein)", hint: "Verlustfrei, ca. 30–60 % kleiner als WAV" },
+    { id: "wav", label: "WAV (unkomprimiert)", hint: "Maximale Kompatibilität, größte Datei" },
+    ...(mp3Available
+      ? [{ id: "mp3" as const, label: "MP3 (320 kbit/s)", hint: "Verlustbehaftet – für Hörproben/Uploads" }]
+      : []),
+  ];
 
   return (
     <div className="grid gap-4">
@@ -228,13 +245,15 @@ export default function Studio() {
         </Panel>
 
         {/* Export */}
-        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expFormat === "flac" ? `${expParams.bitDepth === 32 ? 24 : expParams.bitDepth}-bit FLAC` : expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
+        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expFormat === "flac" ? `${expParams.bitDepth === 32 ? 24 : expParams.bitDepth}-bit FLAC` : expFormat === "mp3" ? "MP3 320 kbit/s" : expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
           <div className="p-3.5 grid gap-3">
             <div className="flex flex-wrap gap-2 items-center">
-              <Segmented small value={expFormat} onChange={setExpFormat} options={[
-                { id: "flac", label: "FLAC (verlustfrei, klein)" },
-                { id: "wav", label: "WAV (unkomprimiert)" },
-              ]} />
+              <Segmented<FormatOption> small value={expFormat} onChange={setExpFormat} options={formatOptions} />
+              {!mp3Available && (
+                <span className="text-[10px] text-dim">
+                  MP3 optional: <span className="num">node tools/fetch-lame.mjs</span> (LAME, LGPL – nicht im Repo)
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap gap-2 items-center">
               <Segmented small value={expMode} onChange={setExpMode} options={[
@@ -276,7 +295,7 @@ export default function Studio() {
                   ceilingDb: app.settings.ceilingDb,
                 });
               }}>
-                <Icon name="download" size={14} /> {expFormat === "flac" ? "FLAC" : "WAV"} exportieren ({plat.short})
+                <Icon name="download" size={14} /> {expFormat === "flac" ? "FLAC" : expFormat === "mp3" ? "MP3" : "WAV"} exportieren ({plat.short})
               </Btn>
               <Btn onClick={exportMusicReport}><Icon name="save" size={13} /> Analysebericht (.md)</Btn>
               {!app.master && <span className="text-[11px] text-dim">Zuerst rechts „Mastering starten“ klicken.</span>}

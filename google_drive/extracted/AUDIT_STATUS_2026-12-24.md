@@ -11,7 +11,7 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 |---|---|
 | Läuft die App? | **Ja.** Dev-Server antwortet mit HTTP 200, App rendert (jsdom-Boot-Test grün), Produktions-Build erfolgreich. |
 | Typecheck | **0 Fehler** (`tsc --noEmit`) |
-| Tests | **181 Tests / 17 Dateien — alle grün, warnungsfrei** (Laufzeit ~21 s) |
+| Tests | **188 Tests / 18 Dateien — alle grün, warnungsfrei** (Laufzeit ~23 s) |
 | Produktions-Build | **OK** — 93 Module, `dist/index.html` **1.145 kB (gzip 411 kB)**, Single-File inkl. Schriften |
 | Umfang | **25.561 Zeilen** TypeScript/TSX in `src/` |
 | Reifegrad | Feature-seitig weit fortgeschritten; **alle P1- und P3-Punkte des ersten Durchgangs sind umgesetzt** (siehe § 6). Dauerhaft offen bleiben nur die inhaltlich bewusst ausgeschlossenen P2-Punkte. |
@@ -63,7 +63,7 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 | # | Punkt | Warum offen |
 |---|---|---|
 | 7a | **FLAC-Export** | ✅ **umgesetzt** — eigener, spezifikationskonformer FLAC-Encoder (`src/lib/audio/flac.ts`, RFC 9639) ohne Fremdbibliothek: 16/24-bit, Mono/Stereo, beliebige Sampleraten, Fixed-Prädiktor + Rice, CRC-8/CRC-16. **Bit-genau gegen libFLAC/libsndfile verifiziert** (10 Testfälle, `tools/verify-flac.py`). Im Export-Panel als Standardformat wählbar. |
-| 7b | **MP3-Export** | ⬜ **bewusst offen** — `AudioEncoder.isConfigSupported({codec:"mp3"})` ist in allen Browsern `false` (MDN „Codec selection“); MP3 ginge nur über LAME (**LGPL**) und widerspricht der Lizenz-Grundregel des Projekts. |
+| 7b | **MP3-Export** | ✅ **optional umgesetzt** — Browser können kein MP3 kodieren (`AudioEncoder.isConfigSupported({codec:"mp3"})` = `false`, MDN „Codec selection“), daher LAME (**LGPL-2.1**) als Opt-in: `node tools/fetch-lame.mjs` → `public/vendor/lame.min.js` (gitignored), dynamischer Laufzeit-Import, MP3-Eintrag nur bei installierter Datei sichtbar. **Kein LGPL-Code in Repo/Bundle**, Lizenztext via `LICENSE-lame.txt`. 320 kbit/s, Mono/Stereo ≤ 48 kHz, sonst WAV-Fallback mit Hinweis. Extern gegen libsndfile geprüft (Länge, Samplerate, Tonhöhen). |
 | 8 | **Neuronale Stem-Separation** | Widerspricht der KI-freien Grundregel; Alternative: 3-Band-EQ-Kills pro Deck. |
 | 9 | **Mehrspur-DAW-Timeline** | Bewusst zugunsten Loop-Station + Mix-Editor zurückgestellt. |
 | 10 | **ASIO / CoreAudio / JACK, Dual-Output-Cueing** | Browser-Limit; bräuchte Tauri/Electron-Wrapper. |
@@ -91,7 +91,7 @@ Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
 ```bash
 cd google_drive/extracted
 npm run typecheck              # 0 Fehler
-npm test                       # 17 Dateien, 181 Tests, alle grün (warningfrei)
+npm test                       # 18 Dateien, 188 Tests, alle grün (warningfrei)
 npm run build                  # dist/index.html 1.145,22 kB (gzip 411,00 kB)
 npm audit --audit-level=low    # 0 Schwachstellen
 curl -I http://localhost:5174/ # HTTP 200
@@ -101,7 +101,7 @@ Vorher/Nachher in den Kerngrößen:
 
 | Größe | vorher | nachher |
 |---|---|---|
-| Tests | 164 | **181** |
+| Tests | 164 | **188** |
 | `npm audit` | 1 critical | **0** |
 | Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
 | Bundle (gzip) | 285 kB | 411 kB (+126 kB = lokal gebündelte Schriften) |
@@ -151,7 +151,10 @@ Vorher/Nachher in den Kerngrößen:
 | `README.md`, `THIRD_PARTY_LICENSES.md`, `DEPENDENCY_AUDIT.md` | Entwickler-/Lizenz-/Abhängigkeitsstand aktualisiert (Fonts OFL, kein LAME) |
 | `src/lib/audio/flac.ts` | **neu** — eigener FLAC-Encoder (Generator-Kern, sync + async mit Fortschritt, damit die UI nicht einfriert) |
 | `src/lib/audio/__tests__/flac.test.ts` | **neu** — 10 Tests: STREAMINFO, Bit-Roundtrip über eigenen Minimaldecoder, 16/24-bit, Mono/Stereo, 96 kHz, krumme Raten, Rauschen, async-Fortschritt, `renderExport`-Pfad |
-| `src/lib/audio/render.ts` | `ExportFormat` (`wav` \| `flac`), FLAC-Kodierung asynchron mit Fortschritt |
+| `src/lib/audio/render.ts` | `ExportFormat` (`wav` \| `flac` \| `mp3`), FLAC-Kodierung asynchron mit Fortschritt, MP3-Samplerate-Mapping |
 | `src/lib/store.ts` | Dateiname/Toast je Format, Warnung wenn FLAC größer als PCM (Rauschmaterial) |
-| `src/pages/Studio.tsx` | Format-Umschalter im Export-Panel (FLAC Standard, WAV wahlweise) |
-| `tools/verify-flac.py` | **neu** — unabhängige Prüfung gegen libsndfile/libFLAC |
+| `src/pages/Studio.tsx` | Format-Umschalter im Export-Panel (FLAC Standard, WAV wahlweise, MP3 nur bei installiertem Encoder) |
+| `tools/verify-flac.py` | **neu** — unabhängige Prüfung gegen libsndfile/libsFLAC |
+| `src/lib/audio/mp3.ts` | **neu** — optionaler MP3-Export: Encoder-Erkennung (HEAD), dynamischer Laufzeit-Import von `vendor/lame.min.js`, 320 kbit/s, Samplerate-Mapping, Mono/Stereo-Guard |
+| `src/lib/audio/__tests__/mp3.test.ts` | **neu** — 7 Tests: Samplerate-Mapping, `toInt16`-Rundung, fehlender Encoder (Hinweis auf `fetch-lame`), gültiger MPEG-Frame-Sync, Bitrate, 96-kHz-Ablehnung |
+| `tools/fetch-lame.mjs` | **neu** — Opt-in-Download des LGPL-Encoders nach `public/vendor/` (nicht im Repo/Bundle) |

@@ -14,6 +14,7 @@ import { normalizeRackOrder, type ChainSettings } from "./rules";
 import { masterBus } from "./masterBus";
 import { encodeWav, parseWav } from "./wav";
 import { encodeFlacAsync } from "./flac";
+import { encodeMp3Async, resolveMp3SampleRate } from "./mp3";
 
 export interface RenderResult {
   channels: Float32Array[];
@@ -149,8 +150,13 @@ export async function resampleAudio(channels: Float32Array[], fromRate: number, 
 
 /* ---------------- Export ---------------- */
 
-/** Exportformat: verlustfreies WAV (PCM/Float) oder verlustfreies FLAC. */
-export type ExportFormat = "wav" | "flac";
+/**
+ * Exportformat:
+ *  - "wav"  verlustfrei, unkomprimiert (16/24-bit PCM, 32-bit Float)
+ *  - "flac" verlustfrei, komprimiert (16/24-bit)
+ *  - "mp3"  verlustbehaftet (nur wenn der optionale LAME-Encoder lokal liegt)
+ */
+export type ExportFormat = "wav" | "flac" | "mp3";
 
 export interface ExportOptions {
   /** Standard: "wav". FLAC ist ebenfalls verlustfrei, aber komprimiert. */
@@ -179,9 +185,11 @@ export async function renderExport(
     }
   }
   onProgress?.({ phase: "Resampling", fraction: 0.4 });
-  if (opts.sampleRate !== sr) {
-    work = await resampleAudio(work, sr, opts.sampleRate);
-    sr = opts.sampleRate;
+  // MP3 kennt nur 8–48 kHz in Stufen – ggf. auf die passende Rate rendern.
+  const targetRate = opts.format === "mp3" ? resolveMp3SampleRate(opts.sampleRate) : opts.sampleRate;
+  if (targetRate !== sr) {
+    work = await resampleAudio(work, sr, targetRate);
+    sr = targetRate;
   }
   onProgress?.({ phase: "Kodierung", fraction: 0.75 });
   const format = opts.format ?? "wav";
@@ -196,6 +204,14 @@ export async function renderExport(
       (f) => onProgress?.({ phase: "FLAC-Kodierung", fraction: 0.75 + 0.2 * f }),
     );
     blob = new Blob([bytes as unknown as BlobPart], { type: "audio/flac" });
+  } else if (format === "mp3") {
+    const bytes = await encodeMp3Async(
+      work,
+      sr,
+      {},
+      (f) => onProgress?.({ phase: "MP3-Kodierung", fraction: 0.75 + 0.2 * f }),
+    );
+    blob = new Blob([bytes as unknown as BlobPart], { type: "audio/mpeg" });
   } else {
     // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
     const dither = opts.bitDepth !== 32;

@@ -678,14 +678,18 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
     const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
     // FLAC kann nur Mono/Stereo abbilden. Mehrkanal-Master (z. B. 5.1) werden
     // ehrlich als WAV exportiert statt still herunterzumischen.
-    const tooManyChannels = (opts.format ?? "wav") === "flac" && state.master.channels.length > 2;
+    const wantsFlac = (opts.format ?? "wav") === "flac";
+    const wantsMp3 = (opts.format ?? "wav") === "mp3";
+    const tooManyChannels = (wantsFlac || wantsMp3) && state.master.channels.length > 2;
     const format = tooManyChannels ? "wav" : opts.format ?? "wav";
     // FLAC kennt nur 16/24-bit PCM → 32-bit-Float-Master wird als 24-bit kodiert.
     const depthTag = format === "flac" ? (opts.bitDepth === 32 ? 24 : opts.bitDepth) : opts.bitDepth === 32 ? "f32" : opts.bitDepth;
-    const fname = `${base}_master_${state.profile}_${depthTag}bit_${opts.sampleRate / 1000}k.${format === "flac" ? "flac" : "wav"}`;
+    const ext = format === "flac" ? "flac" : format === "mp3" ? "mp3" : "wav";
+    const fname = `${base}_master_${state.profile}_${depthTag}bit_${opts.sampleRate / 1000}k.${ext}`;
     downloadBlob(fname, res.blob);
     set({ busy: { active: false, label: "", fraction: 1 } });
-    const lossless = format === "flac" ? "FLAC verlustfrei komprimiert" : "WAV verlustfrei";
+    const lossless =
+      format === "flac" ? "FLAC verlustfrei komprimiert" : format === "mp3" ? "MP3 320 kbit/s" : "WAV verlustfrei";
     // Ehrlicher Hinweis: bei rauschhaftem Material kann FLAC größer als PCM werden.
     const bytesPerSample = format === "flac" ? Number(depthTag) / 8 : depthTag === "f32" ? 4 : Number(depthTag) / 8;
     const pcmBytes = res.channels.length * res.channels[0].length * bytesPerSample;
@@ -693,7 +697,7 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
     const hint = biggerThanPcm
       ? " · Hinweis: bei rauschhaftem Material ist WAV kleiner"
       : tooManyChannels
-        ? " · Hinweis: FLAC kann nur Mono/Stereo – Mehrkanal daher als WAV"
+        ? " · Hinweis: FLAC/MP3 können nur Mono/Stereo – Mehrkanal daher als WAV"
         : "";
     toast(
       `Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB, ${lossless}) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}${hint}.`,
