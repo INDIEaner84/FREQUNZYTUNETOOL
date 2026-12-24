@@ -10,6 +10,7 @@
  *  - Duplikat-Erkennung & leichtgewichtiges ID3v2-/Dateinamen-Metadaten-Parsing
  *  - Transparentes lokales Mix-Präferenzprofil (statistische Auswertung manueller Nutzer-Übergänge)
  */
+import { parseId3 } from "./id3";
 import type { Analysis } from "./analysis";
 import { camelotDistance, type PlaylistTrack, type TransitionType } from "./djmix";
 import type { MusicAnalysis } from "./music";
@@ -27,7 +28,11 @@ export interface ParsedMeta {
   year: string;
 }
 
-/** Liest einfache ID3v2.3/2.4-Textframes (falls MP3) oder splittet „Interpret - Titel“. */
+/**
+ * Liest ID3v2-Texte (Titel, Interpret, Album, Genre, Jahr) aus den ersten Bytes
+ * einer Datei – oder, wenn kein Tag vorhanden ist, den Dateinamen „Interpret - Titel“.
+ * Die Frame-Dekodierung liegt in `id3.ts` (dort inklusive Cover-Bilder).
+ */
 export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): ParsedMeta {
   const cleanName = filename.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
   const dashIdx = cleanName.indexOf(" - ");
@@ -38,47 +43,12 @@ export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): P
     genre: "",
     year: "",
   };
-  if (!buf || buf.byteLength < 16) return meta;
-  try {
-    const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, 131072));
-    if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return meta; // "ID3"
-    const ver = bytes[3];
-    if (ver < 3 || ver > 4) return meta;
-    const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
-    const limit = Math.min(bytes.length, 10 + tagSize);
-    let pos = 10;
-    const decodeText = (slice: Uint8Array): string => {
-      if (slice.length <= 1) return "";
-      const enc = slice[0];
-      const payload = slice.subarray(1);
-      if (enc === 3) return new TextDecoder("utf-8", { fatal: false }).decode(payload).replace(/\0/g, "").trim();
-      if (enc === 1 || enc === 2) {
-        try { return new TextDecoder(enc === 2 ? "utf-16be" : "utf-16", { fatal: false }).decode(payload).replace(/\0/g, "").trim(); }
-        catch { /* Fallback ISO */ }
-      }
-      let s = "";
-      for (let i = 0; i < payload.length; i++) if (payload[i] !== 0) s += String.fromCharCode(payload[i]);
-      return s.trim();
-    };
-
-    while (pos + 10 <= limit) {
-      const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
-      if (!/^[A-Z0-9]{4}$/.test(id)) break;
-      const size = ver === 4
-        ? ((bytes[pos + 4] & 0x7f) << 21) | ((bytes[pos + 5] & 0x7f) << 14) | ((bytes[pos + 6] & 0x7f) << 7) | (bytes[pos + 7] & 0x7f)
-        : (bytes[pos + 4] << 24) | (bytes[pos + 5] << 16) | (bytes[pos + 6] << 8) | bytes[pos + 7];
-      if (size <= 0 || pos + 10 + size > limit) break;
-      const data = bytes.subarray(pos + 10, pos + 10 + size);
-      if (id === "TIT2") { const v = decodeText(data); if (v) meta.title = v; }
-      else if (id === "TPE1") { const v = decodeText(data); if (v) meta.artist = v; }
-      else if (id === "TALB") { const v = decodeText(data); if (v) meta.album = v; }
-      else if (id === "TCON") { const v = decodeText(data); if (v) meta.genre = v; }
-      else if (id === "TYER" || id === "TDRC") { const v = decodeText(data); if (v) meta.year = v.slice(0, 4); }
-      pos += 10 + size;
-    }
-  } catch {
-    /* Defekter Header → sauberer Dateinamen-Fallback */
-  }
+  const tags = parseId3(buf);
+  if (tags.title) meta.title = tags.title;
+  if (tags.artist) meta.artist = tags.artist;
+  if (tags.album) meta.album = tags.album;
+  if (tags.genre) meta.genre = tags.genre;
+  if (tags.year) meta.year = tags.year;
   return meta;
 }
 

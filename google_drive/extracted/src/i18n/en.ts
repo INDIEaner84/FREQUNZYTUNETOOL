@@ -541,8 +541,6 @@ export const EN: Record<string, string> = {
   "Free": "Free",
   "GPL/AGPL": "GPL/AGPL",
   "Globale Erklärungsebene (Tooltips & Hilfe)": "Global explanation level (tooltips & help)",
-  "Hinweis zu Browser-Grenzen: Native Treiber wie ASIO/CoreAudio/JACK sowie getrenntes Dual-Output-Kopfhörer-Cueing sind in Standard-Webbrowsern nur eingeschränkt bzw. über Desktop-Wrapper (Electron/Tauri) verfügbar. Siehe":
-    "Note on browser limits: native drivers such as ASIO/CoreAudio/JACK as well as separate dual-output headphone cueing are limited or only available via desktop wrappers (Electron/Tauri) in standard web browsers. See",
   "Installation & Offline-Betrieb": "Installation & offline operation",
   "Jeder gepunktet unterstrichene Begriff im gesamten Studio zeigt beim Überfahren mit der Maus sofort eine Erklärung. Hier lassen sich zusätzlich alle Fachbegriffe durchsuchen:":
     "Every dot-underlined term in the whole studio shows an explanation on hover. Here you can additionally search all technical terms:",
@@ -1043,4 +1041,18 @@ export const EN: Record<string, string> = {
   "„Gitarre (Mikro)“": "“Guitar (mic)”",
   "Klicken für direkte Zahleneingabe · Doppelklick auf Regler = Reset":
     "Click for direct numeric input · double-click a control = reset",
+  "Kopfhörer-Vorabhören dieses Decks (pre-fader) – braucht einen Cue-Ausgang in den Einstellungen": "Headphone pre-listen for this deck (pre-fader) – requires a cue output in the settings",
+  "Cue-Ausgang (Kopfhörer-Vorhören)": "Cue output (headphone pre-listen)",
+  "aktiv": "active",
+  "nicht verfügbar": "unavailable",
+  "Kein Cue-Ausgang": "No cue output",
+  "Cue-Lautstärke": "Cue volume",
+  "Cue-Lautstärke im Kopfhörer": "Cue volume in headphones",
+  "Der Cue-Weg läuft über einen zweiten AudioContext mit eigenem Ausgabegerät (MediaStream-Brücke). Am Deck schaltet die CUE-Taste das Vorhören pre-fader ein – der Fader bleibt dabei geschlossen. Gerätelabels erscheinen erst nach erteilter Audio-Erlaubnis.": "The cue path runs through a second AudioContext with its own output device (MediaStream bridge). On the deck, the CUE button enables pre-fader listening while the fader stays closed. Device labels only appear after audio permission has been granted.",
+  "Hinweis zu Browser-Grenzen: Native Treiber wie ASIO/CoreAudio/JACK sind in Standard-Webbrowsern nicht erreichbar (nur über Desktop-Wrapper wie Electron/Tauri). Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Siehe": "Browser limits: native drivers such as ASIO/CoreAudio/JACK are out of reach in standard browsers (only via desktop wrappers like Electron/Tauri). Headphone cueing, by contrast, is implemented through two output devices – see cue output above. See",
+  "Cue-Ausgang deaktiviert – Vorhören läuft nicht mehr über Kopfhörer.": "Cue output disabled – pre-listening no longer runs through the headphones.",
+  "Cue-Weg nicht verfügbar: zuerst ein Deck starten (Audio-Graph wird erst dann gebaut).": "Cue path unavailable: start a deck first (the audio graph is only built then).",
+  "Cue-Ausgang aktiv: Decks lassen sich jetzt vorhören (CUE-Taste am Deck).": "Cue output active: decks can now be pre-listened (CUE button on the deck).",
+  "Cue-Gerät konnte nicht gesetzt werden – Browser erlaubt nur einen Ausgang.": "Cue device could not be set – the browser only allows one output.",
+  "Cue braucht einen zweiten Ausgang: Einstellungen → Audio-Geräte → Cue-Ausgang (Kopfhörer).": "Cue needs a second output: settings → audio devices → cue output (headphones).",
 };

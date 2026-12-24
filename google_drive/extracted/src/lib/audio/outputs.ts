@@ -1,0 +1,167 @@
+/**
+ * Ausgabegeräte & Cue-Weg (Kopfhörer-Vorabhören) – ehrlich auf Browser-Mittel beschränkt.
+ *
+ * Was in Standard-Browsern geht:
+ *  - Auswahl des Hauptausgangs über `AudioContext.setSinkId` (Chromium/Firefox).
+ *  - Ein **zweiter** AudioContext für den Cue-Weg, dem ein eigenes Gerät zugewiesen
+ *    wird. Die Brücke zwischen beiden Kontexten läuft über `MediaStreamAudioDestinationNode`
+ *    → `MediaStreamAudioSourceNode` (echter Zweit-Ausgang, kein Trick).
+ *
+ * Was nicht geht (und deshalb nie behauptet wird):
+ *  - ASIO / CoreAudio / JACK (native Treiber, nur über Desktop-Wrapper).
+ *  - Sample-genaue Latenzkompensation zwischen zwei AudioContexts.
+ */
+
+export interface OutputDevice {
+  deviceId: string;
+  label: string;
+}
+
+/** Ist die Ausgabegeräte-Wahl im aktuellen Browser grundsätzlich möglich? */
+export function supportsSinkSelection(): boolean {
+  return typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
+}
+
+/** Kann ein zweiter Ausgabeweg (Cue) gebaut werden? */
+export function supportsCueOutput(): boolean {
+  if (!supportsSinkSelection()) return false;
+  if (typeof AudioContext === "undefined") return false;
+  if (typeof MediaStream === "undefined") return false;
+  // createMediaStreamDestination gibt es nur auf echten AudioContexts
+  return "createMediaStreamDestination" in AudioContext.prototype;
+}
+
+/** Kurze, ehrliche Begründung, wenn der Cue-Weg nicht verfügbar ist. */
+export function cueAvailabilityReason(): string | null {
+  if (typeof AudioContext === "undefined") return "Web Audio nicht verfügbar";
+  if (!("setSinkId" in AudioContext.prototype)) {
+    return "Dieser Browser kann kein zweites Ausgabegerät adressieren (setSinkId fehlt) – z. B. Safari.";
+  }
+  if (!("createMediaStreamDestination" in AudioContext.prototype)) {
+    return "MediaStream-Brücke fehlt – Cue-Weg nicht möglich.";
+  }
+  return null;
+}
+
+/** Listet alle Ausgabegeräte. Labels sind erst nach einer Nutzer-Erlaubnis lesbar. */
+export async function listOutputDevices(): Promise<OutputDevice[]> {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return [];
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices
+      .filter((d) => d.kind === "audiooutput")
+      .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Audio-Ausgang ${i + 1}` }));
+  } catch {
+    return [];
+  }
+}
+
+/** Filtert Cue-Geräte heraus, die identisch mit dem Hauptausgang sind. */
+export function cueCandidates(devices: OutputDevice[], mainDeviceId: string): OutputDevice[] {
+  return devices.filter((d) => !mainDeviceId || d.deviceId !== mainDeviceId);
+}
+
+/**
+ * Brücke von einem Knoten des Haupt-Kontexts zu einem zweiten AudioContext mit
+ * eigenem Ausgabegerät (Kopfhörer). Wird nur bei Bedarf erzeugt.
+ */
+export class CueRouter {
+  private mainCtx: AudioContext | null = null;
+  private source: AudioNode | null = null;
+  private tap: GainNode | null = null;
+  private streamDest: MediaStreamAudioDestinationNode | null = null;
+  private cueCtx: AudioContext | null = null;
+  private cueSource: MediaStreamAudioSourceNode | null = null;
+  private cueGain: GainNode | null = null;
+  private deviceId = "";
+  private level = 0.8;
+  private active = false;
+
+  /** Verbindet den Cue-Bus (z. B. Live-DJ-Deck) mit dem Routing. */
+  attach(ctx: AudioContext, source: AudioNode): void {
+    if (this.mainCtx === ctx && this.source === source && this.tap) return;
+    this.dispose(false);
+    this.mainCtx = ctx;
+    this.source = source;
+    const tap = ctx.createGain();
+    tap.gain.value = 1;
+    const dest = ctx.createMediaStreamDestination();
+    source.connect(tap);
+    tap.connect(dest);
+    this.tap = tap;
+    this.streamDest = dest;
+  }
+
+  isActive(): boolean { return this.active; }
+  getDeviceId(): string { return this.deviceId; }
+
+  /** Schaltet den Cue-Weg ein (zweiten Kontext starten) oder aus. */
+  async setEnabled(enabled: boolean): Promise<boolean> {
+    if (!enabled) {
+      this.active = false;
+      this.releaseCueContext();
+      return true;
+    }
+    if (!this.streamDest || typeof AudioContext === "undefined") return false;
+    if (!this.cueCtx) {
+      this.cueCtx = new AudioContext({ latencyHint: "interactive" });
+      this.cueGain = this.cueCtx.createGain();
+      this.cueGain.gain.value = this.level;
+      this.cueGain.connect(this.cueCtx.destination);
+      this.cueSource = this.cueCtx.createMediaStreamSource(this.streamDest.stream);
+      this.cueSource.connect(this.cueGain);
+    }
+    if (this.deviceId) await this.applyDevice(this.deviceId);
+    try { await this.cueCtx.resume(); } catch { /* Autoplay-Policy */ }
+    this.active = true;
+    return true;
+  }
+
+  /** Weist dem Cue-Weg ein Ausgabegerät zu (leerer String = System-Standard). */
+  async setDevice(deviceId: string): Promise<boolean> {
+    this.deviceId = deviceId;
+    if (!this.cueCtx) return true; // wird beim Aktivieren angewendet
+    return this.applyDevice(deviceId);
+  }
+
+  private async applyDevice(deviceId: string): Promise<boolean> {
+    if (!this.cueCtx) return false;
+    const ext = this.cueCtx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    if (typeof ext.setSinkId !== "function") return false;
+    try {
+      await ext.setSinkId(deviceId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Cue-Lautstärke (0..1) im Kopfhörer. */
+  setLevel(level: number): void {
+    this.level = Math.max(0, Math.min(1, level));
+    if (this.cueGain) this.cueGain.gain.value = this.level;
+  }
+  getLevel(): number { return this.level; }
+
+  private releaseCueContext(): void {
+    try { this.cueSource?.disconnect(); } catch { /* egal */ }
+    try { this.cueGain?.disconnect(); } catch { /* egal */ }
+    void this.cueCtx?.close().catch(() => undefined);
+    this.cueSource = null;
+    this.cueGain = null;
+    this.cueCtx = null;
+  }
+
+  dispose(closeCue = true): void {
+    try { this.tap?.disconnect(); } catch { /* egal */ }
+    try { this.streamDest?.disconnect(); } catch { /* egal */ }
+    this.tap = null;
+    this.streamDest = null;
+    this.source = null;
+    this.mainCtx = null;
+    this.active = false;
+    if (closeCue) this.releaseCueContext();
+  }
+}
+
+export const cueRouter = new CueRouter();

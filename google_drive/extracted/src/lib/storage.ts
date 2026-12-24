@@ -167,6 +167,10 @@ export interface AppSettings {
     | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
   helpLevel: "beginner" | "advanced" | "engineering";
   motionMode: "auto" | "full" | "reduced";
+  /** Geräte-ID des Kopfhörer-/Cue-Ausgangs (leer = kein Cue-Weg). */
+  cueOutputId?: string;
+  /** Cue-Lautstärke im Kopfhörer (0..1). */
+  cueLevel?: number;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -181,6 +185,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "retro-lcd",
   helpLevel: "beginner",
   motionMode: "auto",
+  cueOutputId: "",
+  cueLevel: 0.8,
 };
 
 export function loadSettings(): AppSettings {

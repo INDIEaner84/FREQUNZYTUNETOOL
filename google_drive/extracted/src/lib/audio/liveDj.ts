@@ -55,6 +55,8 @@ export interface DeckSnapshot {
   peaks: { min: Float32Array; max: Float32Array } | null;
   loopStart: number;
   loopEnd: number;
+  /** Kopfhörer-Vorabhören dieses Decks (Cue-Weg). */
+  cueOn: boolean;
 }
 
 export interface LiveDjSnapshot {
@@ -90,6 +92,8 @@ interface InternalDeck {
   normGain: GainNode | null;
   faderGain: GainNode | null;
   echoSend: GainNode | null;
+  cueSend: GainNode | null;
+  cueOn: boolean;
   playing: boolean;
   startedAtCtx: number;
   offsetSec: number;
@@ -109,7 +113,7 @@ function makeDeck(id: DeckId): InternalDeck {
   return {
     id, track: null, trackIndex: -1, buffer: null, src: null,
     lowNode: null, midNode: null, highNode: null, filterNode: null,
-    normGain: null, faderGain: null, echoSend: null,
+    normGain: null, faderGain: null, echoSend: null, cueSend: null, cueOn: false,
     playing: false, startedAtCtx: 0, offsetSec: 0, rate: 1, eq: defaultEq(),
   };
 }
@@ -118,6 +122,8 @@ export class LiveDjPlayer {
   private ctx: AudioContext | null = null;
   private preBus: GainNode | null = null;
   private echoDelay: DelayNode | null = null;
+  /** Sammelbus für die Kopfhörer-Vorabhörung (pre-fader, unabhängig vom Crossfader). */
+  private cueBus: GainNode | null = null;
 
   private bufferCache = new WeakMap<PlaylistTrack, AudioBuffer>();
   private peaksCache = new WeakMap<PlaylistTrack, { min: Float32Array; max: Float32Array }>();
@@ -192,6 +198,10 @@ export class LiveDjPlayer {
 
     this.preBus = preMaster;
     this.echoDelay = delay;
+    // Cue-Bus: hängt NICHT am Master, sondern wird nur an den Cue-Ausgang geroutet.
+    const cueBus = ctx.createGain();
+    cueBus.gain.value = 1;
+    this.cueBus = cueBus;
 
     this.wireDeck(this.deckA, ctx, preMaster, delay);
     this.wireDeck(this.deckB, ctx, preMaster, delay);
@@ -217,6 +227,7 @@ export class LiveDjPlayer {
     const norm = ctx.createGain(); norm.gain.value = 1;
     const fader = ctx.createGain(); fader.gain.value = d.id === "A" ? 1 : 0;
     const echoSend = ctx.createGain(); echoSend.gain.value = 0;
+    const cueSend = ctx.createGain(); cueSend.gain.value = 0;
 
     low.connect(mid);
     mid.connect(high);
@@ -224,13 +235,39 @@ export class LiveDjPlayer {
     flt.connect(norm);
     norm.connect(fader);
     norm.connect(echoSend);
+    // Cue greift VOR dem Fader ab: Vorhören funktioniert auch bei geschlossenem Fader.
+    norm.connect(cueSend);
+    cueSend.connect(this.cueBus!);
     fader.connect(preMaster);
     echoSend.connect(echoDelay);
 
     d.lowNode = low; d.midNode = mid; d.highNode = high;
-    d.filterNode = flt; d.normGain = norm; d.faderGain = fader; d.echoSend = echoSend;
+    d.filterNode = flt; d.normGain = norm; d.faderGain = fader; d.echoSend = echoSend; d.cueSend = cueSend;
     this.applyDeckEq(d);
   }
+
+  /** Cue-Bus für den Kopfhörer-Ausgang (null, solange kein Audio-Graph läuft). */
+  getCueBus(): AudioNode | null { return this.cueBus; }
+
+  /**
+   * Stellt sicher, dass der Audio-Graph (und damit der Cue-Bus) existiert.
+   * Wird beim Einrichten des Cue-Ausgangs gebraucht, weil der Graph sonst erst
+   * beim ersten Abspielen gebaut wird.
+   */
+  ensureCueBus(): AudioNode | null {
+    if (!this.cueBus) this.ensureGraph();
+    return this.cueBus;
+  }
+
+  /** Kopfhörer-Vorabhören eines Decks ein-/ausschalten (unabhängig vom Crossfader). */
+  setDeckCue(deck: DeckId, on: boolean): void {
+    const d = this.getDeck(deck);
+    d.cueOn = on;
+    d.cueSend?.gain.setTargetAtTime(on ? 1 : 0, this.ctx?.currentTime ?? 0, 0.02);
+    this.notify();
+  }
+
+  isDeckCue(deck: DeckId): boolean { return this.getDeck(deck).cueOn; }
 
   private getDeck(id: DeckId): InternalDeck { return id === "A" ? this.deckA : this.deckB; }
   private otherDeck(id: DeckId): DeckId { return id === "A" ? "B" : "A"; }
@@ -906,6 +943,7 @@ export class LiveDjPlayer {
       peaks: this.getPeaks(d.track),
       loopStart: d.src?.loop ? d.src.loopStart : 0,
       loopEnd: d.src?.loop ? d.src.loopEnd : 0,
+      cueOn: d.cueOn,
     });
     const prog = this.transitioning && this.ctx
       ? Math.min(1, Math.max(0, (this.ctx.currentTime - this.transitionStartCtx) / Math.max(0.1, this.transitionDurSec)))

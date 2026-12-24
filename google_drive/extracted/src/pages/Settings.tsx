@@ -2,10 +2,11 @@
 import { useEffect, useState } from "react";
 import { creativeSynth } from "@/lib/audio/creative";
 import { masterBus } from "@/lib/audio/masterBus";
+import { cueCandidates, cueAvailabilityReason, supportsCueOutput } from "@/lib/audio/outputs";
 import { getAudioContext } from "@/lib/audio/render";
 import { getGlossaryList, type GlossaryCategory } from "@/lib/glossary";
 import { PRO_MAX_FREE_PROJECTS, PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
-import { setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
+import { setCueLevel, setCueOutput, setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
 import { useLicense } from "@/lib/useLicense";
 import { Btn, Hint, Icon, Panel, Segmented, Toggle } from "@/ui/components";
 import { Term } from "@/ui/tooltip";
@@ -48,6 +49,11 @@ export default function Settings() {
   const [selectedSink, setSelectedSink] = useState(masterBus.getSinkId());
   const sinkSupported = masterBus.supportsSinkSelection();
   const [glossQuery, setGlossQuery] = useState("");
+  const cueSupported = supportsCueOutput();
+  const cueBlockedReason = cueAvailabilityReason();
+  const cueReady = app.cueEnabled;
+
+  const cueDevices = cueCandidates(outputs.map((d) => ({ deviceId: d.deviceId, label: d.label })), selectedSink);
 
   const loadAudioOutputs = async () => {
     try {
@@ -338,7 +344,39 @@ export default function Settings() {
               ))}
             </select>
           )}
-          <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Hinweis zu Browser-Grenzen: Native Treiber wie ASIO/CoreAudio/JACK sowie getrenntes Dual-Output-Kopfhörer-Cueing sind in Standard-Webbrowsern nur eingeschränkt bzw. über Desktop-Wrapper (Electron/Tauri) verfügbar. Siehe")} <span className="num text-ink">{tr("MUSCAL_ARCHITECTURE_AUDIT.md")}</span>.
+          <div className="border-t border-line/60 pt-3 grid gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11.5px] text-ink font-medium">{tr("Cue-Ausgang (Kopfhörer-Vorhören)")}</span>
+              <span className={`num text-[10px] px-1.5 py-0.5 rounded border ${cueReady ? "border-[#2c6b49] text-grn" : "border-line text-dim"}`}>
+                {cueReady ? tr("aktiv") : tr("nicht verfügbar")}
+              </span>
+            </div>
+            {cueSupported ? (
+              <>
+                <select value={app.settings.cueOutputId ?? ""} onChange={(e) => { void setCueOutput(e.target.value); }}
+                  className="bg-panel2 border border-line2 rounded px-2.5 h-8 text-[12px] max-w-[320px]">
+                  <option value="">{tr("Kein Cue-Ausgang")}</option>
+                  {cueDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-2 text-[10.5px] text-mut">
+                  {tr("Cue-Lautstärke")}
+                  <input type="range" className="fader w-[160px]" min={0} max={1} step={0.02}
+                    value={app.settings.cueLevel ?? 0.8}
+                    onChange={(e) => setCueLevel(parseFloat(e.target.value))}
+                    aria-label={tr("Cue-Lautstärke im Kopfhörer")} />
+                  <span className="num text-ink">{Math.round((app.settings.cueLevel ?? 0.8) * 100)} %</span>
+                </label>
+                <p className="text-[10.5px] text-dim leading-relaxed">
+                  {tr("Der Cue-Weg läuft über einen zweiten AudioContext mit eigenem Ausgabegerät (MediaStream-Brücke). Am Deck schaltet die CUE-Taste das Vorhören pre-fader ein – der Fader bleibt dabei geschlossen. Gerätelabels erscheinen erst nach erteilter Audio-Erlaubnis.")}
+                </p>
+              </>
+            ) : (
+              <p className="text-[10.5px] text-dim leading-relaxed">{cueBlockedReason}</p>
+            )}
+          </div>
+          <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Hinweis zu Browser-Grenzen: Native Treiber wie ASIO/CoreAudio/JACK sind in Standard-Webbrowsern nicht erreichbar (nur über Desktop-Wrapper wie Electron/Tauri). Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Siehe")} <span className="num text-ink">{tr("MUSCAL_ARCHITECTURE_AUDIT.md")}</span>.
           </p>
         </div>
       </Panel>

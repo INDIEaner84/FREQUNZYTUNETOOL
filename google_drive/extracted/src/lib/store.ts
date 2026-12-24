@@ -18,6 +18,9 @@ import {
   recordUserMixPref, resetUserMixPrefs, type DramaturgyArcId, type MixPersonalityId,
   type ParsedMeta, type UserMixPreferences,
 } from "./audio/intelligence";
+import { readId3Tags } from "./audio/id3";
+import { cueRouter } from "./audio/outputs";
+import { tr } from "@/i18n";
 import { LiveDjPlayer, type DeckEqState, type DeckId, type LiveDjSnapshot, type RepeatMode } from "./audio/liveDj";
 import { masterBus, type PartySafeState, type RecordedSession } from "./audio/masterBus";
 import { analyzeMusic, type MusicAnalysis } from "./audio/music";
@@ -166,6 +169,8 @@ export interface AppState {
   monoMonitor: boolean;
   masterVolume: number;
   selectedSection: number;
+  /** Ist der Kopfhörer-Cue-Weg aktiv (zweites Ausgabegerät)? */
+  cueEnabled: boolean;
 }
 
 export const player = new Player();
@@ -231,6 +236,7 @@ let state: AppState = {
   playing: false, variant: "original", matchLoudness: true,
   monoMonitor: false, masterVolume: 0.9,
   selectedSection: -1,
+  cueEnabled: false,
 };
 
 function emptyCtx() {
@@ -968,6 +974,54 @@ export function setMotionMode(motionMode: AppSettings["motionMode"]): void {
   updateSettings({ motionMode });
 }
 
+/**
+ * Cue-Ausgang (Kopfhörer-Vorabhören) einrichten. Zwei Ausgabegeräte brauchen zwei
+ * AudioContexts; die Brücke läuft über einen MediaStream (siehe `audio/outputs.ts`).
+ * Ohne zweiten Ausgang bleibt der Cue-Weg stumm – das wird hier offen gesagt.
+ */
+export async function setCueOutput(deviceId: string): Promise<boolean> {
+  updateSettings({ cueOutputId: deviceId });
+  if (!deviceId) {
+    await cueRouter.setEnabled(false);
+    set({ cueEnabled: false });
+    toast(tr("Cue-Ausgang deaktiviert – Vorhören läuft nicht mehr über Kopfhörer."), "warn");
+    return true;
+  }
+  const ctx = getAudioContext();
+  const bus = liveDj.ensureCueBus();
+  if (!bus) {
+    toast(tr("Cue-Weg nicht verfügbar: zuerst ein Deck starten (Audio-Graph wird erst dann gebaut)."), "warn");
+    return false;
+  }
+  cueRouter.attach(ctx, bus);
+  const ok = await cueRouter.setDevice(deviceId);
+  const enabled = await cueRouter.setEnabled(true);
+  set({ cueEnabled: ok && enabled });
+  toast(
+    ok && enabled
+      ? tr("Cue-Ausgang aktiv: Decks lassen sich jetzt vorhören (CUE-Taste am Deck).")
+      : tr("Cue-Gerät konnte nicht gesetzt werden – Browser erlaubt nur einen Ausgang."),
+    ok && enabled ? "ok" : "warn",
+  );
+  return ok && enabled;
+}
+
+/** Cue-Lautstärke (Kopfhörer) setzen. */
+export function setCueLevel(level: number): void {
+  const v = Math.max(0, Math.min(1, level));
+  cueRouter.setLevel(v);
+  updateSettings({ cueLevel: v });
+}
+
+/** Vorhören eines Decks umschalten. */
+export function toggleDeckCue(deck: DeckId): void {
+  if (!state.cueEnabled) {
+    toast(tr("Cue braucht einen zweiten Ausgang: Einstellungen → Audio-Geräte → Cue-Ausgang (Kopfhörer)."), "warn");
+    return;
+  }
+  liveDj.setDeckCue(deck, !liveDj.isDeckCue(deck));
+}
+
 export function setLearningTourStep(step: number | null): void {
   set({ learningTourStep: step });
 }
@@ -1172,7 +1226,7 @@ function setPlaylistSynced(playlist: PlaylistTrack[], extra?: Partial<AppState>,
   });
 }
 
-function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: number, meta?: ParsedMeta): PlaylistTrack {
+function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: number, meta?: ParsedMeta, coverUrl?: string): PlaylistTrack {
   const analysis = analyzeAudio(channels, sampleRate);
   const tuning = analyzeTuning(channels, sampleRate);
   const bounds = detectSilenceBounds(channels, sampleRate, -50, 40);
@@ -1208,6 +1262,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     vocalScore: prof.vocalScore,
     mood: prof.mood,
     tags: prof.autoTags,
+    coverUrl,
     rating: 0,
     playCount: 0,
     channels,
@@ -1242,14 +1297,25 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
     progress(`Analysiere ${arr[i].name} (${i + 1}/${arr.length})`, (i + 0.5) / arr.length);
     await new Promise((r) => setTimeout(r, 15));
     try {
-      let headerBuf: ArrayBuffer | null = null;
-      if (arr[i].name.toLowerCase().endsWith(".mp3")) {
-        try { headerBuf = await arr[i].slice(0, 131072).arrayBuffer(); } catch { headerBuf = null; }
+      // ID3-Tag vollständig lesen (Cover-Bilder sind oft größer als 128 kB)
+      const tags = await readId3Tags(arr[i]);
+      const baseMeta = parseBasicMetadata(null, arr[i].name);
+      const meta: ParsedMeta = {
+        title: tags.title ?? baseMeta.title,
+        artist: tags.artist ?? baseMeta.artist,
+        album: tags.album ?? baseMeta.album,
+        genre: tags.genre ?? baseMeta.genre,
+        year: tags.year ?? baseMeta.year,
+      };
+      let coverUrl: string | undefined;
+      if (tags.cover && tags.cover.bytes.length > 0 && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        try {
+          coverUrl = URL.createObjectURL(new Blob([tags.cover.bytes as unknown as BlobPart], { type: tags.cover.mime }));
+        } catch { coverUrl = undefined; }
       }
-      const meta = parseBasicMetadata(headerBuf, arr[i].name);
       const src = await decodeAudioFile(arr[i]);
       if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
-      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta));
+      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta, coverUrl));
     } catch {
       toast(`Übersprungen: „${arr[i].name}“ konnte nicht dekodiert werden.`, "warn");
     }

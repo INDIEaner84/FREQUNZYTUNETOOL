@@ -99,6 +99,8 @@ export interface PlaylistTrack {
   lastPlayedAt?: number;
   /** Normierte 7-Band-Spektralenergie (0..1) für Cover-Art & Visuals – aus echter Analyse. */
   spectrumBands?: number[];
+  /** Cover aus dem ID3-Tag (Blob-URL, nur zur Laufzeit – wird nicht persistiert). */
+  coverUrl?: string;
   audibleStartSec?: number;
   audibleEndSec?: number;
   cuePoints?: { label: string; timeSec: number }[];

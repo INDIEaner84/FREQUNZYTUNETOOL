@@ -20,7 +20,7 @@ import type { GlossaryId } from "@/lib/glossary";
 import {
   addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
   applyDramaturgy, applyMixPersonality, applyOrderedIds, djNext, djPlayTrack,
-  djPrev, djSeek, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432,
+  djPrev, djSeek, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432, toggleDeckCue,
   djSetShuffle, djTogglePlay, djTriggerTransitionNow, exportMixCueSheet,
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
@@ -72,6 +72,14 @@ function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
         <Led on={deck.playing} color={accentColor === "amber" ? "amber" : ""} />
         <span className={`font-display text-[11px] font-bold tracking-[0.14em] uppercase ${accentText}`}>DECK {id}</span>
         {active && <span className="num text-[9px] px-1.5 py-px rounded bg-panel3 border border-line text-ink">{tr("AKTIV")}</span>}
+        <button type="button" onClick={() => toggleDeckCue(id)}
+          aria-pressed={deck.cueOn}
+          title={tr("Kopfhörer-Vorabhören dieses Decks (pre-fader) – braucht einen Cue-Ausgang in den Einstellungen")}
+          className={`num text-[9px] px-1.5 py-px rounded border transition ${
+            deck.cueOn ? "border-amber bg-amber/20 text-amber font-semibold" : "border-line bg-bg text-dim hover:text-ink"
+          }`}>
+          CUE
+        </button>
         <span className="ml-auto num text-[10.5px] text-mut">
           {deck.bpm > 0 ? `${deck.effectiveBpm || deck.bpm} BPM · ${deck.camelot}` : "bereit"}
         </span>
