@@ -583,6 +583,12 @@ export default function PlaylistDj() {
                             ))}
                             <button type="button" onClick={() => setEditingTagTrackId(editingTagTrackId === track.id ? null : track.id)}
                               className="text-[9px] px-1.5 py-px rounded border border-dashed border-line2 text-dim hover:text-ink">{tr("+ Tag")}</button>
+                            {track.masterStatus && (
+                              <span className="text-[9px] px-1.5 py-px rounded bg-grn/12 border border-grn/40 text-grn num"
+                                title={`${tr("Gemastert")}: ${new Date(track.masterStatus.at).toLocaleString()} · ${track.masterStatus.profile} · QA ${track.masterStatus.qaStatus}`}>
+                                {tr("gemastert")} · {track.masterStatus.lufs.toFixed(1)} LUFS
+                              </span>
+                            )}
                           </div>
                           {editingTagTrackId === track.id && (
                             <div className="flex flex-wrap gap-1 mt-1.5 bg-bg border border-line rounded p-1.5">

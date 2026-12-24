@@ -316,9 +316,17 @@ export default function Settings() {
           <div className="flex items-center justify-between sm:col-span-2 border-t border-line pt-3">
             <div>
               <div className="text-[12px] text-ink">{tr("Auto-Loudness-Normalisierung (2. Render-Durchlauf)")}</div>
-              <div className="text-[10px] text-dim">{tr("Korrigiert Abweichungen &gt; 0,75 LU mit True-Peak-Schutz und dokumentiert den Schritt (Regel NORM-01).")}</div>
+              <div className="text-[10px] text-dim">{tr("Korrigiert Abweichungen &gt; 0,75 LU mit True-Peak-Schutz und dokumentiert den Schritt (Regel NORM-01). Der Korrektur-Gain gilt nur für das Rendering – die Kette wird nicht verändert.")}</div>
+              <div className="text-[10px] text-dim mt-1">{tr("Standard: aus. Ohne diese Freigabe verstärkt die Regel-Engine nicht automatisch.")}</div>
             </div>
             <Toggle on={s.autoNormalize} onChange={(v) => updateSettings({ autoNormalize: v })} label={tr("Auto-Normalisierung")} />
+          </div>
+          <div className="flex items-center justify-between sm:col-span-2 border-t border-line pt-3">
+            <div>
+              <div className="text-[12px] text-ink">{tr("Loudness-Angleichung beim Export")}</div>
+              <div className="text-[10px] text-dim">{tr("Zieht die exportierte Datei auf das Plattform-Ziel. Standard: aus – der Export bleibt pegelneutral zum Master.")}</div>
+            </div>
+            <Toggle on={s.exportNormalize === true} onChange={(v) => updateSettings({ exportNormalize: v })} label={tr("Export-Normalisierung")} />
           </div>
         </div>
       </Panel>

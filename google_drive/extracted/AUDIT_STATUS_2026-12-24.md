@@ -132,6 +132,24 @@ Vorher/Nachher in den Kerngrößen:
 | Jogwheel / NRPN / RPN / MPE | ⬜ offen | Web MIDI liefert die Daten, aber ohne echte Controller-Hardware nicht verifizierbar → nur dokumentierte CC-Unterstützung. |
 | ID3v1, Unsynchronisation, komprimierte Frames | ⬜ offen | Selten in der Praxis; der Parser ignoriert sie bewusst statt zu raten. |
 
+## 4c. Mastering-Audit 2026-12-24 (Reparatur A/B/C/D)
+
+Architektur-Audit und funktionale Reparatur von Musikbibliothek, Loudness/
+Übersteuerung und Mastering-Einstellungen. Details, Befunde und Nachweise:
+[`MASTERING_AUDIT_2026-12-24.md`](MASTERING_AUDIT_2026-12-24.md).
+
+Kurz: gemeinsame **Asset-ID** Bibliothek ↔ Studio/Mastering (Analyse-Cache, kein
+Re-Import, Original unverändert, Master-Status am Titel); **Neutral ist jetzt
+signalneutral**; Regel-Engine verstärkt nur mit Freigabe; Auto-Normalisierung
+standardmäßig **aus** und nur im Rendering (nicht mehr in der Kette); Export-
+Normalisierung als eigener Schalter; Clipping-/True-Peak-Meldung sichtbar;
+Mastering-Zustand wird persistiert und ist auf definierte Defaults rücksetzbar.
+
+Messstand danach: `tsc` 0 · **266 Tests / 30 Dateien** grün · i18n **906 / 906
+(100 %)** · Build `dist/index.html` 1.318,31 kB (gzip 473,22 kB).
+
+---
+
 ## 5. Was jetzt noch zu tun ist (externe Schritte, kein Code)
 
 | Schritt | Wo | Wirkung |

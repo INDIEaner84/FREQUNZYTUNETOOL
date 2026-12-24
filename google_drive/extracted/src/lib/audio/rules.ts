@@ -72,7 +72,7 @@ export const PROFILE_LIST: ProfileMeta[] = [
   { id: "hypnotic", label: "Hypnotic", beginnerLabel: "Hypnotic / Atmospheric", hint: "Tiefes Fundament, zurückgenommene Härte, runde Höhen" },
 ];
 
-const NEUTRAL: ChainSettings = {
+export const NEUTRAL_CHAIN: ChainSettings = {
   inputGainDb: 0,
   highpass: { freq: 28, on: false },
   lowShelf: { freq: 110, gainDb: 0, on: true },
@@ -82,10 +82,12 @@ const NEUTRAL: ChainSettings = {
     { freq: 8000, gainDb: 0, q: 0.9, on: true },
   ],
   highShelf: { freq: 11000, gainDb: 0, on: true },
-  comp: { on: true, thresholdDb: -20, ratio: 1.4, attackMs: 30, releaseMs: 280, kneeDb: 8, makeupDb: 0 },
+  /* Neutral = signalneutral: keine Dynamik, kein Limiter, keine Verstärkung.
+   * Messung (LUFS/True-Peak) bleibt davon unberührt und immer aktiv. */
+  comp: { on: false, thresholdDb: -20, ratio: 1.4, attackMs: 30, releaseMs: 280, kneeDb: 8, makeupDb: 0 },
   transient: { on: false, amountDb: 0 },
   stereo: { on: true, width: 1.0 },
-  limiter: { on: true, ceilingDb: -1.0, lookaheadMs: 5, releaseMs: 120, inputGainDb: 0 },
+  limiter: { on: false, ceilingDb: -1.0, lookaheadMs: 5, releaseMs: 120, inputGainDb: 0 },
   outputGainDb: 0,
 };
 
@@ -175,7 +177,7 @@ const HYPNOTIC: ChainSettings = {
 };
 
 export const PROFILES: Record<Exclude<ProfileId, "custom">, ChainSettings> = {
-  neutral: NEUTRAL, warm: WARM, powerful: POWERFUL,
+  neutral: NEUTRAL_CHAIN, warm: WARM, powerful: POWERFUL,
   club: CLUB, cinematic: CINEMATIC, hypnotic: HYPNOTIC,
 };
 
@@ -188,7 +190,7 @@ function clone(c: ChainSettings): ChainSettings {
 /** Profil bei gegebener Intensität (0–100 %) gegenüber Neutral aufbauen. */
 export function buildChain(profile: Exclude<ProfileId, "custom">, intensityPct: number): ChainSettings {
   const t = Math.min(100, Math.max(0, intensityPct)) / 100;
-  const base = NEUTRAL, p = PROFILES[profile];
+  const base = NEUTRAL_CHAIN, p = PROFILES[profile];
   const c = clone(base);
   c.highpass.freq = lerp(base.highpass.freq, p.highpass.freq, t);
   c.highpass.on = t > 0.15 ? p.highpass.on : base.highpass.on;
@@ -200,6 +202,7 @@ export function buildChain(profile: Exclude<ProfileId, "custom">, intensityPct: 
   });
   c.highShelf.freq = p.highShelf.freq;
   c.highShelf.gainDb = lerp(0, p.highShelf.gainDb, t);
+  c.comp.on = p.comp.on;
   c.comp.thresholdDb = lerp(base.comp.thresholdDb, p.comp.thresholdDb, t);
   c.comp.ratio = lerp(base.comp.ratio, p.comp.ratio, t);
   c.comp.attackMs = lerp(base.comp.attackMs, p.comp.attackMs, t);
@@ -209,6 +212,7 @@ export function buildChain(profile: Exclude<ProfileId, "custom">, intensityPct: 
   c.transient.on = t > 0.5 ? p.transient.on : false;
   c.transient.amountDb = lerp(0, p.transient.amountDb, t);
   c.stereo.width = lerp(1, p.stereo.width, t);
+  c.limiter.on = p.limiter.on;
   c.limiter.inputGainDb = lerp(0, p.limiter.inputGainDb, t);
   c.limiter.ceilingDb = p.limiter.ceilingDb;
   c.limiter.releaseMs = lerp(base.limiter.releaseMs, p.limiter.releaseMs, t);
@@ -233,6 +237,8 @@ export interface EngineContext {
   ceilingDb: number;
   maxEqDb: number;
   maxGainDb: number;
+  /** Erlaubt der Regel-Engine automatische Pegel-Anhebung? Standard: nein. */
+  autoGain?: boolean;
 }
 
 type RuleFn = (ctx: EngineContext, s: ChainSettings, push: (d: Decision) => void) => void;
@@ -258,6 +264,7 @@ const RULES: { id: string; prio: number; fn: RuleFn }[] = [
   {
     id: "GAIN-01", prio: 90,
     fn: (ctx, s, push) => {
+      if (ctx.autoGain !== true) return; // keine ungewollte automatische Verstärkung
       const a = ctx.analysis;
       const deficit = ctx.targetLufs - a.integratedLufs;
       const headroom = ctx.ceilingDb - a.truePeakDb;

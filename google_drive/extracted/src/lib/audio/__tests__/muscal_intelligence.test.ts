@@ -152,7 +152,11 @@ describe("Versionierte Plattformprofile & 6 Mastering-Charaktere", () => {
     expect(PROFILE_LIST.length).toBe(6);
     for (const p of PROFILE_LIST) {
       const c = buildChain(p.id, 80);
-      expect(c.limiter.on).toBe(true);
+      /* Audit 2026-12-24: „Neutral" ist per Definition signalneutral
+       * (kein Limiter, kein Compressor). Die kreativen Profile limitieren
+       * weiterhin, damit Loudness-Ziele ohne Clipping erreichbar sind. */
+      expect(c.limiter.on).toBe(p.id !== "neutral");
+      expect(c.comp.on).toBe(p.id !== "neutral");
       expect(c.comp.ratio).toBeGreaterThanOrEqual(1);
     }
   });

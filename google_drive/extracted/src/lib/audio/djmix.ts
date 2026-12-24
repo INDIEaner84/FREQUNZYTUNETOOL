@@ -104,6 +104,20 @@ export interface PlaylistTrack {
   audibleStartSec?: number;
   audibleEndSec?: number;
   cuePoints?: { label: string; timeSec: number }[];
+  /**
+   * Masteringstatus des Titels. Wird beim Mastern aus dem Studio am Asset
+   * festgehalten, damit Analysewerte und Master-Status am Titel sichtbar sind.
+   */
+  masterStatus?: {
+    at: number;
+    lufs: number;
+    truePeakDb: number;
+    versionId: string;
+    profile: string;
+    qaStatus: "PASS" | "WARNUNG" | "FAIL";
+  };
+  /** Kennzeichnet den Titel als Original-Asset (unveränderlich) vs. Bearbeitung. */
+  assetOrigin?: "original" | "master";
 }
 
 export interface PlaylistMixConfig {

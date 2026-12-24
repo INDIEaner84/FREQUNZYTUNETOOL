@@ -155,6 +155,9 @@ export default function Studio() {
               <span className="num text-[10px] text-mut hidden sm:inline">
                 {app.track.container} · {app.track.sampleRate / 1000} kHz · {a?.channelCount === 1 ? "Mono" : "Stereo"}
               </span>
+              <span className="text-[10px] text-dim hidden md:inline" title={tr("Herkunft des Materials – das Original wird nie verändert")}>
+                {app.track.sourceLabel}{app.track.assetId ? ` · ${app.track.assetId}` : ""} · {tr("Original unverändert")}
+              </span>
               <Btn kind="ghost" onClick={addCurrentTrackToPlaylist} title={tr("Track zur Musikbibliothek / DJ-Playlist hinzufügen")}>
                 <Icon name="plus" size={12} /> {tr("In DJ-Set")} </Btn>
               <Btn kind="ghost" onClick={() => fileRef.current?.click()} title={tr("Andere Datei laden")}>

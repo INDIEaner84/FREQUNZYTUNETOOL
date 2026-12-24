@@ -21,6 +21,8 @@ export interface StoredProject {
   analysisJson: string;
   hasAudio: boolean;
   notes?: string;
+  /** Asset-ID des Bibliothekstitels – verbindet Projekt und Bibliothek. */
+  assetId?: string | null;
 }
 
 export interface StoredAudio {
@@ -151,6 +153,9 @@ export async function storageEstimate(): Promise<{ usage: number; quota: number 
 
 /* ---------------- localStorage: Presets & Einstellungen ---------------- */
 
+import { sanitizeChain } from "./audio/gainStaging";
+import type { ChainSettings } from "./audio/rules";
+
 const LS_PRESETS = "indieaner.presets.v1";
 const LS_SETTINGS = "indieaner.settings.v1";
 
@@ -161,7 +166,10 @@ export interface AppSettings {
   maxGainDb: number;
   defaultSampleRate: "original" | 44100 | 48000 | 96000;
   defaultBitDepth: 16 | 24 | 32;
+  /** Auto-Normalisierung im Mastering (zweiter Renderdurchlauf). Standard: aus. */
   autoNormalize: boolean;
+  /** Loudness-Angleichung beim Export. Standard: aus (kein unbeabsichtigter Gain). */
+  exportNormalize?: boolean;
   saveAudioWithProject: boolean;
   theme: "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
     | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
@@ -173,7 +181,22 @@ export interface AppSettings {
   cueLevel?: number;
   /** Split-Cue: Master links / Cue rechts auf einem Stereo-Ausgang. */
   splitCue?: boolean;
+  /* ---- Mastering-Zustand (überlebt Neustart, Teil C) ---- */
+  /** Zuletzt aktive Mastering-Kette (vollständig, inkl. Rack-Reihenfolge). */
+  masterChain?: ChainSettings;
+  masterProfile?: string;
+  masterIntensity?: number;
+  masterPlatformId?: string;
+  masterTuningMode?: string;
+  masterTargetHz?: number;
+  masterPitchMode?: string;
+  masterTrimSilence?: boolean;
 }
+
+/** Gültige Profil-IDs für die Wiederherstellung. */
+const MASTER_PROFILES = new Set(["neutral", "warm", "powerful", "club", "cinematic", "hypnotic", "custom"]);
+const TUNING_MODES = new Set(["original", "432", "440", "528", "custom"]);
+const PITCH_MODES = new Set(["varispeed", "resample"]);
 
 export const DEFAULT_SETTINGS: AppSettings = {
   targetLufs: -14,
@@ -182,7 +205,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maxGainDb: 6.0,
   defaultSampleRate: "original",
   defaultBitDepth: 24,
-  autoNormalize: true,
+  autoNormalize: false,
+  exportNormalize: false,
   saveAudioWithProject: true,
   theme: "retro-lcd",
   helpLevel: "beginner",
@@ -191,6 +215,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cueLevel: 0.8,
   splitCue: false,
 };
+
+function clampInt(v: unknown, min: number, max: number, fallback: number): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(v)));
+}
 
 export function loadSettings(): AppSettings {
   try {
@@ -203,6 +232,24 @@ export function loadSettings(): AppSettings {
       if (typeof merged.theme !== "string" || !VALID_THEMES.has(merged.theme)) {
         merged.theme = DEFAULT_SETTINGS.theme;
       }
+      /* Mastering-Zustand defensiv wiederherstellen – nie Pegel erfinden. */
+      if (merged.masterChain) merged.masterChain = sanitizeChain(merged.masterChain);
+      else delete merged.masterChain;
+      if (!merged.masterProfile || !MASTER_PROFILES.has(merged.masterProfile)) {
+        merged.masterProfile = "neutral";
+      }
+      merged.masterIntensity = clampInt(merged.masterIntensity, 0, 100, 70);
+      merged.masterTuningMode = TUNING_MODES.has(String(merged.masterTuningMode))
+        ? merged.masterTuningMode
+        : "original";
+      merged.masterPitchMode = PITCH_MODES.has(String(merged.masterPitchMode))
+        ? merged.masterPitchMode
+        : "varispeed";
+      merged.masterTargetHz = typeof merged.masterTargetHz === "number" && Number.isFinite(merged.masterTargetHz)
+        ? merged.masterTargetHz
+        : 432;
+      merged.autoNormalize = merged.autoNormalize === true;
+      merged.exportNormalize = merged.exportNormalize === true;
       return merged;
     }
   } catch { /* korrumpiert → Defaults */ }

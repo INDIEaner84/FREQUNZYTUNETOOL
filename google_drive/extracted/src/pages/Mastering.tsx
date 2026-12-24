@@ -2,9 +2,11 @@
 import { useState } from "react";
 import { PLATFORM_PRESETS, type PlatformId } from "@/lib/audio/platforms";
 import { buildChain, PROFILE_LIST, type ChainSettings } from "@/lib/audio/rules";
+import { chainGainStages, chainGainTotalDb } from "@/lib/audio/gainStaging";
 import {
-  deletePreset, loadPreset, patchChain, savePreset, seekTo, setIntensity, setMasterTuning,
-  renderProfileComparison, setPlatform, setProfile, startMastering, useApp, type MasterTuningMode,
+  deletePreset, loadPreset, patchChain, resetMasteringDefaults, savePreset, seekTo, setIntensity,
+  setMasterTuning, renderProfileComparison, setPlatform, setProfile, startMastering, updateSettings,
+  useApp, type MasterTuningMode,
 } from "@/lib/store";
 import { Btn, Fader, Hint, Icon, Led, Panel, ProgressBar, StatusBadge } from "@/ui/components";
 import type { GlossaryId } from "@/lib/glossary";
@@ -16,15 +18,27 @@ import { Term } from "@/ui/tooltip";
 import { Transport, usePlayhead } from "@/ui/transport";
 import { tr } from "@/i18n";
 
-function ModuleHeader({ name, term, on, onToggle, onReset }: { name: string; term?: GlossaryId; on: boolean; onToggle: () => void; onReset: () => void }) {
+function ModuleHeader({ name, term, on, onToggle, onReset, fixed }: {
+  name: string; term?: GlossaryId; on: boolean; onToggle?: () => void; onReset: () => void; fixed?: boolean;
+}) {
+  const label = (
+    <>
+      <Led on={on} color="amber" />
+      <span className={`font-display text-[11px] font-semibold tracking-[0.14em] uppercase ${on ? "text-ink" : "text-dim line-through"}`}>
+        {term ? <Term id={term}>{name}</Term> : name}
+      </span>
+    </>
+  );
   return (
     <div className="flex items-center gap-2 px-3 h-9 border-b border-line">
-      <button type="button" onClick={onToggle} className="flex items-center gap-1.5 group" title={on ? "Modul aktiv – klicken für Bypass" : "Bypass – klicken für Aktivierung"}>
-        <Led on={on} color="amber" />
-        <span className={`font-display text-[11px] font-semibold tracking-[0.14em] uppercase ${on ? "text-ink" : "text-dim line-through"}`}>
-          {term ? <Term id={term}>{name}</Term> : name}
-        </span>
-      </button>
+      {fixed || !onToggle ? (
+        /* Feste Stufe: keine Attrappen-Schaltfläche, nur ehrliche Kennzeichnung. */
+        <span className="flex items-center gap-1.5" title={tr("Feste Stufe – immer im Signalweg")}>{label}</span>
+      ) : (
+        <button type="button" onClick={onToggle} className="flex items-center gap-1.5 group" title={on ? tr("Modul aktiv – klicken für Bypass") : tr("Bypass – klicken für Aktivierung")}>
+          {label}
+        </button>
+      )}
       <button type="button" onClick={onReset} title={tr("Auf Profilstandard zurücksetzen")}
         className="ml-auto text-dim hover:text-ink transition"><Icon name="refresh" size={12} /></button>
     </div>
@@ -58,11 +72,65 @@ export default function Mastering() {
       <SignalFlowChain />
       <RackPanel />
 
+      <Panel
+        title={tr("Pegel, Loudness & Clipping")}
+        icon="zap"
+        tone="text-blu"
+        right={app.master ? <StatusBadge status={app.master.clipping.level === "KRITISCH" ? "FAIL" : app.master.clipping.level === "WARNUNG" ? "WARNUNG" : "PASS"} /> : undefined}
+      >
+        <div className="p-3.5 grid gap-3 lg:grid-cols-[1fr_1fr]">
+          <div className="grid gap-1.5">
+            <div className="text-[10px] uppercase tracking-[0.12em] text-dim">{tr("Messung (immer aktiv, signalneutral)")}</div>
+            <div className="num text-[12px] text-mut">
+              {t.analysis ? `${t.analysis.integratedLufs.toFixed(1)} LUFS · ${t.analysis.truePeakDb.toFixed(2)} dBTP` : "—"}
+              <span className="text-dim"> → </span>
+              {app.master ? `${app.master.analysis.integratedLufs.toFixed(1)} LUFS · ${app.master.analysis.truePeakDb.toFixed(2)} dBTP` : tr("noch kein Master")}
+            </div>
+            <div className="text-[10px] text-dim">
+              {tr("Ziel")} {app.settings.targetLufs.toFixed(1)} LUFS / {app.settings.ceilingDb.toFixed(1)} dBTP ·{" "}
+              {tr("Auto-Normalisierung")}: <span className={app.settings.autoNormalize ? "text-amber" : "text-grn"}>{app.settings.autoNormalize ? tr("an") : tr("aus (Standard)")}</span>
+            </div>
+            {app.master && (
+              <div className={`text-[11px] ${app.master.clipping.level === "OK" ? "text-grn" : app.master.clipping.level === "WARNUNG" ? "text-amber" : "text-rd"}`}>
+                {app.master.clipping.message}
+              </div>
+            )}
+          </div>
+          <div className="grid gap-1">
+            <div className="text-[10px] uppercase tracking-[0.12em] text-dim">
+              {tr("Gain-Stufen")} · {tr("Summe")} {chainGainTotalDb(c, app.master?.normalizationDb ?? 0) >= 0 ? "+" : ""}
+              {chainGainTotalDb(c, app.master?.normalizationDb ?? 0).toFixed(2)} dB
+            </div>
+            {chainGainStages(c, app.master?.normalizationDb ?? 0).map((g) => (
+              <div key={g.id} className="flex items-center justify-between text-[11px]">
+                <span className={g.active && Math.abs(g.db) > 0.001 ? "text-ink" : "text-dim"}>{g.label}</span>
+                <span className={`num ${!g.active || Math.abs(g.db) <= 0.001 ? "text-dim" : g.db > 0 ? "text-amber" : "text-blu"}`}>
+                  {!g.active ? tr("aus") : `${g.db >= 0 ? "+" : ""}${g.db.toFixed(2)} dB`}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="lg:col-span-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <Btn kind="ghost" onClick={() => updateSettings({ autoNormalize: !app.settings.autoNormalize })}>
+              <Icon name="refresh" size={12} /> {app.settings.autoNormalize ? tr("Auto-Normalisierung ausschalten") : tr("Auto-Normalisierung einschalten")}
+            </Btn>
+            <Btn kind="ghost" onClick={() => resetMasteringDefaults()} title={tr("Alle Mastering-Einstellungen auf definierte Standardwerte zurücksetzen")}>
+              <Icon name="refresh" size={12} /> {tr("Mastering auf Standard zurücksetzen")}
+            </Btn>
+            {t.sourceKind === "library" && (
+              <span className="text-[10px] text-dim">
+                {tr("Asset")} {t.assetId} · {tr("Original in der Bibliothek bleibt unverändert")}
+              </span>
+            )}
+          </div>
+        </div>
+      </Panel>
+
       <div className="grid gap-4 xl:grid-cols-[355px_1fr]">
       {/* ---- Module ---- */}
       <div className="grid gap-3 content-start">
         <Panel>
-          <ModuleHeader name="Input Gain" term="input_gain" on={true} onToggle={() => undefined} onReset={() => up({ inputGainDb: 0 })} />
+          <ModuleHeader name="Input Gain" term="input_gain" on={true} fixed onReset={() => up({ inputGainDb: 0 })} />
           <div className="p-3"><Fader label={tr("Verstärkung")} term="input_gain" value={c.inputGainDb} min={-12} max={12} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ inputGainDb: v })} /></div>
         </Panel>
 
@@ -145,7 +213,7 @@ export default function Mastering() {
         </Panel>
 
         <Panel>
-          <ModuleHeader name="Output Gain" term="output_gain" on={true} onToggle={() => undefined} onReset={() => up({ outputGainDb: 0 })} />
+          <ModuleHeader name="Output Gain" term="output_gain" on={true} fixed onReset={() => up({ outputGainDb: 0 })} />
           <div className="p-3"><Fader label={tr("Verstärkung")} term="output_gain" value={c.outputGainDb} min={-12} max={12} step={0.1} unit={tr("dB")} bipolar onChange={(v) => up({ outputGainDb: v })} /></div>
         </Panel>
       </div>

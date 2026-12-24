@@ -4,6 +4,11 @@
  */
 import { useCallback, useSyncExternalStore } from "react";
 import { analyzeAudio, computeWavePeaks, type Analysis } from "./audio/analysis";
+import {
+  chainGainStages, chainGainTotalDb, clippingReport,
+  normalizationGainDb, sanitizeChain, TRANSPARENT_CHAIN,
+  type ClippingReport, type GainStage,
+} from "./audio/gainStaging";
 import { BRAINWAVE_PRESETS, mixBrainwaveIntoTrack, synthesizeBrainwave, type BrainwaveLayer } from "./audio/brainwave";
 import { generateDemoTrack, type DemoVariant } from "./audio/demo";
 import { creativeSynth, loopStation, type LoopSlotSnapshot } from "./audio/creative";
@@ -36,6 +41,7 @@ import {
 import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
+import { buildMasterStatus, copyForProcessing, prepareLibraryTransfer } from "./libraryAsset";
 import { encodeWav } from "./audio/wav";
 import { splitStems, STEM_DEFS, type StemId } from "./audio/stems";
 import {
@@ -54,6 +60,12 @@ export interface TrackState {
   music: MusicAnalysis | null;
   tuning: TuningAnalysis | null;
   findings: Finding[];
+  /** Gemeinsame Asset-ID: identisch mit der ID in der zentralen Musikbibliothek. */
+  assetId: string | null;
+  /** Herkunft des Materials – macht den Datenfluss nachvollziehbar. */
+  sourceKind: "import" | "library" | "demo" | "loop" | "recording";
+  /** Anzeigename der Herkunft (z. B. „Musikbibliothek“). */
+  sourceLabel: string;
 }
 
 export interface MasterState {
@@ -66,6 +78,12 @@ export interface MasterState {
   grCurveComp: Float32Array; grCurveLim: Float32Array; grStep: number;
   decisions: Decision[];
   renderedAt: number;
+  /** Tatsächlich angewandte Auto-Normalisierung in dB (0 = keine). Nie in der Kette gespeichert. */
+  normalizationDb: number;
+  /** Bewertung von Clipping/True-Peak des gerenderten Masters. */
+  clipping: ClippingReport;
+  /** Sichtbare Gain-Stufen des Rendervorgangs (inkl. Auto-Normalisierung). */
+  gainStages: GainStage[];
 }
 
 export type MasterTuningMode = "original" | "432" | "440" | "528" | "custom";
@@ -91,6 +109,9 @@ export interface MasterVersion {
   lufs: number;
   truePeakDb: number;
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
+  /** Asset-ID des Bibliothekstitels (null bei reinem Studio-Import). */
+  assetId: string | null;
+  normalizationDb: number;
   snapshot: MasterState;
 }
 
@@ -219,8 +240,9 @@ let state: AppState = {
   masterTargetHz: 432.0,
   masterPitchMode: "varispeed",
   masterTrimSilence: false,
-  profile: "neutral", intensity: 70,
-  chain: runDecisionEngine("neutral", 70, emptyCtx()).settings,
+  profile: (loadSettings().masterProfile ?? "neutral") as ProfileId,
+  intensity: loadSettings().masterIntensity ?? 70,
+  chain: loadSettings().masterChain ?? runDecisionEngine("neutral", 70, emptyCtx()).settings,
   refOptions: { matchFreq: true, matchLoudness: false, matchStereo: false, maxEqDb: 3, maxGainDb: 6 },
   brainwaveLayers: JSON.parse(JSON.stringify(BRAINWAVE_PRESETS[0].layers)),
   brainwaveMixDb: -18,
@@ -348,25 +370,61 @@ export async function importFile(file: File): Promise<void> {
 
 export function loadDemoTrack(): void {
   const demo = generateDemoTrack(44100);
-  adoptSource(demo.name, 0, "WAV 32-bit Float (synthetisch)", 32, demo.channels, demo.sampleRate, demo.description);
+  adoptSource(demo.name, 0, "WAV 32-bit Float (synthetisch)", 32, demo.channels, demo.sampleRate, demo.description,
+    { sourceKind: "demo", sourceLabel: "Demo-Generator" });
   toast("Demo-Track erzeugt (100 BPM, A-Moll, deterministisch synthetisiert).");
 }
 
-function adoptSource(name: string, fileSize: number, container: string, bitDepth: number | null, channels: Float32Array[], sampleRate: number, note?: string): void {
+/**
+ * Analyse-Cache pro Asset-ID: Ein Bibliothekstitel, der bereits analysiert
+ * wurde, wird beim Öffnen im Studio nicht erneut dekodiert oder analysiert.
+ * Damit bleiben Analysewerte identisch und der Weg „Bibliothek → Mastering"
+ * benötigt keinen zweiten Import.
+ */
+interface CachedAnalysis {
+  analysis: Analysis; music: MusicAnalysis | null; tuning: TuningAnalysis | null; findings: Finding[];
+}
+const assetAnalysisCache = new Map<string, CachedAnalysis>();
+
+/** Gecachte Analyse zu einer Asset-ID (oder null). */
+export function getCachedAssetAnalysis(assetId: string): CachedAnalysis | null {
+  return assetAnalysisCache.get(assetId) ?? null;
+}
+
+export interface SourceOrigin {
+  assetId?: string | null;
+  sourceKind?: TrackState["sourceKind"];
+  sourceLabel?: string;
+  /** Bereits vorhandene Analyse (Bibliothek) – verhindert doppelte Analysearbeit. */
+  cached?: CachedAnalysis | null;
+}
+
+function adoptSource(
+  name: string, fileSize: number, container: string, bitDepth: number | null,
+  channels: Float32Array[], sampleRate: number, note?: string, origin?: SourceOrigin
+): void {
   player.stop();
   player.setVariantData("original", null, sampleRate, -240);
   player.setVariantData("master", null, sampleRate, -240);
+  const cached = origin?.cached ?? null;
   const track: TrackState = {
     name, fileSize, container, bitDepth, channels, sampleRate,
     rawOriginalChannels: channels.map((c) => new Float32Array(c)),
     processingTags: [],
     duration: channels[0].length / sampleRate,
     peaks: computeWavePeaks(channels, 1600),
-    analysis: null, music: null, tuning: null, findings: [],
+    analysis: cached?.analysis ?? null,
+    music: cached?.music ?? null,
+    tuning: cached?.tuning ?? null,
+    findings: cached?.findings ?? [],
+    assetId: origin?.assetId ?? null,
+    sourceKind: origin?.sourceKind ?? "import",
+    sourceLabel: origin?.sourceLabel ?? "Datei-Import",
   };
-  set({ track, master: null, masterVersions: [], activeMasterVersionId: null, analyzing: true, page: "studio", selectedSection: -1 });
-  player.setVariantData("original", channels, sampleRate, -240);
-  void analyzeCurrent(track, note);
+  set({ track, master: null, masterVersions: [], activeMasterVersionId: null, analyzing: !cached, page: "studio", selectedSection: -1 });
+  player.setVariantData("original", channels, sampleRate, cached?.analysis.integratedLufs ?? -240);
+  if (!cached) void analyzeCurrent(track, note);
+  else if (note) toast(note);
 }
 
 async function analyzeCurrent(track: TrackState, note?: string): Promise<void> {
@@ -389,6 +447,8 @@ async function analyzeCurrent(track: TrackState, note?: string): Promise<void> {
     }
     const findings = mixDiagnostics(analysis, music);
     set({ track: { ...state.track!, music, tuning, findings }, analyzing: false });
+    const assetId = state.track?.assetId;
+    if (assetId) assetAnalysisCache.set(assetId, { analysis, music, tuning, findings });
     player.setVariantData("original", track.channels, track.sampleRate, analysis.integratedLufs);
     if (note) toast(note);
     const pitchNote = tuning && tuning.confidence > 0.25 ? `, A4 ≈ ${tuning.detectedA4Hz.toFixed(2)} Hz` : "";
@@ -406,15 +466,18 @@ export function setProfile(p: Exclude<ProfileId, "custom">, intensity?: number):
   const inten = intensity ?? state.intensity;
   if (!state.track?.analysis) {
     set({ profile: p, intensity: inten, chain: runDecisionEngine(p, inten, emptyCtx()).settings });
+    persistMasterState();
     return;
   }
   const ctx = {
     analysis: state.track.analysis, music: state.track.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+    autoGain: state.settings.autoNormalize === true,
   };
   const { settings, decisions } = runDecisionEngine(p, inten, ctx);
   set({ profile: p, intensity: inten, chain: settings, master: null });
+  persistMasterState();
   void decisions; // Regeln werden beim Rendern erneut dokumentiert
 }
 
@@ -425,11 +488,13 @@ export function setIntensity(v: number): void {
 
 export function setChain(chain: ChainSettings): void {
   set({ chain, profile: "custom", master: null });
+  persistMasterState();
 }
 
 /** Teiländerung der Kette; markCustom=false behält das Profil bei (z. B. Modul-Reset). */
 export function patchChain(patch: Partial<ChainSettings>, markCustom: boolean): void {
   set({ chain: { ...state.chain, ...patch }, profile: markCustom ? "custom" : state.profile, master: null });
+  persistMasterState();
 }
 
 /** Modular Processing Rack: verschiebt eine DSP-Stufe in der echten Render-Reihenfolge. */
@@ -441,11 +506,13 @@ export function moveRackStage(stage: RackStageId, dir: -1 | 1): void {
   const next = [...order];
   [next[idx], next[target]] = [next[target], next[idx]];
   set({ chain: { ...state.chain, rackOrder: next }, master: null });
+  persistMasterState();
   toast(`Rack-Reihenfolge geändert: ${next.map((id) => RACK_STAGE_LABELS[id]).join(" → ")}${next[next.length - 1] !== "limiter" ? " (Achtung: Limiter nicht letzte Stufe!)" : ""}`);
 }
 
 export function resetRackOrder(): void {
   set({ chain: { ...state.chain, rackOrder: [...DEFAULT_RACK_ORDER] }, master: null });
+  persistMasterState();
   toast("Rack-Reihenfolge auf Standard zurückgesetzt (EQ → Compressor → Transient → Stereo → Limiter).");
 }
 
@@ -464,6 +531,7 @@ export function setPlatform(id: PlatformId): void {
   };
   saveSettings(nextSettings);
   set({ platformId: id, settings: nextSettings, master: null });
+  persistMasterState();
   if (state.profile !== "custom") {
     setProfile(preset.recommendedProfile, state.intensity);
   }
@@ -481,10 +549,12 @@ export function setMasterTuning(mode: MasterTuningMode, customHz?: number, pitch
     masterPitchMode: pitchMode ?? state.masterPitchMode,
     master: null,
   });
+  persistMasterState();
 }
 
 export function setMasterTrimSilence(on: boolean): void {
   set({ masterTrimSilence: on, master: null });
+  persistMasterState();
 }
 
 export async function startMastering(): Promise<void> {
@@ -495,6 +565,7 @@ export async function startMastering(): Promise<void> {
     analysis: t.analysis, music: t.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+    autoGain: state.settings.autoNormalize === true,
   };
   // Regel-Engine (frisch, mit aktueller Intensität) – außer bei manueller Kette
   let chain = state.chain;
@@ -564,25 +635,31 @@ export async function startMastering(): Promise<void> {
     await new Promise((r) => setTimeout(r, 10));
     const analysis = analyzeAudio(rendered.channels, rendered.sampleRate);
 
-    // Auto-Normalisierung: 2. Durchlauf mit Output-Gain-Korrektur
-    let final = rendered, finalAnalysis = analysis, finalChain = chain;
-    const diff = state.settings.targetLufs - analysis.integratedLufs;
-    if (state.settings.autoNormalize && Math.abs(diff) > 0.75) {
-      const margin = state.settings.ceilingDb - analysis.truePeakDb;
-      const g = Math.max(-12, Math.min(12, Math.min(diff, margin)));
-      if (Math.abs(g) > 0.3) {
-        finalChain = { ...chain, outputGainDb: chain.outputGainDb + g };
-        decisions = [...decisions, {
-          ruleId: "NORM-01", title: "Loudness-Normalisierung (2. Durchlauf)", priority: 92, certainty: "sicher",
-          rationale: `Erster Durchlauf: ${analysis.integratedLufs.toFixed(1)} LUFS, Ziel ${state.settings.targetLufs.toFixed(1)} LUFS (Δ ${diff.toFixed(1)} LU), True-Peak-Reserve ${margin.toFixed(1)} dB.`,
-          action: `Output-Gain ${g >= 0 ? "+" : ""}${g.toFixed(2)} dB, erneutes Rendering.`,
-        }];
-        set({ chain: finalChain });
-        progress("Auto-Normalisierung: 2. Render-Durchlauf", 0.82);
-        const r2 = await runMastering(sourceChannels, t.sampleRate, finalChain, (p) => progress("2. Durchlauf", 0.82 + p.fraction * 0.1));
-        final = r2;
-        finalAnalysis = analyzeAudio(r2.channels, r2.sampleRate);
-      }
+    /* Auto-Normalisierung: nur wenn ausdrücklich eingeschaltet. Der Korrektur-Gain
+     * lebt ausschließlich im Rendering – die Nutzer-Kette bleibt unverändert,
+     * damit ein zweiter Mastering-Lauf nicht aufaddiert. */
+    let final = rendered, finalAnalysis = analysis, finalChain = chain, normalizationDb = 0;
+    const normGain = normalizationGainDb({
+      enabled: state.settings.autoNormalize === true,
+      integratedLufs: analysis.integratedLufs,
+      truePeakDb: analysis.truePeakDb,
+      targetLufs: state.settings.targetLufs,
+      ceilingDb: state.settings.ceilingDb,
+      maxDb: 12,
+      thresholdDb: 0.75,
+    });
+    if (normGain !== 0) {
+      finalChain = { ...chain, outputGainDb: Number((chain.outputGainDb + normGain).toFixed(3)) };
+      decisions = [...decisions, {
+        ruleId: "NORM-01", title: "Loudness-Angleichung (2. Durchlauf, temporär)", priority: 92, certainty: "sicher",
+        rationale: `Erster Durchlauf: ${analysis.integratedLufs.toFixed(1)} LUFS, Ziel ${state.settings.targetLufs.toFixed(1)} LUFS (Δ ${(state.settings.targetLufs - analysis.integratedLufs).toFixed(1)} LU), True-Peak-Reserve ${(state.settings.ceilingDb - analysis.truePeakDb).toFixed(1)} dB.`,
+        action: `Output-Gain ${normGain >= 0 ? "+" : ""}${normGain.toFixed(2)} dB nur für dieses Rendering – die Kette bleibt unverändert.`,
+      }];
+      progress("Loudness-Angleichung: 2. Render-Durchlauf", 0.82);
+      const r2 = await runMastering(sourceChannels, t.sampleRate, finalChain, (p) => progress("2. Durchlauf", 0.82 + p.fraction * 0.1));
+      final = r2;
+      finalAnalysis = analyzeAudio(r2.channels, r2.sampleRate);
+      normalizationDb = normGain;
     }
 
     let masterTuning: TuningAnalysis | null = null;
@@ -599,6 +676,22 @@ export async function startMastering(): Promise<void> {
       });
     }
 
+    const clipping = clippingReport(finalAnalysis, finalChain.limiter.ceilingDb);
+    const gainStages = chainGainStages(finalChain, normalizationDb);
+    const gainTotal = chainGainTotalDb(finalChain, normalizationDb);
+    decisions.push({
+      ruleId: "GAIN-STAGE", title: "Gain-Staging dieses Masters", priority: 89, certainty: "sicher",
+      rationale: `Aktive Pegel-Stufen: ${gainStages.filter((g) => g.active && Math.abs(g.db) > 0.001)
+        .map((g) => `${g.label} ${g.db >= 0 ? "+" : ""}${g.db.toFixed(2)} dB`).join(" · ") || "keine"}.`,
+      action: `Summe der Verstärkungen: ${gainTotal >= 0 ? "+" : ""}${gainTotal.toFixed(2)} dB. Angleichung ${normalizationDb === 0 ? "inaktiv" : `${normalizationDb.toFixed(2)} dB (nur Rendering)`}.`,
+    });
+    if (clipping.level !== "OK") {
+      decisions.push({
+        ruleId: "CLIP-01", title: `Clipping-Prüfung: ${clipping.level}`, priority: 99, certainty: "sicher",
+        rationale: `True Peak ${clipping.peakDb.toFixed(2)} dBTP bei Ceiling ${clipping.ceilingDb.toFixed(2)} dBTP, ${clipping.hardClips} harte Clips.`,
+        action: clipping.message,
+      });
+    }
     const master: MasterState = {
       channels: final.channels, sampleRate: final.sampleRate,
       duration: final.channels[0].length / final.sampleRate,
@@ -609,6 +702,9 @@ export async function startMastering(): Promise<void> {
       qa,
       grCurveComp: final.grCurveComp, grCurveLim: final.grCurveLim, grStep: final.grStep,
       decisions, renderedAt: Date.now(),
+      normalizationDb,
+      clipping,
+      gainStages,
     };
     const verId = `mv_${Date.now()}`;
     const qaSt = qaOverall(qa);
@@ -622,6 +718,8 @@ export async function startMastering(): Promise<void> {
       lufs: finalAnalysis.integratedLufs,
       truePeakDb: finalAnalysis.truePeakDb,
       qaStatus: qaSt,
+      assetId: t.assetId ?? null,
+      normalizationDb,
       snapshot: master,
     };
     const nextVersions = [ver, ...state.masterVersions].slice(0, 6);
@@ -632,8 +730,25 @@ export async function startMastering(): Promise<void> {
       activeMasterVersionId: verId,
       busy: { active: false, label: "", fraction: 1 },
     });
+    /* Masteringstatus am Bibliothekstitel festhalten (Analyse + Master hängen am Asset). */
+    const assetId = t.assetId ?? null;
+    if (assetId) {
+      assetAnalysisCache.set(assetId, {
+        analysis: t.analysis!, music: t.music, tuning: t.tuning, findings: t.findings,
+      });
+      if (state.playlist.some((x) => x.id === assetId)) {
+        setPlaylistSynced(state.playlist.map((x) => x.id === assetId ? {
+          ...x,
+          masterStatus: buildMasterStatus({
+            lufs: finalAnalysis.integratedLufs, truePeakDb: finalAnalysis.truePeakDb,
+            versionId: verId, profile: state.profile, qaStatus: qaSt,
+          }),
+        } : x));
+      }
+    }
     const tuneMsg = tunedTargetHz !== null && masterTuning ? ` · A4 ${masterTuning.detectedA4Hz.toFixed(1)} Hz` : "";
     toast(`Mastering fertig (${plat.short}) – QA: ${qaOverall(qa)} · ${finalAnalysis.integratedLufs.toFixed(1)} LUFS · ${finalAnalysis.truePeakDb.toFixed(2)} dBTP${tuneMsg}.`);
+    if (clipping.level !== "OK") toast(clipping.message, clipping.level === "KRITISCH" ? "err" : "warn");
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
     toast(`Mastering fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
@@ -712,7 +827,11 @@ export async function exportMaster(opts: ExportOptions): Promise<void> {
   try {
     const res = await renderExport(
       state.master.channels, state.master.sampleRate,
-      { ...opts, targetLufs: state.settings.autoNormalize ? null : opts.targetLufs }, // Master ist bereits normalisiert
+      /* Export normalisiert nur auf ausdrücklichen Wunsch (settings.exportNormalize).
+       * Vorher wurde bei ausgeschalteter Auto-Normalisierung still normalisiert. */
+      { ...opts, targetLufs: state.settings.exportNormalize === true
+        ? (opts.targetLufs ?? state.settings.targetLufs)
+        : null },
       (p) => progress(p.phase, p.fraction)
     );
     const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
@@ -788,6 +907,7 @@ export async function saveProject(includeAudio: boolean): Promise<void> {
     settingsJson: serialize(state.chain),
     analysisJson: serialize({ analysis: t.analysis, music: t.music, findings: t.findings }),
     hasAudio: includeAudio,
+    assetId: t.assetId ?? null,
   };
   try {
     await idb.putProject(proj);
@@ -826,6 +946,7 @@ export async function openProject(id: string): Promise<void> {
       duration: audio.channels[0].length / audio.sampleRate,
       peaks: computeWavePeaks(audio.channels, 1600),
       analysis: analysis.analysis, music: analysis.music, tuning, findings: analysis.findings ?? [],
+      assetId: proj.assetId ?? null, sourceKind: "import", sourceLabel: "Projekt (IndexedDB)",
     };
     player.setVariantData("original", audio.channels, audio.sampleRate, analysis.analysis?.integratedLufs ?? -240);
     set({
@@ -913,6 +1034,7 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
     analysis: t.analysis, music: t.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+    autoGain: state.settings.autoNormalize === true,
   };
   player.stop();
   set({ busy: { active: true, label: "Profilvergleich: Rendering läuft …", fraction: 0.02 } });
@@ -948,6 +1070,9 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
           ...decisions,
         ],
         renderedAt: Date.now(),
+        normalizationDb: 0,
+        clipping: clippingReport(analysis, settings.limiter.ceilingDb),
+        gainStages: chainGainStages(settings, 0),
       };
       created.push({
         id: `cmp_${p}_${Date.now()}_${i}`,
@@ -959,6 +1084,8 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
         lufs: analysis.integratedLufs,
         truePeakDb: analysis.truePeakDb,
         qaStatus: qaOverall(qa),
+        assetId: t.assetId ?? null,
+        normalizationDb: 0,
         snapshot: master,
       });
       if (p === "neutral") firstMaster = master;
@@ -984,6 +1111,49 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
 }
 
 /* ---------------- Einstellungen ---------------- */
+
+/**
+ * Schreibt den kompletten Mastering-Zustand in die Einstellungen (Teil C: eine
+ * sichtbare Einstellung muss den Neustart überleben). Wird von allen
+ * Mastering-Aktionen aufgerufen.
+ */
+function persistMasterState(): void {
+  const settings: AppSettings = {
+    ...state.settings,
+    masterChain: JSON.parse(JSON.stringify(state.chain)) as ChainSettings,
+    masterProfile: state.profile,
+    masterIntensity: state.intensity,
+    masterPlatformId: state.platformId,
+    masterTuningMode: state.masterTuningMode,
+    masterTargetHz: state.masterTargetHz,
+    masterPitchMode: state.masterPitchMode,
+    masterTrimSilence: state.masterTrimSilence,
+  };
+  saveSettings(settings);
+  set({ settings });
+}
+
+/**
+ * Setzt alle Mastering-Einstellungen auf definierte Standardwerte zurück:
+ * signalneutrale Kette (kein Compressor, kein Limiter, alle Gains 0 dB),
+ * Auto-Normalisierung aus, Export-Normalisierung aus, Profil Neutral.
+ */
+export function resetMasteringDefaults(notify = true): void {
+  const chain = sanitizeChain(TRANSPARENT_CHAIN, TRANSPARENT_CHAIN);
+  set({
+    chain,
+    profile: "neutral",
+    intensity: 70,
+    master: null,
+    masterTuningMode: "original",
+    masterTargetHz: 432,
+    masterPitchMode: "varispeed",
+    masterTrimSilence: false,
+  });
+  updateSettings({ autoNormalize: false, exportNormalize: false });
+  persistMasterState();
+  if (notify) toast("Mastering-Einstellungen auf Standard zurückgesetzt (signalneutral, keine Normalisierung).");
+}
 
 export function updateSettings(patch: Partial<AppSettings>): void {
   const settings = { ...state.settings, ...patch };
@@ -1331,7 +1501,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
   const bandDb = analysis.bands.map((b) => b.db);
   const bMax = Math.max(...bandDb, -40), bMin = Math.min(...bandDb, -80);
   const spectrumBands = bandDb.map((db) => (db - bMin) / Math.max(1e-6, bMax - bMin));
-  return {
+  const track: PlaylistTrack = {
     id: `pl_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
     name,
     artist: parsed.artist,
@@ -1365,6 +1535,10 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     audibleEndSec: bounds.endSec,
     cuePoints,
   };
+  /* Analyse hängt am Asset: beim späteren Öffnen im Studio wird sie
+   * wiederverwendet statt erneut berechnet. */
+  assetAnalysisCache.set(track.id, { analysis, music, tuning, findings: mixDiagnostics(analysis, music) });
+  return track;
 }
 
 export async function addFilesToPlaylist(files: FileList | File[]): Promise<void> {
@@ -1438,6 +1612,7 @@ export function addCurrentTrackToPlaylist(): void {
     audibleEndSec: bounds.endSec,
     cuePoints,
   };
+  assetAnalysisCache.set(item.id, { analysis: a, music: m ?? null, tuning: tu, findings: t.findings });
   setPlaylistSynced([...state.playlist, item]);
   toast(`„${t.name}“ zur Musikbibliothek hinzugefügt.`);
 }
@@ -1682,7 +1857,8 @@ export function transferLoopToPlaylist(slotId: number): void {
 export function transferLoopToStudio(slotId: number): void {
   const audio = loopStation.getSlotAudio(slotId);
   if (!audio) { toast("Loop-Slot ist leer.", "warn"); return; }
-  adoptSource(`MUSCAL_${audio.label}.wav`, 0, "Loop Station (32-bit Float)", 32, audio.channels, audio.sampleRate);
+  adoptSource(`MUSCAL_${audio.label}.wav`, 0, "Loop Station (32-bit Float)", 32, audio.channels, audio.sampleRate,
+    undefined, { sourceKind: "loop", sourceLabel: "Loop Station" });
   set({ experienceMode: "pro", page: "studio" });
   toast(`„${audio.label}“ direkt ins Pro Mastering Studio übernommen.`);
 }
@@ -1699,12 +1875,27 @@ export function toggleFavoriteTrack(id: string): void {
   setPlaylistSynced(state.playlist.map((t) => (t.id === id ? { ...t, favorite: !t.favorite } : t)));
 }
 
+/**
+ * Öffnet einen Bibliothekstitel im Studio/Mastering. Das Audio wird kopiert
+ * (das Original in der Bibliothek bleibt unangetastet), die Asset-ID wird
+ * mitgeführt und eine vorhandene Analyse wiederverwendet – kein Re-Import.
+ */
 export function loadLibraryTrackIntoStudio(id: string): void {
   const tr = state.playlist.find((x) => x.id === id);
   if (!tr) return;
-  adoptSource(tr.name, 0, "Bibliothek (32-bit Float)", 32, tr.channels.map((c) => new Float32Array(c)), tr.sampleRate);
+  const transfer = prepareLibraryTransfer(tr, assetAnalysisCache.get(tr.id) ?? null);
+  adoptSource(
+    transfer.name, 0, "Bibliothek (32-bit Float)", 32,
+    transfer.channels, transfer.sampleRate,
+    `„${transfer.name}“ aus der Bibliothek geöffnet – bereit zum Mastern (kein Re-Import).`,
+    {
+      assetId: transfer.assetId,
+      sourceKind: transfer.sourceKind,
+      sourceLabel: transfer.sourceLabel,
+      cached: transfer.cached,
+    },
+  );
   set({ experienceMode: "pro", page: "studio" });
-  toast(`„${tr.name}“ im Studio / Pro geöffnet – bereit zum Mastern.`);
 }
 
 export function setMixConfig(patch: Partial<PlaylistMixConfig>): void {
@@ -1939,19 +2130,22 @@ export async function runOneClickImprove(): Promise<void> {
     const tr = state.playlist[idx];
     if (tr) {
       // Direkt synchron als Studio-Verarbeitungskopie übernehmen, damit Analyse + Mastering sauber laufen
-      const analysis = analyzeAudio(tr.channels, tr.sampleRate);
-      const tuning = analyzeTuning(tr.channels, tr.sampleRate);
-      let music: MusicAnalysis | null = null;
-      try { music = analyzeMusic(tr.channels, tr.sampleRate); } catch { music = null; }
-      const findings = mixDiagnostics(analysis, music);
+      const cached = assetAnalysisCache.get(tr.id) ?? null;
+      const analysis = cached?.analysis ?? analyzeAudio(tr.channels, tr.sampleRate);
+      const tuning = cached?.tuning ?? analyzeTuning(tr.channels, tr.sampleRate);
+      let music: MusicAnalysis | null = cached?.music ?? null;
+      if (!cached) { try { music = analyzeMusic(tr.channels, tr.sampleRate); } catch { music = null; } }
+      const findings = cached?.findings ?? mixDiagnostics(analysis, music);
+      assetAnalysisCache.set(tr.id, { analysis, music, tuning, findings });
       targetTrack = {
         name: tr.name, fileSize: 0, container: "Bibliothek (32-bit Float)", bitDepth: 32,
-        channels: tr.channels.map((c) => new Float32Array(c)),
-        rawOriginalChannels: tr.channels.map((c) => new Float32Array(c)),
+        channels: copyForProcessing(tr.channels),
+        rawOriginalChannels: copyForProcessing(tr.channels),
         processingTags: [],
         sampleRate: tr.sampleRate, duration: tr.duration,
         peaks: computeWavePeaks(tr.channels, 1600),
         analysis, music, tuning, findings,
+        assetId: tr.id, sourceKind: "library", sourceLabel: "Musikbibliothek",
       };
       player.setVariantData("original", targetTrack.channels, targetTrack.sampleRate, analysis.integratedLufs);
       set({ track: targetTrack });
@@ -1962,6 +2156,7 @@ export async function runOneClickImprove(): Promise<void> {
     toast("Bitte zuerst einen Song oder das Demo-Set laden.", "warn");
     return;
   }
+
 
   set({
     improveFlow: {
@@ -2084,7 +2279,9 @@ export function loadRecordingIntoStudio(): void {
     "Live-Aufnahme (24-bit WAV)",
     24,
     rec.channels.map((c) => new Float32Array(c)),
-    rec.sampleRate
+    rec.sampleRate,
+    undefined,
+    { sourceKind: "recording", sourceLabel: "Live-Aufnahme" }
   );
   set({ experienceMode: "pro", page: "studio" });
   toast("Live-Aufnahme im Pro Studio geöffnet – bereit für Analyse, Mastering & Export.");
