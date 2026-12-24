@@ -67,6 +67,7 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 | 8a | **Neuronale Stem-Separation** | ⬜ **bleibt offen** — widerspricht der KI-freien Grundregel. |
 | 8b | **Band-/Center-Stems als Export** | ✅ **umgesetzt** — `src/lib/audio/stems.ts`: drei Bänder über Linkwitz-Riley 4. Ordnung (Crossover 180 Hz / 4 kHz) plus M/S-Zerlegung (Phantommitte / Seiten); Export als einzelne 24-bit-WAVs im Studio-Export. Ehrlich benannt: im selben Band liegende Instrumente bleiben zusammen, das ist Physik, keine Attrappe. Tests: `stems.test.ts` (9) prüfen messbar, wohin 50 Hz/1 kHz/10 kHz wandern und dass Center/Side korrekt getrennt werden. |
 | 9 | **Mehrspur-DAW-Timeline** | Bewusst zugunsten Loop-Station + Mix-Editor zurückgestellt. |
+| 10c | **Split-Cue, Latenz-Anzeige, Drift-Messung** | ✅ **umgesetzt** — `src/lib/audio/latency.ts` (Roundtrip aus `baseLatency`/`outputLatency`, Bewertung nach Live-Tauglichkeit), Split-Cue über `ChannelMergerNode` in `masterBus.setSplitCue()` (Master links, Cue rechts, ehrlich als Notbehelf benannt), Drift-Messung der beiden AudioContexts in ppm inkl. Bewertung. Direct-Monitoring-Hinweis in den Einstellungen. |
 | 10a | **Dual-Output-Kopfhörer-Cueing** | ✅ **umgesetzt** — `src/lib/audio/outputs.ts` (`CueRouter`): zweiter `AudioContext` mit eigenem Ausgabegerät, Brücke per `MediaStreamAudioDestinationNode` → `MediaStreamAudioSourceNode`. Im Live-DJ greift der Cue-Bus **pre-fader** ab (`cueSend` hinter dem Deck-EQ, vor dem Fader), CUE-Taste je Deck, Gerätewahl + Cue-Lautstärke in den Einstellungen. Fehlt `setSinkId` (z. B. Safari), sagt die UI es mit Begründung statt still zu scheitern. |
 | 10b | **ASIO / CoreAudio / JACK** | ⬜ **bleibt offen (echtes Browser-Limit)** — native Treiber sind aus dem Browser nicht adressierbar. **Korrektur der früheren Formulierung:** ein Electron-/Tauri-Wrapper allein genügt nicht (gleicher Audio-Stack), es bräuchte ein eigenes natives Backend. Machbarkeit, Aufwand (MVP 49–71 PT), Lizenzlage (ASIO-Dual-Lizenz, VST3 seit 2025 MIT) und Go/No-Go-Kriterien: `NATIVE_AUDIO_FEASIBILITY.md`. Keine Attrappe. |
 | 11 | **MIDI-CC-/Jogwheel-Mapping** | ✅ **umgesetzt (CC)** — `src/lib/audio/midiCc.ts`: `parseMidiMessage()` (Note-On/Off, CC, 14-Bit-Pitch-Bend), Zuordnungstabelle mit **Learn-Modus**, 1:1-Bindung (CC ↔ Ziel), Persistenz in `localStorage`. Ziele: Synth-Lautstärke, Filter-Cutoff, Filter-Resonanz, Tempo. Cutoff/Resonanz sind echte Synth-Parameter (`creative.ts`), Pitch-Bend wirkt auf klingende Stimmen. **Jogwheel/NRPN/RPN/MPE: bewusst nicht** (im Code dokumentiert). |
@@ -80,6 +81,7 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 | 14 | **Service-Worker-Update-Strategie** | Navigation läuft `cache-first` gegen `CACHE = "indieaner-v2"`; kein `updatefound`-Handling, keine Update-Meldung → Nutzer können auf einer alten Version hängen bleiben. <br>✅ **behoben** — `sw.js` v3: Navigation network-first, `SKIP_WAITING`, Update-Hinweis `src/ui/UpdateNotice.tsx`. |
 | 15 | **PWA-Icons** | `icon-512.png` ist real **1254×1254** und **1 MB**; im Manifest steht `sizes: "1254x1254"`. Es fehlt ein sauberer 192/512-Satz (Lighthouse-/Install-Warnungen). <br>✅ **behoben** — 192×192, 512×512 und maskable 512×512 erzeugt, Manifest + `apple-touch-icon` korrigiert. |
 | 16 | **Nur Deutsch** | Keine i18n-Schicht; alle Strings hart im Code. <br>⬜ **bewusst offen** — mehrsprachige Oberfläche wäre ein eigenes Projekt (im README dokumentiert). |
+| 17a | **UI-Render-Smoke-Test** | ✅ **ergänzt** — `pages.render.test.ts` mountet Einstellungen und Creative Mode in jsdom und prüft, dass die neuen Blöcke (Latenz, Split-Cue, MIDI-CC) tatsächlich im DOM landen. Der reine Boot-Test deckte nur die Startseite ab. |
 | 17 | **Testabdeckung** | 164 Tests sind stark bei DSP/Regeln/Lizenz, dünn bei echten UI-Interaktionen (nur Boot- und Theme-Tests). <br>✅ **verbessert** — 171 Tests inkl. `productization.test.ts` (7 Wächter: Fonts, Icons, SW-Update, ErrorBoundary, Metadaten, Env-Konfiguration). |
 | 18 | **Kein Deployment** | Kein Hosting-/Release-Workflow, keine Domain, keine Versionspflege des Studio-Builds. <br>✅ **behoben** — `.github/workflows/deploy-studio.yml` (GitHub Pages; setzt „Pages → Source: GitHub Actions“ voraus) + `base: "./"`-Build. |
 | 19 | **jsdom-Canvas-Warnungen** | Tests melden „`getContext()` not implemented“ (nur Testumgebung, keine App-Fehler). <br>✅ **behoben** — no-op-2D-Kontext im Boot-Test, Testausgabe warnungsfrei. |
@@ -93,8 +95,8 @@ Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
 ```bash
 cd google_drive/extracted
 npm run typecheck              # 0 Fehler
-npm test                       # 23 Dateien, 225 Tests, alle grün (warningfrei)
-npm run build                  # dist/index.html 1.285,95 kB (gzip 462,61 kB)
+npm test                       # 25 Dateien, 235 Tests, alle grün (warningfrei)
+npm run build                  # dist/index.html 1.305,24 kB (gzip 468,95 kB)
 npm audit --audit-level=low    # 0 Schwachstellen
 curl -I http://localhost:5174/ # HTTP 200
 ```
@@ -103,7 +105,7 @@ Vorher/Nachher in den Kerngrößen:
 
 | Größe | vorher | nachher |
 |---|---|---|
-| Tests | 164 | **225** |
+| Tests | 164 | **235** |
 | `npm audit` | 1 critical | **0** |
 | Externe Netz-Requests beim Start | Google-Fonts-CDN (2 Hosts) | **keine** |
 | Bundle (gzip) | 285 kB | 462 kB (+177 kB = lokal gebündelte Schriften, i18n, ID3-Parser, Cue-Routing) |

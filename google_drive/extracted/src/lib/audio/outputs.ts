@@ -12,6 +12,8 @@
  *  - Sample-genaue Latenzkompensation zwischen zwei AudioContexts.
  */
 
+import { driftPpm } from "./latency";
+
 export interface OutputDevice {
   deviceId: string;
   label: string;
@@ -31,15 +33,17 @@ export function supportsCueOutput(): boolean {
   return "createMediaStreamDestination" in AudioContext.prototype;
 }
 
-/** Kurze, ehrliche Begründung, wenn der Cue-Weg nicht verfügbar ist. */
-export function cueAvailabilityReason(): string | null {
-  if (typeof AudioContext === "undefined") return "Web Audio nicht verfügbar";
-  if (!("setSinkId" in AudioContext.prototype)) {
-    return "Dieser Browser kann kein zweites Ausgabegerät adressieren (setSinkId fehlt) – z. B. Safari.";
-  }
-  if (!("createMediaStreamDestination" in AudioContext.prototype)) {
-    return "MediaStream-Brücke fehlt – Cue-Weg nicht möglich.";
-  }
+export type CueBlockCode = "noWebAudio" | "noSinkId" | "noStream";
+
+/**
+ * Grund, warum der Cue-Weg nicht verfügbar ist — als *Code*, nicht als Satz:
+ * die Übersetzung passiert in der UI über `tr()`, damit auch die Begründung
+ * zweisprachig bleibt.
+ */
+export function cueBlockCode(): CueBlockCode | null {
+  if (typeof AudioContext === "undefined") return "noWebAudio";
+  if (!("setSinkId" in AudioContext.prototype)) return "noSinkId";
+  if (!("createMediaStreamDestination" in AudioContext.prototype)) return "noStream";
   return null;
 }
 
@@ -76,6 +80,8 @@ export class CueRouter {
   private deviceId = "";
   private level = 0.8;
   private active = false;
+  /** Messpunkte für die Uhren-Drift (Haupt- vs. Cue-Kontext). */
+  private driftSamples: { main: number; cue: number; at: number }[] = [];
 
   /** Verbindet den Cue-Bus (z. B. Live-DJ-Deck) mit dem Routing. */
   attach(ctx: AudioContext, source: AudioNode): void {
@@ -135,6 +141,26 @@ export class CueRouter {
       return false;
     }
   }
+
+  /**
+   * Nimmt eine Drift-Probe (höchstens eine pro Sekunde) und liefert die relative
+   * Drift der beiden Hardware-Uhren in ppm – null, solange kein belastbares
+   * Fenster vorliegt. Die beiden Kontexte sind *nicht* sample-locked; das hier ist
+   * die Messung dazu statt einer Behauptung.
+   */
+  sampleDrift(): number | null {
+    if (!this.active || !this.mainCtx || !this.cueCtx) return null;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const last = this.driftSamples[this.driftSamples.length - 1];
+    if (!last || now - last.at >= 1000) {
+      this.driftSamples.push({ main: this.mainCtx.currentTime, cue: this.cueCtx.currentTime, at: now });
+      if (this.driftSamples.length > 120) this.driftSamples.shift();
+    }
+    return driftPpm(this.driftSamples.map(({ main, cue }) => ({ main, cue })));
+  }
+
+  /** Setzt die Drift-Messung zurück (z. B. nach Gerätewechsel). */
+  resetDrift(): void { this.driftSamples = []; }
 
   /** Cue-Lautstärke (0..1) im Kopfhörer. */
   setLevel(level: number): void {

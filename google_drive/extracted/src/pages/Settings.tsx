@@ -2,11 +2,12 @@
 import { useEffect, useState } from "react";
 import { creativeSynth } from "@/lib/audio/creative";
 import { masterBus } from "@/lib/audio/masterBus";
-import { cueCandidates, cueAvailabilityReason, supportsCueOutput } from "@/lib/audio/outputs";
+import { cueBlockCode, cueCandidates, cueRouter, supportsCueOutput } from "@/lib/audio/outputs";
+import { describeLatency, driftVerdict, latencyVerdict, type LatencyInfo } from "@/lib/audio/latency";
 import { getAudioContext } from "@/lib/audio/render";
 import { getGlossaryList, type GlossaryCategory } from "@/lib/glossary";
 import { PRO_MAX_FREE_PROJECTS, PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
-import { setCueLevel, setCueOutput, setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
+import { setCueLevel, setCueOutput, setSplitCueEnabled, setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
 import { useLicense } from "@/lib/useLicense";
 import { Btn, Hint, Icon, Panel, Segmented, Toggle } from "@/ui/components";
 import { Term } from "@/ui/tooltip";
@@ -50,8 +51,10 @@ export default function Settings() {
   const sinkSupported = masterBus.supportsSinkSelection();
   const [glossQuery, setGlossQuery] = useState("");
   const cueSupported = supportsCueOutput();
-  const cueBlockedReason = cueAvailabilityReason();
+  const cueBlock = cueBlockCode();
   const cueReady = app.cueEnabled;
+  const [latency, setLatency] = useState<LatencyInfo | null>(null);
+  const [drift, setDrift] = useState<number | null>(null);
 
   const cueDevices = cueCandidates(outputs.map((d) => ({ deviceId: d.deviceId, label: d.label })), selectedSink);
 
@@ -74,6 +77,23 @@ export default function Settings() {
     const q = glossQuery.toLowerCase();
     return g.term.toLowerCase().includes(q) || g.short.toLowerCase().includes(q) || g.detail.toLowerCase().includes(q);
   });
+
+  /** Latenz des aktuellen Ausgabepfads auslesen (keine Schätzung, Browser-Angaben). */
+  const readLatency = () => {
+    try { setLatency(describeLatency(getAudioContext())); }
+    catch { setLatency(null); }
+  };
+
+  useEffect(() => {
+    // Nur messen, wenn schon ein Audio-Graph existiert – kein Kontext „auf Vorrat“.
+    if (app.cueEnabled || app.dj?.playing) readLatency();
+  }, [app.cueEnabled, app.dj?.playing]);
+
+  useEffect(() => {
+    if (!app.cueEnabled || app.splitCue) { setDrift(null); return; }
+    const h = window.setInterval(() => setDrift(cueRouter.sampleDrift()), 1000);
+    return () => window.clearInterval(h);
+  }, [app.cueEnabled, app.splitCue]);
 
   useEffect(() => {
     const h = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
@@ -344,6 +364,34 @@ export default function Settings() {
               ))}
             </select>
           )}
+          <div className="border-t border-line/60 pt-3 grid gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11.5px] text-ink font-medium">{tr("Latenz des Ausgabepfads")}</span>
+              <Btn kind="ghost" onClick={readLatency}>{tr("Messen")}</Btn>
+              {latency ? (
+                <span className="num text-[10.5px] text-mut">
+                  {tr("Puffer")} {latency.baseMs} ms · {tr("Ausgabe")} {latency.outputMs} ms ·{" "}
+                  <span className="text-ink">{tr("Roundtrip ≈ {ms} ms", { ms: String(latency.totalMs) })}</span>
+                  {latency.quantumFrames !== null && <> · {latency.quantumFrames} Frames</>} ·{" "}
+                  <span className={
+                    latencyVerdict(latency.totalMs) === "sehr-gut" || latencyVerdict(latency.totalMs) === "gut"
+                      ? "text-grn" : latencyVerdict(latency.totalMs) === "spuerbar" ? "text-amber" : "text-rd"
+                  }>
+                    {latencyVerdict(latency.totalMs) === "sehr-gut" ? tr("live-tauglich")
+                      : latencyVerdict(latency.totalMs) === "gut" ? tr("gut spielbar")
+                      : latencyVerdict(latency.totalMs) === "spuerbar" ? tr("spürbar verzögert")
+                      : latencyVerdict(latency.totalMs) === "hoch" ? tr("zu hoch für Live-Einspielung")
+                      : tr("keine Angabe vom Browser")}
+                  </span>
+                </span>
+              ) : (
+                <span className="num text-[10.5px] text-dim">{tr("noch nicht gemessen")}</span>
+              )}
+            </div>
+            <p className="text-[10.5px] text-dim leading-relaxed">
+              {tr("Gemessen wird, was der Browser selbst nennt (baseLatency + outputLatency) – keine Schätzung. Für Aufnahmen mit Hardware zählt die Roundtrip-Zeit inklusive Wandler-Latenz des Interfaces.")}
+            </p>
+          </div>
           <div className="border-t border-line/60 pt-3 grid gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11.5px] text-ink font-medium">{tr("Cue-Ausgang (Kopfhörer-Vorhören)")}</span>
@@ -373,8 +421,36 @@ export default function Settings() {
                 </p>
               </>
             ) : (
-              <p className="text-[10.5px] text-dim leading-relaxed">{cueBlockedReason}</p>
+              <p className="text-[10.5px] text-dim leading-relaxed">
+                {cueBlock === "noWebAudio" ? tr("Web Audio ist in diesem Browser nicht verfügbar.")
+                  : cueBlock === "noSinkId" ? tr("Dieser Browser kann kein zweites Ausgabegerät adressieren (setSinkId fehlt) – z. B. Safari.")
+                  : tr("Die MediaStream-Brücke fehlt in diesem Browser – der Cue-Weg ist nicht möglich.")}
+              </p>
             )}
+          </div>
+          <div className="border-t border-line/60 pt-3 grid gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Toggle on={app.splitCue} onChange={(v) => void setSplitCueEnabled(v)} label={tr("Split-Cue umschalten")} />
+              <span className="text-[11.5px] text-ink font-medium">{tr("Split-Cue (L = Master, R = Kopfhörer)")}</span>
+              {app.splitCue && <span className="num text-[10px] px-1.5 py-0.5 rounded border border-amber text-amber">{tr("aktiv · mono je Seite")}</span>}
+            </div>
+            <p className="text-[10.5px] text-dim leading-relaxed">
+              {tr("Notbehelf für Rechner ohne zweites Ausgabegerät: der Master liegt nur links, der Cue nur rechts – beide mono. Funktioniert in jedem Browser, ersetzt aber kein echtes Cueing.")}
+            </p>
+            {app.cueEnabled && !app.splitCue && (
+              <p className="num text-[10.5px] text-mut">
+                {tr("Uhren-Drift Haupt ↔ Cue:")}{" "}
+                {drift === null ? tr("wird gemessen …") : `${drift} ppm`}{" "}
+                {drift !== null && (
+                  <span className={driftVerdict(drift) === "kritisch" ? "text-amber" : "text-grn"}>
+                    ({driftVerdict(drift) === "stabil" ? tr("stabil") : driftVerdict(drift) === "unkritisch" ? tr("unkritisch") : tr("kritisch – Set nach längerer Zeit neu starten")})
+                  </span>
+                )}
+              </p>
+            )}
+            <p className="text-[10.5px] text-dim leading-relaxed">
+              {tr("Direkt-Monitoring: Viele Interfaces mischen Kopfhörer und Master in der Hardware. Dann genügt ein einziger Stereo-Ausgang aus der App – das ist die stabilste Lösung, weil die Hardware die Kanäle führt.")}
+            </p>
           </div>
           <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Hinweis zu Browser-Grenzen: ASIO, WASAPI-Exclusive, CoreAudio-Aggregate und JACK sind im Browser nicht erreichbar – ein Desktop-Wrapper (Electron/Tauri) allein ändert das nicht, dafür bräuchte es ein eigenes natives Audio-Backend. Das Kopfhörer-Cueing ist dagegen über zwei Ausgabegeräte umgesetzt – siehe Cue-Ausgang oben. Machbarkeit & Aufwand einer nativen Engine:")} <span className="num text-ink">{tr("NATIVE_AUDIO_FEASIBILITY.md")}</span>.
           </p>

@@ -170,8 +170,10 @@ export interface AppState {
   monoMonitor: boolean;
   masterVolume: number;
   selectedSection: number;
-  /** Ist der Kopfhörer-Cue-Weg aktiv (zweites Ausgabegerät)? */
+  /** Ist der Kopfhörer-Cue-Weg aktiv (zweites Ausgabegerät oder Split-Cue)? */
   cueEnabled: boolean;
+  /** Split-Cue aktiv: Master links, Cue rechts (ein Stereo-Ausgang). */
+  splitCue: boolean;
 }
 
 export const player = new Player();
@@ -238,6 +240,7 @@ let state: AppState = {
   monoMonitor: false, masterVolume: 0.9,
   selectedSection: -1,
   cueEnabled: false,
+  splitCue: false,
 };
 
 function emptyCtx() {
@@ -1042,10 +1045,53 @@ export async function setCueOutput(deviceId: string): Promise<boolean> {
   return ok && enabled;
 }
 
+/**
+ * Split-Cue: Master auf den linken, Cue auf den rechten Kanal eines einzigen
+ * Stereo-Ausgangs. Funktioniert überall, ist aber mono je Seite – deshalb als
+ * Notbehelf deklariert, nicht als Ersatz für den zweiten Ausgang.
+ */
+export async function setSplitCueEnabled(on: boolean): Promise<boolean> {
+  const ctx = getAudioContext();
+  if (!on) {
+    masterBus.setSplitCue(ctx, false);
+    updateSettings({ splitCue: false });
+    set({ splitCue: false, cueEnabled: cueRouter.isActive() });
+    toast(tr("Split-Cue aus – Ausgabe wieder stereo."));
+    return true;
+  }
+  let bus: AudioNode | null = null;
+  try {
+    bus = liveDj.ensureCueBus();
+  } catch {
+    bus = null;
+  }
+  if (!bus) {
+    toast(tr("Split-Cue braucht den DJ-Audio-Graph – zuerst ein Deck starten."), "warn");
+    return false;
+  }
+  // Zweitgeräte-Cue und Split-Cue schließen sich aus.
+  if (cueRouter.isActive()) {
+    await cueRouter.setEnabled(false);
+    updateSettings({ cueOutputId: "" });
+  }
+  const ok = masterBus.setSplitCue(ctx, true, bus);
+  masterBus.setCueLevel(state.settings.cueLevel ?? 0.8);
+  updateSettings({ splitCue: ok });
+  set({ splitCue: ok, cueEnabled: ok });
+  toast(
+    ok
+      ? tr("Split-Cue aktiv: Master links, Kopfhörer rechts (mono je Seite). CUE-Tasten an den Decks vorhören.")
+      : tr("Split-Cue konnte nicht gesetzt werden."),
+    ok ? "ok" : "warn",
+  );
+  return ok;
+}
+
 /** Cue-Lautstärke (Kopfhörer) setzen. */
 export function setCueLevel(level: number): void {
   const v = Math.max(0, Math.min(1, level));
   cueRouter.setLevel(v);
+  masterBus.setCueLevel(v);
   updateSettings({ cueLevel: v });
 }
 

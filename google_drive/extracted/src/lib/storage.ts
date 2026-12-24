@@ -171,6 +171,8 @@ export interface AppSettings {
   cueOutputId?: string;
   /** Cue-Lautstärke im Kopfhörer (0..1). */
   cueLevel?: number;
+  /** Split-Cue: Master links / Cue rechts auf einem Stereo-Ausgang. */
+  splitCue?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -187,6 +189,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   motionMode: "auto",
   cueOutputId: "",
   cueLevel: 0.8,
+  splitCue: false,
 };
 
 export function loadSettings(): AppSettings {

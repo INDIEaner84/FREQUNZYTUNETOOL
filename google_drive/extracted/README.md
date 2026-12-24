@@ -8,7 +8,7 @@ Lokale, **KI-freie** Audio-Mastering- und Analyse-PWA: Player, DJ-Mix, Creative-
 npm install
 npm run dev        # http://localhost:5173
 npm run typecheck  # strikte TypeScript-Prüfung
-npm test           # 225 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
+npm test           # 235 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
 npm run build      # Typecheck + Single-File-Build nach dist/
 npm run preview    # Produktions-Build lokal ansehen
 ```

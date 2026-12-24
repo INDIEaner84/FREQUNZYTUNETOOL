@@ -3,7 +3,7 @@
  * Gerätelogik – ohne echte Audio-Hardware (die gibt es in der Testumgebung nicht).
  */
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { cueAvailabilityReason, cueCandidates, supportsCueOutput, supportsSinkSelection } from "../outputs";
+import { cueBlockCode, cueCandidates, supportsCueOutput, supportsSinkSelection } from "../outputs";
 
 const realAC = (globalThis as { AudioContext?: unknown }).AudioContext;
 
@@ -28,27 +28,27 @@ describe("Ausgabegeräte & Cue-Weg", () => {
     delete (globalThis as { AudioContext?: unknown }).AudioContext;
     expect(supportsSinkSelection()).toBe(false);
     expect(supportsCueOutput()).toBe(false);
-    expect(cueAvailabilityReason()).toBe("Web Audio nicht verfügbar");
+    expect(cueBlockCode()).toBe("noWebAudio");
   });
 
   it("erkennt einen Browser mit setSinkId + MediaStream-Brücke als cue-fähig", () => {
     stubAudioContext(true, true);
     expect(supportsSinkSelection()).toBe(true);
     expect(supportsCueOutput()).toBe(true);
-    expect(cueAvailabilityReason()).toBeNull();
+    expect(cueBlockCode()).toBeNull();
   });
 
   it("begründet ehrlich, wenn setSinkId fehlt (z. B. Safari)", () => {
     stubAudioContext(false, true);
     expect(supportsSinkSelection()).toBe(false);
     expect(supportsCueOutput()).toBe(false);
-    expect(cueAvailabilityReason()).toContain("setSinkId");
+    expect(cueBlockCode()).toBe("noSinkId");
   });
 
   it("begründet, wenn die MediaStream-Brücke fehlt", () => {
     stubAudioContext(true, false);
     expect(supportsCueOutput()).toBe(false);
-    expect(cueAvailabilityReason()).toContain("MediaStream");
+    expect(cueBlockCode()).toBe("noStream");
   });
 
   it("bietet den Hauptausgang nicht als Cue-Gerät an", () => {

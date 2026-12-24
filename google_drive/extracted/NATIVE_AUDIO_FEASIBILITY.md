@@ -27,8 +27,8 @@
 |---|---|---|
 | Zwei getrennte Ausgabegeräte (Master + Kopfhörer-Cue) | ✅ umgesetzt, `setSinkId` + MediaStream-Brücke | `src/lib/audio/outputs.ts`, `liveDj` (Cue-Bus pre-fader) |
 | Gerätewahl Hauptausgang | ✅ | `masterBus.setOutputDevice()` |
-| Latenz messbar machen | ⬜ offen (kleiner Aufwand, siehe §11) | `AudioContext.baseLatency` / `outputLatency` |
-| Sample-genaue Synchronität zweier Geräte | ❌ zwei unabhängige AudioContexts, Uhren driften | — |
+| Latenz messbar machen | ✅ umgesetzt (Einstellungen → „Latenz des Ausgabepfads") | `src/lib/audio/latency.ts` |
+| Sample-genaue Synchronität zweier Geräte | ❌ zwei unabhängige AudioContexts; die Drift wird jetzt **gemessen und angezeigt** statt verschwiegen | `cueRouter.sampleDrift()`, `driftPpm()` |
 | Mehr als zwei Ausgabekanäle adressieren | ❌ nur Geräte-Ebene, keine Kanalwahl | — |
 | ASIO / JACK / WASAPI-Exclusive | ❌ | — |
 
@@ -206,16 +206,16 @@ Laufender Aufwand danach: **~15–20 % einer Stelle** für Treiber-/OS-Updates, 
 
 ---
 
-## 11. Was ohne native Engine heute schon besser wird (kleine Schritte)
+## 11. Kleine Schritte — **umgesetzt** (Commit `9k` siehe Git-Historie, 2026-12-24)
 
-| Schritt | Aufwand | Nutzen |
-|---|---|---|
-| **Latenz-Anzeige** (`baseLatency` + `outputLatency` + geschätzte Roundtrip-Zeit) in den Audio-Einstellungen | 0,5 PT | „Warum fühlt sich das schwammig an?" ist beantwortet, statt geraten |
-| **Split-Cue** (L = Master, R = Cue auf einem Stereo-Ausgang) | 1–2 PT | Vorhören ohne zweites Gerät; mono, aber echt |
-| **Direct-Monitoring-Hinweis** für Interfaces mit eigenem Mixer | 0,25 PT | Nutzer erfahren, dass ihre Hardware das Problem schon löst (Option E) |
-| **Cue-Weg härten** (Drift-Warnung, wenn die zwei Contexts auseinanderlaufen) | 0,5 PT | Ehrlichkeit statt stiller Fehler |
+| Schritt | Stand | Wo | Nutzen |
+|---|---|---|---|
+| **Latenz-Anzeige** (`baseLatency` + `outputLatency`, Roundtrip-Auswertung, Quantum, Bewertung) | ✅ umgesetzt | `src/lib/audio/latency.ts` + Einstellungen → „Latenz des Ausgabepfads" (Button „Messen") | „Warum fühlt sich das schwammig an?" ist beantwortet, statt geraten |
+| **Split-Cue** (L = Master, R = Cue auf einem Stereo-Ausgang) | ✅ umgesetzt | `masterBus.setSplitCue()` (`ChannelMergerNode`), Schalter in den Einstellungen | Vorhören ohne zweites Gerät; mono, aber echt — und ausdrücklich als Notbehelf benannt |
+| **Direct-Monitoring-Hinweis** für Interfaces mit eigenem Mixer | ✅ umgesetzt | Einstellungen → Audio-Geräte | Nutzer erfahren, dass ihre Hardware das Problem schon löst (Option E) |
+| **Cue-Weg härten** (Drift-Warnung) | ✅ umgesetzt | `cueRouter.sampleDrift()` + `driftPpm()`, Anzeige in ppm mit Bewertung | Ehrlichkeit statt stiller Fehler: zwei Kontexte sind nicht sample-locked, jetzt messbar |
 
-Diese Schritte sind unabhängig von jeder Entscheidung sinnvoll und blockieren nichts.
+Damit ist im Browser erreicht, was ohne native Engine erreichbar ist. Der verbleibende Unterschied zu ASIO ist ausschließlich Latenz (< 10 ms), Kanalrouting und Treiber-Exklusivität — siehe §10 (Go/No-Go).
 
 ---
 
