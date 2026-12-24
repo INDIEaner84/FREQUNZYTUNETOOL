@@ -1077,4 +1077,5 @@ export const EN: Record<string, string> = {
   "unbekannter Fehler": "unknown error",
   "Bänder (Bass/Mitten/Höhen) und Phantommitte/Seiten als einzelne WAV-Dateien – keine neuronale Trennung": "Bands (bass/mid/high) and phantom center/side as individual WAV files – no neural separation",
   "Stems (Band/Center-Side)": "Stems (band/center-side)",
+  "Cue-Weg konnte nicht aufgebaut werden – dieser Browser erlaubt kein zweites Ausgabegerät.": "The cue path could not be set up – this browser does not allow a second output device.",
 };

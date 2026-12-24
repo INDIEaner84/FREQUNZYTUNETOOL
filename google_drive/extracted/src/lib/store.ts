@@ -1018,13 +1018,18 @@ export async function setCueOutput(deviceId: string): Promise<boolean> {
     toast(tr("Cue-Ausgang deaktiviert – Vorhören läuft nicht mehr über Kopfhörer."), "warn");
     return true;
   }
-  const ctx = getAudioContext();
-  const bus = liveDj.ensureCueBus();
-  if (!bus) {
-    toast(tr("Cue-Weg nicht verfügbar: zuerst ein Deck starten (Audio-Graph wird erst dann gebaut)."), "warn");
+  let bus: AudioNode | null = null;
+  try {
+    bus = liveDj.ensureCueBus();
+    if (!bus) {
+      toast(tr("Cue-Weg nicht verfügbar: zuerst ein Deck starten (Audio-Graph wird erst dann gebaut)."), "warn");
+      return false;
+    }
+    cueRouter.attach(getAudioContext(), bus);
+  } catch {
+    toast(tr("Cue-Weg konnte nicht aufgebaut werden – dieser Browser erlaubt kein zweites Ausgabegerät."), "warn");
     return false;
   }
-  cueRouter.attach(ctx, bus);
   const ok = await cueRouter.setDevice(deviceId);
   const enabled = await cueRouter.setEnabled(true);
   set({ cueEnabled: ok && enabled });
