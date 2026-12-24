@@ -4,13 +4,16 @@ Lokale, **KI-freie** Audio-Mastering- und Analyse-PWA: Player, DJ-Mix, Creative-
 
 ## Entwicklung
 
+Ausführlich (inkl. ZIP-Variante, PWA-Installation je Betriebssystem und Fehlersuche):
+**[`INSTALL.md`](INSTALL.md)**.
+
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5174
 npm run typecheck  # strikte TypeScript-Prüfung
 npm test           # 235 Tests (DSP, Regeln, Lizenz, ID3, MIDI-CC, Cue-Routing, i18n, Boot)
 npm run build      # Typecheck + Single-File-Build nach dist/
-npm run preview    # Produktions-Build lokal ansehen
+npm run preview    # Produktions-Build lokal ansehen (ebenfalls :5174)
 ```
 
 Der Build erzeugt `dist/index.html` (App inkl. CSS/JS/Schriften inline) plus `manifest.webmanifest`, `sw.js` und die PWA-Icons.
