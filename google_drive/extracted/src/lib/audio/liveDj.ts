@@ -37,6 +37,10 @@ export interface DeckEqState {
   echoSend: number;       // 0 .. 0.75 manueller Deck-Echo-Anteil
   loopBeats: 0 | 4 | 8 | 16;
   beatSync: boolean;      // Tempo an Gegendeck synchronisiert
+  /** Kanal-Trim in dB (Phase 3D: Gain pro Deck, nicht nur EQ). */
+  gainDb: number;
+  /** Kanal-Fader 0…1,5 (1 = Einheit). */
+  channelGain: number;
 }
 
 export interface DeckSnapshot {
@@ -106,6 +110,7 @@ function defaultEq(): DeckEqState {
     lowDb: 0, midDb: 0, highDb: 0,
     lowKill: false, midKill: false, highKill: false,
     filter: 0, echoSend: 0, loopBeats: 0, beatSync: false,
+    gainDb: 0, channelGain: 1,
   };
 }
 
@@ -151,7 +156,7 @@ export class LiveDjPlayer {
   private transitionTo: DeckId = "B";
   private riserNode: AudioBufferSourceNode | null = null;
 
-  private tickHandle: number | null = null;
+  private tickHandle: ReturnType<typeof setInterval> | null = null;
   private onChange: (() => void) | null = null;
   private onWillPlay: (() => void) | null = null;
 
@@ -672,8 +677,9 @@ export class LiveDjPlayer {
   private applyCrossfaderGains(): void {
     if (!this.ctx || !this.deckA.faderGain || !this.deckB.faderGain) return;
     const now = this.ctx.currentTime;
-    const gA = Math.cos(this.crossfader * Math.PI * 0.5);
-    const gB = Math.sin(this.crossfader * Math.PI * 0.5);
+    const trim = (eq: DeckEqState) => Math.pow(10, eq.gainDb / 20) * Math.min(1.5, Math.max(0, eq.channelGain));
+    const gA = Math.cos(this.crossfader * Math.PI * 0.5) * trim(this.deckA.eq);
+    const gB = Math.sin(this.crossfader * Math.PI * 0.5) * trim(this.deckB.eq);
     this.deckA.faderGain.gain.setTargetAtTime(gA, now, 0.015);
     this.deckB.faderGain.gain.setTargetAtTime(gB, now, 0.015);
   }
@@ -809,6 +815,7 @@ export class LiveDjPlayer {
     d.eq = { ...d.eq, ...patch };
     this.applyDeckEq(d);
     if (patch.loopBeats !== undefined) this.applyDeckLoop(d);
+    if (patch.gainDb !== undefined || patch.channelGain !== undefined) this.applyCrossfaderGains();
     this.notify();
   }
 
@@ -853,6 +860,41 @@ export class LiveDjPlayer {
     }
   }
 
+  /**
+   * Manueller Loop mit eigenen In/Out-Punkten (Loop-In/Out, Phase 3C).
+   * `active=false` oder `endSec=null` schaltet den Loop aus.
+   */
+  setDeckLoopRange(id: DeckId, startSec: number, endSec: number | null, active = true): boolean {
+    const d = this.getDeck(id);
+    if (!d.src || !d.track) return false;
+    if (!active || endSec === null || endSec - startSec <= 0.05) {
+      d.src.loop = false;
+      d.eq = { ...d.eq, loopBeats: 0 };
+      this.notify();
+      return false;
+    }
+    d.src.loopStart = Math.max(0, Math.min(startSec, d.track.duration - 0.06));
+    d.src.loopEnd = Math.min(d.track.duration, Math.max(startSec + 0.05, endSec));
+    d.src.loop = true;
+    d.eq = { ...d.eq, loopBeats: 0 };
+    this.notify();
+    return true;
+  }
+
+  getDeckLoopRange(id: DeckId): { startSec: number; endSec: number; active: boolean } | null {
+    const d = this.getDeck(id);
+    if (!d.src || !d.src.loop) return null;
+    return { startSec: d.src.loopStart, endSec: d.src.loopEnd, active: true };
+  }
+
+  /** Loop-Retrigger: an den Loop-Anfang springen, Loop bleibt aktiv. */
+  retriggerDeckLoop(id: DeckId): boolean {
+    const d = this.getDeck(id);
+    if (!d.src || !d.src.loop) return false;
+    this.seekDeck(id, d.src.loopStart);
+    return true;
+  }
+
   /** Echtzeit-Stereo-Pegel (0..1) direkt vom gemeinsamen Unified Master Bus. */
   getLevels(): { l: number; r: number; clip: boolean } {
     const f = masterBus.getVisualFrame();
@@ -863,12 +905,12 @@ export class LiveDjPlayer {
 
   private ensureTicker(): void {
     if (this.tickHandle !== null) return;
-    this.tickHandle = window.setInterval(() => this.tick(), 110);
+    this.tickHandle = globalThis.setInterval(() => this.tick(), 110);
   }
 
   private stopTicker(): void {
     if (this.tickHandle !== null) {
-      window.clearInterval(this.tickHandle);
+      globalThis.clearInterval(this.tickHandle);
       this.tickHandle = null;
     }
   }

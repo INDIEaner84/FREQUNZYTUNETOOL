@@ -21,6 +21,9 @@ import {
   addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
   applyDramaturgy, applyMixPersonality, applyOrderedIds, djNext, djPlayTrack,
   djPrev, djSeek, djSetAutoDj, djSetCrossfader, djSetDeckEq, djSetLive432, toggleDeckCue,
+  djSetDeckCue, djSetDeckMemoryCue, djDeleteDeckCue, djJumpToCue, djJumpBeats, djJumpPhrase,
+  djLoopIn, djLoopOut, djLoopOff, djRetriggerLoop, djLoopBeats, djSetDeckGain, djSetDeckChannelGain,
+  djSetManualGrid, djClearManualGrid,
   djSetShuffle, djTogglePlay, djTriggerTransitionNow, exportMixCueSheet,
   exportPlaylistMixWav, exportSingleLibraryTrackWav, exportSingleTransitionWav,
   fmtTime, fmtTimeShort, liveDj, loadLibraryTrackIntoStudio, mergeDuplicateTracksAction,
@@ -36,6 +39,7 @@ import { DeckWaveform } from "@/ui/LiveVisuals";
 import { StereoVuMeter } from "@/ui/MusicPlayerBar";
 import { Term, Tip } from "@/ui/tooltip";
 import { usePlayhead } from "@/ui/transport";
+import { gridStatus, type BeatGrid, type CuePoint } from "@/lib/audio/cueGrid";
 import { tr } from "@/i18n";
 
 const TRANS_TERM: Record<TransitionType, GlossaryId> = {
@@ -58,9 +62,11 @@ const QUERY_EXAMPLES = [
   "ohne abrupte Wechsel",
 ];
 
-function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
+function DeckPanel({ id, deck, active, accentColor, onJumpCue, cues, grid }: {
   id: DeckId; deck: DeckSnapshot; active: boolean; accentColor: "amber" | "teal";
   onJumpCue: (sec: number) => void;
+  cues: CuePoint[];
+  grid: BeatGrid | null;
 }) {
   const rem = Math.max(0, deck.duration - deck.position);
   const accentText = accentColor === "amber" ? "text-amber" : "text-teal";
@@ -118,6 +124,97 @@ function DeckPanel({ id, deck, active, accentColor, onJumpCue }: {
             {b === 0 ? "Aus" : `${b}B`}
           </button>
         ))}
+      </div>
+      {/* Phase 3: Beat-/Phrasensprung, Loop-In/Out, Hot Cues, Kanal-Gain */}
+      <div className="grid gap-1.5 pt-2 border-t border-line/60">
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[9.5px] text-dim uppercase tracking-wider mr-1">{tr("Beat Jump")}:</span>
+          {([-16, -4, -1, 1, 4, 16] as const).map((b) => (
+            <button key={b} type="button" disabled={!deck.trackId || !active}
+              onClick={() => djJumpBeats(id, b)}
+              aria-label={`Deck ${id} Beat Jump ${b}`}
+              className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink hover:border-amber disabled:opacity-35 transition">
+              {b > 0 ? `+${b}` : b}
+            </button>
+          ))}
+          <button type="button" disabled={!deck.trackId || !active} onClick={() => djJumpPhrase(id, -1)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">−{tr("Phrase")}</button>
+          <button type="button" disabled={!deck.trackId || !active} onClick={() => djJumpPhrase(id, 1)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">+{tr("Phrase")}</button>
+          <span className="ml-auto num text-[9.5px] text-dim" title={tr("Beatgrid: BPM und erste Eins")}>
+            {grid ? `${grid.bpm.toFixed(1)} BPM · ${gridStatus(grid) === "verlässlich" ? tr("Grid ok") : tr("Grid unsicher")}` : tr("kein Grid")}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[9.5px] text-dim uppercase tracking-wider mr-1">{tr("Loop")}:</span>
+          <button type="button" disabled={!deck.trackId || !active} onClick={() => djLoopIn(id)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">{tr("In")}</button>
+          <button type="button" disabled={!deck.trackId || !active} onClick={() => djLoopOut(id)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">{tr("Out")}</button>
+          <button type="button" disabled={!deck.trackId || !active} onClick={() => djRetriggerLoop(id)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">{tr("Retrigger")}</button>
+          <button type="button" disabled={!deck.trackId} onClick={() => djLoopOff(id)}
+            className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">{tr("Loop aus")}</button>
+          <span className="text-[9.5px] text-dim uppercase tracking-wider ml-2 mr-1">{tr("Auto-Loop")}:</span>
+          {([4, 8, 16] as const).map((b) => (
+            <button key={b} type="button" disabled={!deck.trackId || !active}
+              onClick={() => djLoopBeats(id, b)}
+              className="num text-[10px] px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">{b}B</button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[9.5px] text-dim uppercase tracking-wider mr-1"><Term id="hot_cue">{tr("Hot Cues")}</Term>:</span>
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((slot) => {
+            const cue = cues.find((c) => c.kind === "hot" && c.slot === slot);
+            return (
+              <button key={slot} type="button" disabled={!deck.trackId || !active}
+                onContextMenu={(e) => { e.preventDefault(); if (cue) djDeleteDeckCue(id, cue.id); }}
+                onDoubleClick={() => djSetDeckCue(id, slot)}
+                onClick={() => (cue ? djJumpToCue(id, cue.id) : djSetDeckCue(id, slot))}
+                title={cue ? `${cue.label} · ${cue.timeSec.toFixed(2)} s (Doppelklick = neu setzen, Rechtsklick = löschen)` : tr("Klick = Cue setzen")}
+                className={`num text-[10px] w-6 h-5 rounded border transition disabled:opacity-35 ${
+                  cue ? "border-amber text-amber bg-panel3 font-semibold" : "border-line bg-bg text-dim hover:text-ink"
+                }`}>
+                {slot}
+              </button>
+            );
+          })}
+          <button type="button" disabled={!deck.trackId || !active} onClick={() => djSetDeckMemoryCue(id)}
+            className="num text-[9.5px] px-1.5 py-0.5 rounded border border-dashed border-line2 text-dim hover:text-ink disabled:opacity-35">
+            +{tr("Memory")}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Fader label={tr("Kanal-Trim")} value={deck.eq.gainDb} min={-12} max={12} step={0.5} unit={tr("dB")} bipolar
+            onChange={(v) => djSetDeckGain(id, v)} />
+          <Fader label={tr("Kanal-Fader")} value={deck.eq.channelGain * 100} min={0} max={150} step={1} unit=" %"
+            onChange={(v) => djSetDeckChannelGain(id, v / 100)} />
+        </div>
+        <details className="text-[10px] text-dim">
+          <summary className="cursor-pointer select-none">{tr("Beatgrid korrigieren (BPM / erste Eins)")}</summary>
+          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+            <label className="flex items-center gap-1">
+              <span>{tr("BPM")}</span>
+              <input type="number" step={0.1} min={40} max={220} disabled={!deck.trackId}
+                defaultValue={grid ? Number(grid.bpm.toFixed(2)) : deck.bpm}
+                key={`bpm-${id}-${grid?.bpm ?? deck.bpm}`}
+                onBlur={(e) => djSetManualGrid(id, parseFloat(e.target.value), grid?.firstBeatSec ?? 0)}
+                className="w-16 bg-bg border border-line rounded px-1 py-0.5 num text-ink" />
+            </label>
+            <label className="flex items-center gap-1">
+              <span>{tr("Erste Eins (s)")}</span>
+              <input type="number" step={0.001} min={0} disabled={!deck.trackId}
+                defaultValue={Number((grid?.firstBeatSec ?? 0).toFixed(3))}
+                key={`beat-${id}-${grid?.firstBeatSec ?? 0}`}
+                onBlur={(e) => djSetManualGrid(id, grid?.bpm ?? deck.bpm, parseFloat(e.target.value))}
+                className="w-20 bg-bg border border-line rounded px-1 py-0.5 num text-ink" />
+            </label>
+            <button type="button" disabled={!deck.trackId} onClick={() => djClearManualGrid(id)}
+              className="px-1.5 py-0.5 rounded border border-line bg-bg text-mut hover:text-ink disabled:opacity-35">
+              {tr("Analysewert übernehmen")}
+            </button>
+          </div>
+        </details>
       </div>
       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-line/60">
         {([["lowDb", "lowKill", "Low"], ["midDb", "midKill", "Mid"], ["highDb", "highKill", "High"]] as const).map(([valKey, killKey, label]) => (
@@ -302,7 +399,8 @@ export default function PlaylistDj() {
           )}
 
           <div className="grid gap-3 lg:grid-cols-[1fr_210px_1fr] items-stretch">
-            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber" onJumpCue={djSeek} />
+            <DeckPanel id="A" deck={djSnap.deckA} active={djSnap.activeDeck === "A"} accentColor="amber" onJumpCue={djSeek}
+              cues={app.deckCues.A} grid={app.deckGrids.A} />
             <div className="rounded-lg border border-line bg-bg/90 p-3 flex flex-col justify-between gap-3">
               <div className="text-center">
                 <div className="text-[9.5px] uppercase tracking-[0.16em] text-dim font-display font-semibold">{tr("Live-Steuerung")}</div>
@@ -338,7 +436,8 @@ export default function PlaylistDj() {
                 </span>
               </div>
             </div>
-            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal" onJumpCue={djSeek} />
+            <DeckPanel id="B" deck={djSnap.deckB} active={djSnap.activeDeck === "B"} accentColor="teal" onJumpCue={djSeek}
+              cues={app.deckCues.B} grid={app.deckGrids.B} />
           </div>
         </div>
       </Panel>

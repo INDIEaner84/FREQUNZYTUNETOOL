@@ -4,7 +4,7 @@ Erzeugt von `tools/mutation-check.mjs` (deterministisch, ohne Netzwerk/Dev-Abhä
 Jede Mutation entfernt genau eine reparierte Regel; „getötet" heißt, dass ein echter
 Unit-/Integrations-/E2E-Test rot wurde.
 
-**Mutations-Score: 100 % (19/19 getötet)**
+**Mutations-Score: 100 % (24/24 getötet)**
 
 Keine überlebenden Mutanten.
 
@@ -28,6 +28,11 @@ Keine überlebenden Mutanten.
 | DSP-COMP-GATE | B | Kompressor arbeitet auch im Bypass | `src/lib/audio/render.ts` | ✅ getötet |
 | STORAGE-NORM | C | Neustart schaltet die Normalisierung wieder ein | `src/lib/storage.ts` | ✅ getötet |
 | STORAGE-CHAIN | C | gespeicherte Kette wird nicht wiederhergestellt | `src/lib/storage.ts` | ✅ getötet |
+| GRID-CONF | C | unsicheres Beatgrid gilt als verlässlich (Unsicherheit wird verschwiegen) | `src/lib/audio/cueGrid.ts` | ✅ getötet |
+| GRID-FALLBACK | C | BPM-Schätzung ohne Musikanalyse wird als sicheres Grid ausgegeben | `src/lib/store.ts` | ✅ getötet |
+| STEM-MUTE | D | Stem-Mute wirkt nicht auf den gemischten Pegel | `src/lib/store.ts` | ✅ getötet |
+| STEM-DOUBLE | D | Bänder und Mitte/Seite werden gleichzeitig summiert (doppelte Energie) | `src/lib/store.ts` | ✅ getötet |
+| DECK-SILENT | D | Deck lädt stillschweigend nichts bei ungültiger Position | `src/lib/store.ts` | ✅ getötet |
 | E2E-STALE | D | Ergebnis landet nach Trackwechsel am falschen Titel | `src/lib/store.ts` | ✅ getötet |
 
 Reproduktion:

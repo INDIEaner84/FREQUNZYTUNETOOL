@@ -6,10 +6,11 @@ import type { PitchMode } from "@/lib/audio/tuning";
 import type { GlossaryId } from "@/lib/glossary";
 import {
   activateMasterVersion, addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
-  exportMaster, exportMusicReport, exportStemsAction, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
-  setLearningTourStep, setMasterTrimSilence, setMasterTuning, setPage, setPlatform, setProfile,
-  startMastering, useApp, type MasterTuningMode,
+  exportMaster, exportMusicReport, exportStemMixAction, exportStemsAction, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
+  setLearningTourStep, setMasterTrimSilence, setMasterTuning, setPage, setPlatform, setProfile, setStemMixGain,
+  setStemMixMode, startMastering, toggleStemMute, resetStemMix, applyStemMixAsVersion, useApp, type MasterTuningMode,
 } from "@/lib/store";
+import { STEM_DEFS, type StemId } from "@/lib/audio/stems";
 import { Btn, Hint, Icon, Metric, Panel, ProgressBar, Segmented, StatusBadge, Toggle } from "@/ui/components";
 import { detectMp3Encoder } from "@/lib/audio/mp3";
 import { WaveformCanvas } from "@/ui/canvas";
@@ -298,6 +299,59 @@ export default function Studio() {
               </Btn>
               {!app.master && <span className="text-[11px] text-dim">{tr("Zuerst rechts „Mastering starten“ klicken.")}</span>}
             </div>
+            {app.master && (
+              <details className="mt-2 rounded-md border border-line/60 bg-panel-2/40 px-2.5 py-2">
+                <summary className="cursor-pointer text-[11.5px] text-mut">
+                  {tr("Stem-Mixer – Kanalzüge pro Band bzw. Mitte/Seite")}
+                </summary>
+                <p className="mt-1 text-[10.5px] text-dim leading-relaxed">
+                  {tr("Ehrliche Einordnung: Das ist eine Frequenzband- bzw. Mitte/Seite-Zerlegung, keine Quellentrennung. Instrumente im selben Band bleiben zusammen. Die beiden Zerlegungen werden nie gleichzeitig summiert.")}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Segmented
+                    value={app.stemMix.mode}
+                    options={[{ id: "bands", label: tr("Frequenzbänder") }, { id: "ms", label: tr("Mitte/Seite") }]}
+                    onChange={(v) => setStemMixMode(v as "bands" | "ms")}
+                  />
+                  <Btn onClick={() => resetStemMix()}><Icon name="reset" size={12} /> {tr("Zurücksetzen")}</Btn>
+                </div>
+                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                  {STEM_DEFS.map((def) => {
+                    const dim = def.id === "center" || def.id === "side" ? app.stemMix.mode !== "ms" : app.stemMix.mode !== "bands";
+                    return (
+                      <div key={def.id} className={`flex items-center gap-2 rounded border border-line/50 px-2 py-1 ${dim ? "opacity-40" : ""}`}>
+                        <button
+                          type="button"
+                          disabled={dim}
+                          onClick={() => toggleStemMute(def.id as StemId)}
+                          title={def.description}
+                          className={`w-10 shrink-0 rounded px-1 py-0.5 text-[10.5px] ${app.stemMix.mute[def.id as StemId] ? "bg-red-500/30 text-red-200" : "bg-panel-2 text-mut"}`}>
+                          {app.stemMix.mute[def.id as StemId] ? tr("stumm") : tr("an")}
+                        </button>
+                        <span className="min-w-0 flex-1 truncate text-[11px]" title={def.description}>{tr(def.label)}</span>
+                        <input
+                          type="range" min={-24} max={12} step={0.5}
+                          value={app.stemMix.gainDb[def.id as StemId]}
+                          disabled={dim}
+                          aria-label={`${tr(def.label)} ${tr("Gain")}`}
+                          onChange={(e) => setStemMixGain(def.id as StemId, Number(e.target.value))}
+                          className="w-24 accent-amber"
+                        />
+                        <span className="num w-12 shrink-0 text-right text-[10.5px] text-mut">{app.stemMix.gainDb[def.id as StemId].toFixed(1)} dB</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Btn disabled={app.busy.active} onClick={() => applyStemMixAsVersion()}>
+                    <Icon name="save" size={12} /> {tr("Als neue Master-Version")}
+                  </Btn>
+                  <Btn disabled={app.busy.active} onClick={() => exportStemMixAction()}>
+                    <Icon name="download" size={12} /> {tr("Stem-Mix als WAV (24-bit)")}
+                  </Btn>
+                </div>
+              </details>
+            )}
             <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Profil")} <span className="num text-mut">v{plat.version} ({plat.updatedAt})</span> · Ziel {app.settings.targetLufs} <Term id="lufs">{tr("LUFS")}</Term> · <Term id="ceiling">{tr("Ceiling")}</Term> {app.settings.ceilingDb} <Term id="true_peak">{tr("dBTP")}</Term> ·{" "}
               <Term id="resampling">{tr("Anti-Alias-Resampling")}</Term> · <Term id="dither">{tr("TPDF-Dither")}</Term> {tr("nur bei PCM-Reduktion · finale")} <Term id="qa">{tr("QA")}</Term>.
             </p>

@@ -234,7 +234,7 @@ export const creativeSynth = new CreativeSynthEngine();
 /* ---------------- Metronom ---------------- */
 
 class MetronomeEngine {
-  private handle: number | null = null;
+  private handle: ReturnType<typeof setInterval> | null = null;
   private bpm = 100;
   private beat = 0;
   private running = false;
@@ -280,13 +280,13 @@ class MetronomeEngine {
       this.beat++;
     };
     fire();
-    this.handle = window.setInterval(fire, (60 / this.bpm) * 1000);
+    this.handle = globalThis.setInterval(fire, (60 / this.bpm) * 1000);
   }
 
   stop(): void {
     this.running = false;
     if (this.handle !== null) {
-      window.clearInterval(this.handle);
+      globalThis.clearInterval(this.handle);
       this.handle = null;
     }
   }

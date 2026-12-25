@@ -5,6 +5,11 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { analyzeAudio, computeWavePeaks, type Analysis } from "./audio/analysis";
 import {
+  beatJump, cueStorageKey, deleteCue, loopAt, nextFreeSlot, parseCues, phraseJump,
+  serializeCues, setCue, setLoopIn, setLoopOut, updateCue,
+  type BeatGrid, type CueColor, type CuePoint, type LoopRange,
+} from "./audio/cueGrid";
+import {
   chainGainStages, chainGainTotalDb, clippingReport,
   normalizationGainDb, sanitizeChain, TRANSPARENT_CHAIN,
   type ClippingReport, type GainStage,
@@ -115,6 +120,26 @@ export interface MasterVersion {
   snapshot: MasterState;
 }
 
+/** Zwei getrennte, ehrliche Zerlegungen. Sie werden NIE gemeinsam summiert. */
+export type StemMixMode = "bands" | "ms";
+
+export interface StemMixState {
+  mode: StemMixMode;
+  gainDb: Record<StemId, number>;
+  mute: Record<StemId, boolean>;
+}
+
+export const STEM_MIX_DEFAULT: StemMixState = {
+  mode: "bands",
+  gainDb: { bass: 0, mid: 0, high: 0, center: 0, side: 0 },
+  mute: { bass: false, mid: false, high: false, center: false, side: false },
+};
+
+export const STEM_MIX_IDS: Record<StemMixMode, StemId[]> = {
+  bands: ["bass", "mid", "high"],
+  ms: ["center", "side"],
+};
+
 export interface OneClickImproveState {
   open: boolean;
   running: boolean;
@@ -155,6 +180,7 @@ export interface AppState {
   partySessions: StoredPartySession[];
   improveFlow: OneClickImproveState | null;
   masterVersions: MasterVersion[];
+  stemMix: StemMixState;
   activeMasterVersionId: string | null;
   page: PageId;
   track: TrackState | null;
@@ -195,6 +221,12 @@ export interface AppState {
   cueEnabled: boolean;
   /** Split-Cue aktiv: Master links, Cue rechts (ein Stereo-Ausgang). */
   splitCue: boolean;
+  /** Hot-/Memory-Cues je Deck (pro Track gespeichert). */
+  deckCues: Record<DeckId, CuePoint[]>;
+  /** Beatgrid je Deck (aus Analyse abgeleitet oder manuell gesetzt). */
+  deckGrids: Record<DeckId, BeatGrid | null>;
+  /** Aktiver manueller Loop je Deck. */
+  deckLoops: Record<DeckId, LoopRange | null>;
 }
 
 export const player = new Player();
@@ -203,7 +235,7 @@ export const liveDj = new LiveDjPlayer();
 let toastId = 1;
 let playlistUndoStack: PlaylistTrack[][] = [];
 let playlistRedoStack: PlaylistTrack[][] = [];
-let sleepInterval: number | null = null;
+let sleepInterval: ReturnType<typeof setInterval> | null = null;
 
 let state: AppState = {
   experienceMode: "party",
@@ -230,6 +262,7 @@ let state: AppState = {
   partySessions: [],
   improveFlow: null,
   masterVersions: [],
+  stemMix: STEM_MIX_DEFAULT,
   activeMasterVersionId: null,
   page: "studio",
   track: null, analyzing: false,
@@ -263,6 +296,9 @@ let state: AppState = {
   selectedSection: -1,
   cueEnabled: false,
   splitCue: false,
+  deckCues: { A: [], B: [] },
+  deckGrids: { A: null, B: null },
+  deckLoops: { A: null, B: null },
 };
 
 function emptyCtx() {
@@ -306,8 +342,13 @@ player.onChange = () => {
 };
 liveDj.setCallbacks(
   () => {
-    state = { ...state, dj: liveDj.getSnapshot() };
+    const prev = state.dj;
+    const next = liveDj.getSnapshot();
+    state = { ...state, dj: next };
     emit();
+    /* Trackwechsel auf einem Deck: Cues/Beatgrid des neuen Titels nachladen. */
+    if (next.deckA.trackId !== prev.deckA.trackId) syncDeckMeta("A");
+    if (next.deckB.trackId !== prev.deckB.trackId) syncDeckMeta("B");
   },
   () => {
     if (player.playing) player.pause();
@@ -833,6 +874,124 @@ export function exportStemsAction(ids: StemId[] = STEM_DEFS.map((d) => d.id)): v
     );
   } catch (e) {
     toast(`${tr("Stem-Export fehlgeschlagen:")} ${e instanceof Error ? e.message : tr("unbekannter Fehler")}`, "err");
+  }
+}
+
+/* ---------------- Stem-Mixer (ehrlich: Frequenzbänder bzw. M/S) ---------------- */
+
+export function setStemMixMode(mode: StemMixMode): void {
+  set({ stemMix: { ...state.stemMix, mode } });
+}
+
+export function setStemMixGain(id: StemId, gainDb: number): void {
+  const clamped = Math.max(-24, Math.min(12, Number.isFinite(gainDb) ? gainDb : 0));
+  set({ stemMix: { ...state.stemMix, gainDb: { ...state.stemMix.gainDb, [id]: clamped } } });
+}
+
+export function toggleStemMute(id: StemId): void {
+  set({ stemMix: { ...state.stemMix, mute: { ...state.stemMix.mute, [id]: !state.stemMix.mute[id] } } });
+}
+
+export function resetStemMix(): void {
+  set({ stemMix: { ...STEM_MIX_DEFAULT, mode: state.stemMix.mode } });
+}
+
+/**
+ * Summiert die aktive Zerlegung mit Mute/Gain. Es wird bewusst nur EINE
+ * Zerlegung verwendet – Bänder und Center/Side gleichzeitig zu addieren wäre
+ * doppelte Energie und würde den Pegel künstlich anheben.
+ */
+export function renderStemMix(): { channels: Float32Array[]; sampleRate: number; analysis: Analysis } | null {
+  const master = state.master;
+  if (!master) return null;
+  const mix = state.stemMix;
+  const ids = STEM_MIX_IDS[mix.mode];
+  const stems = splitStems(master.channels, master.sampleRate);
+  const channels = master.channels.map(() => new Float32Array(master.channels[0]?.length ?? 0));
+  let active = 0;
+  for (const id of ids) {
+    if (mix.mute[id]) continue;
+    const lin = Math.pow(10, (mix.gainDb[id] ?? 0) / 20);
+    active++;
+    const src = stems[id];
+    for (let ch = 0; ch < channels.length; ch++) {
+      const s = src[ch] ?? src[0];
+      if (!s) continue;
+      const dst = channels[ch];
+      const n = Math.min(dst.length, s.length);
+      for (let i = 0; i < n; i++) dst[i] += s[i] * lin;
+    }
+  }
+  if (active === 0) return null;
+  return { channels, sampleRate: master.sampleRate, analysis: analyzeAudio(channels, master.sampleRate) };
+}
+
+/** Übernimmt den Stem-Mix als neue, nachvollziehbare Master-Version (Original bleibt). */
+export function applyStemMixAsVersion(): void {
+  const mixed = renderStemMix();
+  if (!mixed) {
+    toast(tr("Stem-Mix nicht möglich: alle Kanäle stumm oder kein Master vorhanden."), "warn");
+    return;
+  }
+  const label = state.stemMix.mode === "bands" ? "Stem-Mix · Frequenzbänder" : "Stem-Mix · Mitte/Seite";
+  const ver: MasterVersion = {
+    id: `stem_${Date.now()}`,
+    label,
+    createdAt: Date.now(),
+    platformId: state.platformId,
+    profile: "custom",
+    targetHz: null,
+    lufs: mixed.analysis.integratedLufs,
+    truePeakDb: mixed.analysis.truePeakDb,
+    qaStatus: qaOverall(qaChecks(mixed.analysis, state.chain, state.settings.targetLufs)),
+    assetId: state.track?.assetId ?? null,
+    normalizationDb: 0,
+    snapshot: {
+      channels: mixed.channels,
+      sampleRate: mixed.sampleRate,
+      duration: mixed.channels[0]?.length ? mixed.channels[0].length / mixed.sampleRate : 0,
+      peaks: computeWavePeaks(mixed.channels, 1200),
+      analysis: mixed.analysis,
+      tuning: state.master?.tuning ?? null,
+      platformId: state.platformId,
+      qa: qaChecks(mixed.analysis, state.chain, state.settings.targetLufs),
+      grCurveComp: new Float32Array(0),
+      grCurveLim: new Float32Array(0),
+      grStep: 0,
+      decisions: [{
+        ruleId: "STEM-MIX-01",
+        title: "Stem-Mix angewendet",
+        priority: 3,
+        certainty: "sicher",
+        rationale: `Zerlegung: ${state.stemMix.mode === "bands" ? "Frequenzbänder" : "Mitte/Seite"} – keine Quellentrennung, Instrumente im selben Band bleiben zusammen.`,
+        action: `Mute/Gain angewendet (${STEM_MIX_IDS[state.stemMix.mode].map((id) => `${id} ${state.stemMix.mute[id] ? "stumm" : `${state.stemMix.gainDb[id].toFixed(1)} dB`}`).join(", ")}).`,
+      }],
+      renderedAt: Date.now(),
+      normalizationDb: 0,
+      clipping: clippingReport(mixed.analysis, state.settings.ceilingDb),
+      gainStages: chainGainStages(state.chain, 0),
+    },
+  };
+  set({ masterVersions: [ver, ...state.masterVersions].slice(0, 8), activeMasterVersionId: ver.id, master: ver.snapshot });
+  toast(`${label} als neue Version gespeichert (${ver.lufs.toFixed(1)} LUFS). Das Original bleibt erhalten.`);
+}
+
+/** Exportiert den Stem-Mix als 24-bit-WAV (eigene Datei, Original unverändert). */
+export function exportStemMixAction(): void {
+  const mixed = renderStemMix();
+  if (!mixed) {
+    toast(tr("Stem-Mix nicht möglich: alle Kanäle stumm oder kein Master vorhanden."), "warn");
+    return;
+  }
+  try {
+    const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
+    const blob = encodeWav(mixed.channels, mixed.sampleRate, 24, false);
+    downloadBlob(`${base}_stemmix_${state.stemMix.mode}_24bit_${Math.round(mixed.sampleRate / 1000)}k.wav`, blob);
+    toast(tr("Stem-Mix exportiert (24-bit WAV) – Zerlegung {mode}, keine Quellentrennung.", {
+      mode: state.stemMix.mode === "bands" ? tr("Frequenzbänder") : tr("Mitte/Seite"),
+    }), "ok");
+  } catch (e) {
+    toast(`${tr("Stem-Mix-Export fehlgeschlagen:")} ${e instanceof Error ? e.message : tr("unbekannter Fehler")}`, "err");
   }
 }
 
@@ -1840,7 +1999,7 @@ export function applyFeelControl(feelId: string): void {
 }
 
 export function setSleepTimer(minutes: number): void {
-  if (sleepInterval !== null) { window.clearInterval(sleepInterval); sleepInterval = null; }
+  if (sleepInterval !== null) { globalThis.clearInterval(sleepInterval); sleepInterval = null; }
   if (minutes <= 0) {
     set({ sleepTimerEndsAt: null });
     toast("Sleep-Timer deaktiviert.");
@@ -1848,10 +2007,10 @@ export function setSleepTimer(minutes: number): void {
   }
   const endsAt = Date.now() + minutes * 60 * 1000;
   set({ sleepTimerEndsAt: endsAt });
-  sleepInterval = window.setInterval(() => {
+  sleepInterval = globalThis.setInterval(() => {
     const left = endsAt - Date.now();
     if (left <= 0) {
-      if (sleepInterval !== null) { window.clearInterval(sleepInterval); sleepInterval = null; }
+      if (sleepInterval !== null) { globalThis.clearInterval(sleepInterval); sleepInterval = null; }
       player.pause();
       if (liveDj.getSnapshot().playing) liveDj.togglePlay();
       set({ sleepTimerEndsAt: null });
@@ -2028,11 +2187,274 @@ export function setGlobalMono(on: boolean): void {
 }
 
 export function djLoadToDeck(id: DeckId, index: number, autoplay = true): void {
+  if (index < 0 || index >= state.playlist.length) {
+    toast(`Deck ${id}: kein Track an Position ${index + 1}.`, "warn");
+    return;
+  }
+  /* Playlist der Engine angleichen – sonst lädt das Deck stillschweigend nichts. */
+  liveDj.setPlaylist(state.playlist);
   liveDj.loadTrackToDeck(id, index, autoplay);
+  syncDeckMeta(id);
 }
 export function djToggleDeckPlay(id: DeckId): void { liveDj.toggleDeckPlay(id); }
 export function djSeekDeck(id: DeckId, sec: number): void { liveDj.seekDeck(id, sec); }
 export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); }
+
+/* ---------------- DJ: Cues, Beatgrid, Sprünge, Loops (Phase 3 B/C/D) ---------------- */
+
+const GRID_STORAGE_PREFIX = "muscal.grid.v1";
+
+function deckSnapshotOf(id: DeckId) {
+  const snap = liveDj.getSnapshot();
+  return id === "A" ? snap.deckA : snap.deckB;
+}
+
+function trackById(trackId: string | null): PlaylistTrack | null {
+  if (!trackId) return null;
+  return state.playlist.find((t) => t.id === trackId) ?? null;
+}
+
+/** Manuell korrigiertes Beatgrid lesen (pro Track gespeichert). */
+function loadManualGrid(trackId: string): BeatGrid | null {
+  try {
+    const raw = localStorage.getItem(`${GRID_STORAGE_PREFIX}:${trackId}`);
+    if (!raw) return null;
+    const g = JSON.parse(raw) as BeatGrid;
+    if (!Number.isFinite(g?.bpm) || !Number.isFinite(g?.firstBeatSec)) return null;
+    return { bpm: g.bpm, firstBeatSec: Math.max(0, g.firstBeatSec), confidence: 1 };
+  } catch { return null; }
+}
+
+function persistManualGrid(trackId: string, grid: BeatGrid | null): void {
+  try {
+    if (!grid) localStorage.removeItem(`${GRID_STORAGE_PREFIX}:${trackId}`);
+    else localStorage.setItem(`${GRID_STORAGE_PREFIX}:${trackId}`, JSON.stringify({ bpm: grid.bpm, firstBeatSec: grid.firstBeatSec }));
+  } catch { /* Speicher voll – Grid bleibt für die Sitzung gültig */ }
+}
+
+function persistDeckCues(trackId: string, cues: CuePoint[]): void {
+  try { localStorage.setItem(cueStorageKey(trackId), serializeCues(cues)); } catch { /* sitzungslokal */ }
+}
+
+/**
+ * Beatgrid eines Titels: manuelle Korrektur hat Vorrang, sonst aus der
+ * Musikanalyse. Die Konfidenz ist ehrlich – ohne Analyse gibt es kein Grid.
+ */
+export function deriveBeatGrid(track: PlaylistTrack | null): BeatGrid | null {
+  if (!track) return null;
+  const manual = loadManualGrid(track.id);
+  if (manual) return manual;
+  const cached = assetAnalysisCache.get(track.id);
+  const music = (cached?.music ?? null) as MusicAnalysis | null;
+  if (!music || !Number.isFinite(music.bpm) || music.bpm <= 0) {
+    /* Kein Musik-Analyseergebnis: nur die BPM-Schätzung des Titels. Das ist
+     * bewusst ein UNSICHERES Grid (Konfidenz unter der Schwelle) – Sprünge und
+     * Loops werden dann nicht quantisiert, sondern ehrlich abgelehnt. */
+    if (!Number.isFinite(track.bpm) || track.bpm <= 0) return null;
+    return { bpm: track.bpm, firstBeatSec: Math.max(0, track.audibleStartSec ?? 0), confidence: 0.2 };
+  }
+  const candidateScore = music.bpmCandidates?.[0]?.score ?? 0.5;
+  const confidence = Math.max(0, Math.min(1, (music.regularity ?? 0) * (0.5 + 0.5 * candidateScore)));
+  return {
+    bpm: music.bpm,
+    firstBeatSec: Math.max(0, music.beatTimes?.[0] ?? 0),
+    confidence,
+  };
+}
+
+/** Lädt Cues + Grid + Loop-Zustand für den Track, der auf dem Deck liegt. */
+export function syncDeckMeta(id: DeckId): void {
+  const deck = deckSnapshotOf(id);
+  const track = trackById(deck.trackId);
+  let cues: CuePoint[] = [];
+  if (track) {
+    try { cues = parseCues(localStorage.getItem(cueStorageKey(track.id))); } catch { cues = []; }
+  }
+  set({
+    deckCues: { ...state.deckCues, [id]: cues },
+    deckGrids: { ...state.deckGrids, [id]: deriveBeatGrid(track) },
+    deckLoops: { ...state.deckLoops, [id]: null },
+  });
+}
+
+function requireDeckTrack(id: DeckId): { deck: ReturnType<typeof deckSnapshotOf>; track: PlaylistTrack } | null {
+  const deck = deckSnapshotOf(id);
+  const track = trackById(deck.trackId);
+  if (!deck.trackId || !track) {
+    toast(`Deck ${id}: zuerst einen Track laden.`, "warn");
+    return null;
+  }
+  return { deck, track };
+}
+
+/** Hot Cue setzen (oder belegten Slot ersetzen). */
+export function djSetDeckCue(id: DeckId, slot?: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const { deck, track } = ctxDeck;
+  const targetSlot = slot ?? nextFreeSlot(state.deckCues[id]);
+  const result = setCue(state.deckCues[id], { slot: targetSlot, timeSec: deck.position }, state.deckGrids[id], deck.duration);
+  if (!result.cue) return;
+  persistDeckCues(track.id, result.cues);
+  set({ deckCues: { ...state.deckCues, [id]: result.cues } });
+  if (!result.quantized.snapped) toast("Beatgrid unsicher – Cue ohne Quantisierung gesetzt.", "warn");
+  else toast(`Cue ${result.cue.slot} gesetzt (${result.cue.timeSec.toFixed(2)} s).`);
+}
+
+/** Memory Cue setzen (Sprungmarke, kein Trigger-Slot). */
+export function djSetDeckMemoryCue(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const { deck, track } = ctxDeck;
+  const result = setCue(state.deckCues[id], { kind: "memory", timeSec: deck.position }, state.deckGrids[id], deck.duration);
+  persistDeckCues(track.id, result.cues);
+  set({ deckCues: { ...state.deckCues, [id]: result.cues } });
+  toast(`Memory Cue bei ${result.cue?.timeSec.toFixed(2)} s gesetzt.`);
+}
+
+export function djUpdateDeckCue(id: DeckId, cueId: string, patch: { label?: string; color?: CueColor; timeSec?: number }): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const cues = updateCue(state.deckCues[id], cueId, patch, state.deckGrids[id], ctxDeck.deck.duration);
+  persistDeckCues(ctxDeck.track.id, cues);
+  set({ deckCues: { ...state.deckCues, [id]: cues } });
+}
+
+export function djDeleteDeckCue(id: DeckId, cueId: string): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const cues = deleteCue(state.deckCues[id], cueId);
+  persistDeckCues(ctxDeck.track.id, cues);
+  set({ deckCues: { ...state.deckCues, [id]: cues } });
+}
+
+export function djJumpToCue(id: DeckId, cueId: string): void {
+  const cue = state.deckCues[id].find((c) => c.id === cueId);
+  if (!cue) return;
+  liveDj.seekDeck(id, cue.timeSec);
+}
+
+/** Beat Jump (auch rückwärts, negative Beat-Zahl). */
+export function djJumpBeats(id: DeckId, beats: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const { deck } = ctxDeck;
+  const jump = beatJump(deck.position, beats, state.deckGrids[id], deck.duration);
+  if (!jump.snapped) {
+    toast(jump.reason === "unsicheres-grid"
+      ? "Beatgrid unsicher – kein quantisierter Sprung (Grid bitte korrigieren)."
+      : "Kein Beatgrid vorhanden – Sprung nicht möglich.", "warn");
+    return;
+  }
+  liveDj.seekDeck(id, jump.timeSec);
+}
+
+/** Phrasensprung (Standard: 4 Takte = 16 Beats). */
+export function djJumpPhrase(id: DeckId, direction: 1 | -1 = 1): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const jump = phraseJump(ctxDeck.deck.position, state.deckGrids[id], ctxDeck.deck.duration, direction);
+  if (!jump.snapped) {
+    toast("Ohne verlässliches Beatgrid kein Phrasensprung.", "warn");
+    return;
+  }
+  liveDj.seekDeck(id, jump.timeSec);
+}
+
+/** Loop-In setzen (quantisiert, wenn das Grid es zulässt). */
+export function djLoopIn(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const point = setLoopIn(ctxDeck.deck.position, state.deckGrids[id], ctxDeck.deck.duration);
+  const active = state.deckLoops[id];
+  const range = active ? setLoopOut(point.startSec, active.endSec, state.deckGrids[id], ctxDeck.deck.duration) : null;
+  if (range) {
+    liveDj.setDeckLoopRange(id, range.startSec, range.endSec, true);
+    set({ deckLoops: { ...state.deckLoops, [id]: range } });
+  } else {
+    set({ deckLoops: { ...state.deckLoops, [id]: { startSec: point.startSec, endSec: point.startSec, beats: 0, quantized: point.snapped } } });
+  }
+  toast(`Loop-In bei ${point.startSec.toFixed(2)} s${point.snapped ? "" : " (ohne Quantisierung)"}.`);
+}
+
+/** Loop-Out setzen und Loop aktivieren. */
+export function djLoopOut(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const open = state.deckLoops[id];
+  const start = open?.startSec ?? ctxDeck.deck.loopStart;
+  const range = setLoopOut(start, ctxDeck.deck.position, state.deckGrids[id], ctxDeck.deck.duration);
+  if (!range) {
+    toast("Loop-Out braucht ein verlässliches Beatgrid und einen Punkt nach Loop-In.", "warn");
+    return;
+  }
+  const applied = liveDj.setDeckLoopRange(id, range.startSec, range.endSec, true);
+  set({ deckLoops: { ...state.deckLoops, [id]: applied ? range : null } });
+  toast(applied
+    ? `Loop aktiv: ${range.beats} Beats (${(range.endSec - range.startSec).toFixed(2)} s).`
+    : "Loop konnte nicht gesetzt werden – Deck spielt nicht.", applied ? "ok" : "warn");
+}
+
+export function djLoopOff(id: DeckId): void {
+  liveDj.setDeckLoopRange(id, 0, null, false);
+  djSetDeckEq(id, { loopBeats: 0 });
+  set({ deckLoops: { ...state.deckLoops, [id]: null } });
+}
+
+/** Loop-Retrigger: zurück an den Loop-Anfang, Loop bleibt aktiv. */
+export function djRetriggerLoop(id: DeckId): void {
+  const range = state.deckLoops[id];
+  if (!range) { toast("Kein Loop aktiv.", "warn"); return; }
+  liveDj.seekDeck(id, range.startSec);
+}
+
+/** Auto-Loop mit fester Beat-Länge ab aktueller Position. */
+export function djLoopBeats(id: DeckId, beats: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  if (beats === 0) { djLoopOff(id); return; }
+  const range = loopAt(ctxDeck.deck.position, beats, state.deckGrids[id], ctxDeck.deck.duration);
+  if (range) {
+    liveDj.setDeckLoopRange(id, range.startSec, range.endSec, true);
+    set({ deckLoops: { ...state.deckLoops, [id]: range } });
+    djSetDeckEq(id, { loopBeats: 0 });
+    return;
+  }
+  // Ohne verlässliches Grid: ehrlicher Fallback über die Beat-Länge des Tracks.
+  djSetDeckEq(id, { loopBeats: beats as 0 | 4 | 8 | 16 });
+  toast("Beatgrid unsicher – Loop nutzt die BPM-Schätzung des Titels.", "warn");
+}
+
+/** Manuelle Beatgrid-Korrektur (BPM + erste Eins). */
+export function djSetManualGrid(id: DeckId, bpm: number, firstBeatSec: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  if (!Number.isFinite(bpm) || bpm < 40 || bpm > 220) {
+    toast("BPM muss zwischen 40 und 220 liegen.", "warn");
+    return;
+  }
+  const grid: BeatGrid = { bpm, firstBeatSec: Math.max(0, firstBeatSec), confidence: 1 };
+  persistManualGrid(ctxDeck.track.id, grid);
+  set({ deckGrids: { ...state.deckGrids, [id]: grid } });
+  toast(`Beatgrid manuell gesetzt: ${bpm.toFixed(1)} BPM, erste Eins ${firstBeatSec.toFixed(3)} s.`);
+}
+
+export function djClearManualGrid(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  persistManualGrid(ctxDeck.track.id, null);
+  set({ deckGrids: { ...state.deckGrids, [id]: deriveBeatGrid(ctxDeck.track) } });
+  toast("Manuelles Beatgrid verworfen – Analysewert gilt wieder.");
+}
+
+/** Kanal-Trim (dB) und Kanal-Fader je Deck. */
+export function djSetDeckGain(id: DeckId, gainDb: number): void {
+  liveDj.setDeckEq(id, { gainDb: Math.max(-24, Math.min(12, gainDb)) });
+}
+export function djSetDeckChannelGain(id: DeckId, channelGain: number): void {
+  liveDj.setDeckEq(id, { channelGain: Math.max(0, Math.min(1.5, channelGain)) });
+}
+
 
 /* ---------------- Dual Experience Layer (Party / Pro · Scenes · Master Control) ---------------- */
 
@@ -2040,7 +2462,7 @@ export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); 
  * ExperienceModeManager: Wechselt ausschließlich die sichtbare Bedienoberfläche.
  * Wiedergabe, aktive Audio-Engine, Tuning, EQ, Szenen & Session bleiben 100 % unterbrechungsfrei erhalten!
  */
-let bannerTimer: number | null = null;
+let bannerTimer: ReturnType<typeof setTimeout> | null = null;
 export function setExperienceMode(mode: ExperienceMode): void {
   if (state.experienceMode === mode) return;
   const audioLive = state.playing || state.dj.playing || state.playgroundRunning;
@@ -2050,8 +2472,8 @@ export function setExperienceMode(mode: ExperienceMode): void {
     : `1 Engine synchron${tuneNote}`;
   set({ experienceMode: mode, contextBanner: banner });
   if (typeof window !== "undefined") {
-    if (bannerTimer) window.clearTimeout(bannerTimer);
-    bannerTimer = window.setTimeout(() => set({ contextBanner: null }), 2600);
+    if (bannerTimer) globalThis.clearTimeout(bannerTimer);
+    bannerTimer = globalThis.setTimeout(() => set({ contextBanner: null }), 2600);
   }
 }
 
