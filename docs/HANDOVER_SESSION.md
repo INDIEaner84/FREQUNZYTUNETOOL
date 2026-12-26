@@ -1,9 +1,16 @@
 # HANDOVER — MUSCAL / FREQUNZYTUNETOOL
 
 **Für:** die nächste Session, die an diesem Repo arbeitet
-**Stand:** Branch `arena/c973f30b-frequnzytunetool`, HEAD `b697c73` (gepusht, CI grün)
+**Stand:** Branch `arena/c973f30b-frequnzytunetool`, HEAD `b13a8d4` (gepusht, CI grün)
 **Zweck:** vollständiger Anschluss ohne Doppelarbeit — inklusive der Stellen, an denen
 eine andere Session parallel arbeitet (PR#6).
+
+> **Es gibt zwei Handover — beide lesen.**
+> 1. **dieses** (`docs/HANDOVER_SESSION.md`) — Stand **dieser** Branch (`arena/c973f30b-frequnzytunetool`).
+> 2. **der Parallel-Session**: `google_drive/extracted/HANDOVER_2026-12-26.md` (im PR#6-Branch `arena/2119af1b-frequnzytunetool` @ `647ad35`).
+>    Das ist der **eigentliche Handover der Parallel-Arbeit** (PR#6) und detaillierter.
+>    **§2 dieses Dokuments ist die Brücke zwischen beiden** — dort steht, was beim
+>    Zusammenführen der beiden Branches zu tun ist.
 
 > **Grundregel dieses Projekts (Owner-Entscheidung, gilt fort):**
 > „Alles bitte ohne Rückfragen in einem Durchgang – wenn Probleme auftreten, dann das Nächst weiter."
@@ -18,7 +25,8 @@ eine andere Session parallel arbeitet (PR#6).
 |---|---|
 | **Anwendungscode** | `google_drive/extracted/` — React 19 + Vite 7 + Tailwind 4 + TypeScript 5.9, PWA, **ohne KI**, **ohne externe Requests** |
 | **Verifiziert** | `tsc --noEmit` = **0 Fehler** · **459/459 Tests** grün (51 Testdateien) · `npm run build` grün (≈2,8 s) · CI Gate grün auf jedem Push |
-| **Doku** | `docs/MUSCAL_MASTER_LONG_RUN_2_0.md` = Master-Doku mit ehrlicher Offen-Liste (Stand: Abschluss-Welle) |
+| **Doku** | `docs/MUSCAL_MASTER_LONG_RUN_2_0.md` = Master-Doku mit ehrlicher Offen-Liste (Stand: Abschluss-Welle) · `docs/HANDOVER_SESSION.md` = **dieses** Dokument · `google_drive/extracted/HANDOVER_2026-12-26.md` = Handover der **Parallel-Session** (PR#6) |
+| **Dev-Preview** | Vite läuft auf `0.0.0.0:5174` (Arena-Preview, aus einer früheren Runde) — **HTTP 200**, die neuen Module (`opfsAudio.ts`, `creative.ts`, `Settings.tsx`, `PianoRoll.tsx`) werden sauber transformiert (keine Transform-Fehler). Port belegt → nicht einfach neu starten, erst den alten Prozess beenden |
 | **Ledger** | Google Doc `1dQtgfok0Uen7Qs89ngcJu7zbeo6eg_Gnu8ex0xRdqcA` (Fortschritts-Ledger, chronologisch) |
 | **Offen (Code)** | **Nichts**, was ohne Owner-Entscheidung oder Gerät umsetzbar wäre |
 
@@ -49,7 +57,28 @@ f1d51ec docs: Offen-Liste konsistent …
 
 **Eine andere Session arbeitet parallel an PR#6:**
 `MUSCAL Studio: FLAC-Export (bit-genau verifiziert), MP3 als Opt-in (LGPL-frei), komplettes DE/EN-i18n`
-→ Head `arena/2119af1b-frequnzytunetool`, Base `main`, **132 Dateien**, +14 410, **MERGEABLE**.
+→ Head `arena/2119af1b-frequnzytunetool` @ **`647ad35`** („Handover: Stand 2026-12-26 fuer die naechste Session"),
+Base `main`, **134 Dateien**, **OPEN / MERGEABLE / NICHT gemergt**, Arbeitsbaum dort sauber.
+
+**Zahlen sind branchspezifisch — kein Widerspruch:**
+
+| Kennzahl | diese Branch (`arena/c973f30b…`) | PR#6-Branch (`arena/2119af1b…`) |
+|---|---|---|
+| Tests | **459 / 51 Dateien** | **383 / 41 Dateien** |
+| Build | `dist/index.html` 1.515,98 kB (gzip 613,98 kB) | 1.353,20 kB (gzip 484,14 kB) |
+| Mutationstests | — (Tool bringt PR#6 erst mit) | **42/42 getötet** |
+| i18n-Coverage | — | **952/952 (100 %)** |
+| E2E | — | **9/9** |
+| TS/TSX-Umfang | — | **36.682 Zeilen** |
+| `store.ts` | kleiner | **2.985 Zeilen, 167 Exporte** |
+
+→ Beide Zahlen wurden **live gemessen** (nicht abgeschrieben). Die Differenz ist
+**kein Fehler**, sondern unterschiedlicher Funktionsumfang der beiden Branches.
+Nach einem Merge ist **neu zu messen** — nicht die eine Zahl übernehmen.
+
+**Die 5 Merge-Stolperfallen aus §2.2 wurden gegen `647ad35` neu geprüft und sind
+alle 5 weiterhin gültig** (Cache-Kollision, `pwa.test.ts`-Bruch, `creative.ts`-Konflikt,
+OPFS-Hooks, Font-Dependency).
 
 Zum Prüfen des Overlaps lokal holen:
 ```bash
@@ -81,6 +110,19 @@ src/ui/JamMachine.tsx · src/ui/LiveVisuals.tsx · src/ui/StudioMonitor.tsx · s
 | **4** | **`store.ts` / `storage.ts` / `Settings.tsx` (unsere OPFS-Hooks)** | PR#6 schreibt `store.ts` **massiv** um (+1012 Zeilen), `storage.ts` +65, `Settings.tsx` +296 → unsere drei Hooks gehen im Konflikt verloren oder brechen | Nach dem Merge prüfen: (a) `saveProject` → `saveAudioToOpfs(...)`, (b) `deleteProject` → `deleteAudioFromOpfs(id)`, (c) Settings-Panel + `features.opfs` in der Funktionsliste. Test: `npx vitest run src/lib/__tests__/opfsAudio.test.ts` |
 | **5** | **Schriftarten-Dependency** | Wir: `@fontsource/instrument-sans` (statisch). PR#6: `@fontsource-variable/instrument-sans` (**variable**). Gewinnt eine Seite, bricht die andere (`npm ci` + Build) | Nach dem Merge **eine** Variante wählen (Empfehlung: die variable, weil PR#6 sie umfassend umstellt) und `package-lock.json` neu erzeugen lassen. Lizenz: fontsource = **OFL**, beide Varianten OK |
 
+**Gegenprobe am PR#6-Head `647ad35` (neu gemessen, nicht behauptet):**
+
+| Behauptung | Prüfkommando | Ergebnis @ `647ad35` |
+|---|---|---|
+| Cache-Kollision | `git show pr6-local:google_drive/extracted/public/sw.js \| grep 'const CACHE'` | `indieaner-v3` → **Kollision bestätigt** |
+| Manifest ohne `icon-1254.png` | `git show pr6-local:.../manifest.webmanifest \| grep -A6 '"icons"'` | nur `icon-192`, `icon-512`, `icon-maskable-512` → **bestätigt** |
+| Unser Crossfade fehlt dort | `git show pr6-local:.../creative.ts \| grep -cE 'crossfadeGains\|setVoicePair\|setCrossfadePosition'` | **0** → Konflikt bestätigt, Crossfade nach Merge neu einarbeiten |
+| Unsere OPFS-Hooks fehlen dort | `grep -cE 'opfsAudio' storage.ts store.ts` (PR#6-Stand) | **0 / 0** → beide Hooks nach Merge neu einarbeiten |
+| PR#6 kennt unsere neuen Module nicht | `git ls-tree -r --name-only pr6-local \| grep -E 'opfsAudio\|pwa\.test'` | **keine Treffer** → `opfsAudio.ts` + `pwa.test.ts` überleben als neue Dateien, müssen aber gegen das **gemergte** Manifest/SW bestehen |
+
+**Überschneidung bleibt 29 Dateien** (unverändert gegenüber `fb85e80`; PR#6 ist auf
+134 Dateien gewachsen, die neuen 2 sind `HANDOVER_2026-12-26.md` + `MUTATION_REPORT.md`).
+
 ### 2.3 Was PR#6 mitbringt (nützlich, nicht duplizieren)
 
 - Neue Testabdeckung: **40 Testdateien** (u. a. `flac.test.ts`, `id3.test.ts`, `i18n.test.ts`, `exportReproducibility.test.ts`, `mastering.e2e.test.ts`, `persistence.e2e.test.ts`, `uiWiring.test.ts`, `audioLifecycle.test.ts`) + `fake-indexeddb` als Dev-Dependency
@@ -92,6 +134,10 @@ src/ui/JamMachine.tsx · src/ui/LiveVisuals.tsx · src/ui/StudioMonitor.tsx · s
 
 - **PR#2** (`arena/f0047d98-frequnzytunetool`, Phase-Vocoder/Signalsmith/Klanggabel) und **PR#4** (`arena/v4-audit-themes`, v4-Audit-Fixes) sind **fremde Branches**, beide `CONFLICTING` → **nicht mergen**, nicht anfassen
 - **PR-Mergereihenfolge ist eine Owner-Entscheidung** und steht noch aus
+- **Merges nur mit ausdrücklicher Freigabe des Owners** (Owner-Vorgabe, aus der Parallel-Session
+  bestätigt) — in dieser Session wurde **nichts** gemergt
+- **„Store nicht umbauen"** (Owner-Vorgabe): `store.ts` nur minimal anpassen — gilt auch für
+  die Konfliktlösung in §2.2
 - Vor jedem Merge: `npx tsc --noEmit`, `npx vitest run`, `npm run build` — und danach **die drei Punkte 1–5 aus §2.2 abarbeiten**
 
 ---
@@ -229,6 +275,37 @@ git push origin arena/c973f30b-frequnzytunetool
 10. **GitHub-Token:** Installationstoken ≠ PAT → `createRepository` fehlt; `gh` meldet das als
     GraphQL-„Could not resolve" (irreführend, sieht wie „Repo fehlt" aus).
 
+### 7.1 Fallstricke aus der Parallel-Session (PR#6) — dort gesammelt, hier übernommen
+
+Die Parallel-Session hat 12 eigene Fallstricke dokumentiert
+(`google_drive/extracted/HANDOVER_2026-12-26.md` §7). Die **hier fehlenden** ergänzen:
+
+11. **`vi.resetModules()` ist Pflicht**, wenn Singletons (`getAudioContext()`, Store, `masterBus`)
+    frisch sein sollen — sonst testet man den Zustand des vorigen Tests mit.
+12. **Fake-Timer + Audio-Uhr:** `FakeAudioContext.currentTime` muss mitlaufen, sonst sind
+    Positions-Asserts **stillschweigend `0`** und der Test grün ohne Aussage.
+13. **Mutationstool (`tools/mutation-check.mjs`, PR#6):** die `find`-Strings müssen **exakt einmal**
+    vorkommen — nach Umformulierungen bricht der Lauf mit „Fundstelle 0× statt 1×" ab.
+    Mutanten **mitpflegen**, nicht das Tool aufweichen.
+14. **Mutationstool nie parallel zu einem Testlauf starten** — es schreibt kurzzeitig in
+    Quelldateien und stellt sie danach wieder her.
+15. **`require('fake-indexeddb/package.json')` scheitert** (`ERR_PACKAGE_PATH_NOT_EXPORTED`) →
+    Version aus `package.json` lesen.
+16. **`gh pr edit` ist veraltet** → PR-Beschreibung per
+    `gh api -X PATCH repos/…/pulls/6 -F body=@datei`.
+17. **jsdom-Lücken:** kein `ResizeObserver`, kein `matchMedia`, kein `setSinkId`, kein 2D-Kontext →
+    im Harness stubben; **nicht** als App-Fehler interpretieren.
+18. **i18n-Coverage zählt nur `tr("…")`** — rohe deutsche Literale fallen nicht auf
+    (PR#6: Restdeutsch im EN-Modus, u. a. „Mitten", „Höhen", „Referenz laden", „Abschnitt A").
+
+### 7.2 Owner-Vorgaben, die aus der Parallel-Session dazukommen
+
+- **„Store nicht umbauen"** — an `store.ts` nur **gezielte, minimale** Eingriffe (1–6 Zeilen),
+  keine Struktur-Änderungen. Das schränkt die Konfliktlösung in §2.2 Punkt 4 ein:
+  die OPFS-Hooks müssen **minimal** in PR#6's `store.ts`/`storage.ts` eingehängt werden.
+- **„Merges nur mit ausdrücklicher Freigabe"** — PR#6 bleibt offen, bis der Owner entscheidet.
+  Das gilt für **alle** Branches, auch für PR#2/#4.
+
 ---
 
 ## 8 · Projekt-Eigenheiten, die man kennen muss
@@ -266,6 +343,14 @@ git push origin arena/c973f30b-frequnzytunetool
 4. **Crossfade-Hörprobe vorbereiten** (A/B mit gleicher Tonart, gleicher Velocity, nur Stimme
    A vs. B, Pegel-Messung) — damit die `[T]`-Abnahme in einem Durchgang machbar ist.
 5. **Mutationstests/i18n-Check** aus PR#6 übernehmen (dort schon vorhanden) statt neu bauen.
+6. **Die offenen Punkte der Parallel-Session nicht doppelt bearbeiten** (siehe deren Handover §6):
+   neuronale Stems (widerspricht der KI-Frei-Regel), ASIO/CoreAudio/JACK, Mehrspur-DAW-Timeline,
+   Jogwheel/NRPN/RPN/MPE, Arrangement/Automation/MIDI-Learn, Playlist-Persistenz über Neustart,
+   Klick auf WAV/FLAC/MP3-Export, Cue-Gerätewahl per Klick, echter Browser-/Hardware-Test,
+   Restdeutsch im EN-Modus.
+7. **Externe Schritte** (kein Code, aus `AUDIT_STATUS` §5 der Parallel-Session):
+   `VITE_STRIPE_PAYMENT_LINK`, `VITE_GOOGLE_CLIENT_ID`, GitHub Pages aktivieren,
+   optional `node tools/fetch-lame.mjs` für MP3.
 
 ---
 
