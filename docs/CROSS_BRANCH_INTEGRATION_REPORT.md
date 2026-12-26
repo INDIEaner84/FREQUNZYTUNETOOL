@@ -1,6 +1,9 @@
 # Strang-Integration: Bericht (Phase A–G)
 
 Stand: 2026-12-26 · Branch `arena/2119af1b-frequnzytunetool` · Merge-Commit `1443e73`
+Zweite Integrationsstufe (Abgleich + Verifikation + Restkonsolidierung auf dem
+Gegenstrang `arena/c973f30b-frequnzytunetool`): **§16** · Detailmesswerte in
+[`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md)
 
 Dieser Bericht beschreibt, was beim Zusammenführen der beiden Parallelstränge
 tatsächlich passiert ist: geprüfte Hashes, jede Konfliktentscheidung, den
@@ -167,7 +170,7 @@ zunächst nur deutsch sind.
 | `allowedHosts: true` in `vite.config.ts` | weiter als nötig; feste Port-/Preview-Bindung der eigenen Fassung ist für die Sandbox-Preview verlässlicher |
 | statische `@fontsource/*`-Imports in `main.tsx` | kollidieren mit den `fontsource-variable`-Paketen, die `src/fonts.css` bereits einbindet |
 | eigener „Jam Machine“-Reiter in `CreativeMode` | Jam Machine ist im fremden Stand ein eigener Navigationspunkt; zwei Einstiege wären redundant |
-| `icon-1254.png` im Manifest | 1 MB Cache-Last ohne Install-Nutzen; die Datei bleibt im Repo, das Manifest bleibt bei 192/512/maskable |
+| `icon-1254.png` im Manifest | 1 MB Cache-Last ohne Install-Nutzen; die Datei bleibt im Repo, das Manifest bleibt bei 192/512/maskable. **In der zweiten Stufe (§16) ist diese Entscheidung zusätzlich erzwungen**: `pwa.test.ts` führt `icon-1254.png` als benannte **Buildquelle** (Quelle für `tools_make_icons.py` und das Logo des Profil-READMEs) und schlägt fehl, sobald eine Datei in `public/` weder im Manifest, im Precache, in `index.html` **noch** als Buildquelle auftaucht. |
 | Variablenname `tr` für Playlist-Zeilen | kollidiert mit dem i18n-`tr()`; im Merge auf `track` umbenannt |
 
 ## 12. Offene Produktpunkte (Einordnung)
@@ -221,5 +224,86 @@ zunächst nur deutsch sind.
    Pages-Source.
 4. **Playlist-Persistenz** entscheiden: Reihenfolge/Filter in IndexedDB
    speichern oder bewusst als Session-Zustand dokumentieren.
-5. **1254er-Icon** entweder ganz entfernen oder als Store-Asset (ohne
-   Manifest/Precache) belassen — aktuell liegt es ungenutzt im `public/`.
+5. **1254er-Icon** — **entschieden in der zweiten Stufe (§16)**: es bleibt als
+   **Buildquelle** im `public/` (Quelle für `tools_make_icons.py` und das Logo
+   des Profil-READMEs), **ohne** Manifest-/Precache-Eintrag. Die Entscheidung ist
+   jetzt durch den Orphan-Test in `pwa.test.ts` **erzwungen** und nicht mehr
+   nur dokumentiert.
+
+
+---
+
+## 16 · Zweite Integrationsstufe (Strang `arena/c973f30b-frequnzytunetool`)
+
+Dieser Abschnitt dokumentiert die **zweite** Stufe: der Bericht oben (§1–§15)
+beschreibt den Merge **innerhalb** des Strangs `arena/2119af1b-frequnzytunetool`.
+Danach wurde der **andere** Strang (`arena/c973f30b-frequnzytunetool`) auf den
+integrierten Stand geholt und **unabhängig nachgemessen**.
+
+### 16.1 Ausgangslage — anders als im Auftrag angenommen
+
+Der Auftrag nannte `647ad35` als Vergleichs-HEAD und `1f21d63` als
+Vergleichsstand. Gemessen wurde:
+
+| Behauptung | Messung | Bewertung |
+|---|---|---|
+| Vergleichsstrang steht auf `647ad35` | steht auf **`dd78f11`** (`test/docs: Merge-Abnahme abgesichert und dokumentiert`) | **weitergezogen** |
+| Vergleichsstand `1f21d63` | Commit existiert (Zwischenstand der Parallel-Absprache) | existiert, aber nicht der Spitzenstand |
+| Beide Stränge sind auseinander | `git rev-list --left-right --count` → **`0  25`** | **Divergenz 0** — der Vergleichsstrang **enthielt** den eigenen Strang bereits vollständig (`merge-base` = eigener HEAD `761c4e5`) |
+
+**Folge:** Es gab **keinen offenen Merge-Konflikt** mehr. Der Merge-Commit
+`1443e73` („Merge arena/c973f30b-frequnzytunetool: bestehende Stränge
+zusammengeführt") hatte bereits alle 29 Dateien mit Überschneidung einzeln
+entschieden. Die Aufgabe verschob sich damit von „zusammenführen" zu
+**„Abgleich, Verifikation, Restkonsolidierung, Abnahme"**.
+
+### 16.2 Vorgehen
+
+1. **Sicherung des gesperrten §13.3-Blocks** (4 Dateien, uncommittet) — Patch
+   **und** Dateikopie unter `/tmp/sec133/`, SHA-256 beider Seiten verglichen.
+2. **Genau eine** Datei geparkt (`src/pages/CreativeMode.tsx`, weil der Merge
+   sie anfasst und git sonst blockiert) — die anderen drei blieben unberührt.
+3. **Fast-Forward** des eigenen Strangs auf `dd78f11`.
+4. **§13.3 per `git apply --3way`** auf die neue Basis gehoben → **konfliktfrei**,
+   alle drei Hunks erhalten, PR#6-Inhalte derselben Datei (54 `tr()`-Aufrufe)
+   ebenfalls erhalten, Netto-Diff **+13/−2** = exakt die §13.3-Änderung.
+5. **Unabhängige Verifikation** der gesamten Prüfkette (Messwerte in
+   [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md)).
+6. **Eine echte Restkonsolidierung**: Die Icon-Entscheidung aus §11 dieses
+   Berichts („`icon-1254.png` bleibt im Repo, nicht im Manifest/Precache") war
+   dokumentiert, aber **nicht erzwungen** → als Test umgesetzt
+   (`pwa.test.ts`, 4 neue Tests „Verwaiste-Asset-Prüfung", mit
+   Wirksamkeitsnachweis).
+
+### 16.3 Ergebnis der Abnahme
+
+| Prüfung | Ergebnis |
+|---|---|
+| `tsc --noEmit` | **0 Fehler** |
+| Vitest | **701/701** (78 Dateien) → mit den neuen Orphan-Tests **705/705** |
+| E2E | **9/9** |
+| Mutationstest | **45/45** (100 %) |
+| i18n-Schlüssel | **0 fehlend** (955/955) · Oberfläche 82,5 % |
+| Build | ✓ `dist/index.html` **1.530,02 kB** (gzip 539,12 kB) |
+| Alle 18 Seiten (jsdom-Mount) | **18/18** ohne Absturz |
+| Dev-Preview | 18/18 Module **HTTP 200**, 0 Transform-Fehler |
+| Feature-Erhalt beider Stränge | 17/17 Prüfpunkte **erhalten** (Crossfade, OPFS, CSP, SW-v4, maskable-Icon, setSinkId, MIDI-CC, Stems, FLAC, i18n, Cue/Grid) |
+
+### 16.4 Was diese Stufe verändert hat
+
+| Bereich | Vorher | Nachher |
+|---|---|---|
+| `arena/c973f30b-frequnzytunetool` | `761c4e5` (eigener Stand vor dem Fremd-Merge) | **`dd78f11` + die Ergänzungen dieser Stufe** → ein einziger integrierter Stand auf beiden Strängen |
+| §13.3-Block | 4 Dateien uncommittet | **unverändert uncommittet**, jetzt auf der integrierten Basis (konfliktfrei rekonstruiert) |
+| `pwa.test.ts` | 22 Tests | **26 Tests** (4 für verwaiste Assets) |
+| Dokumentation | dieser Bericht | + [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md) |
+
+### 16.5 Nicht ausgeführt (mit Begründung)
+
+| Schritt | Grund |
+|---|---|
+| Merge in `main` | Auftragsregel 8 — bleibt beim Owner |
+| Änderung an PR#2 / PR#4 | Auftragsregeln 6 und 9 — fremde Branches, beide `CONFLICTING` |
+| Push an `arena/2119af1b-frequnzytunetool` | Auftragsregel 6 — fremder Branch; die Integration liegt stattdessen auf dem **eigenen** Arena-Branch |
+| Merge-Commit mit `-X ours/theirs` | nicht nötig — der Fremd-Merge hatte bereits Einzelentscheidungen getroffen (§4) |
+| Echter Browser-Test | Chromium-Download netzwerkseitig blockiert (nur github/npm/pypi erlaubt) → `[T]`, siehe Testbericht §7 |

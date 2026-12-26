@@ -1027,3 +1027,44 @@ Nicht in diesen 10 (unverändert offen): §13.3 (Undo/library), PR#2/#4, Chrome-
 - `tools/watch_profile_repo.sh` — wartet auf das Repo und publiziert dann automatisch.
 
 **Einmaliger Handgriff (nicht automatisierbar):** https://github.com/new → Repository-Name `INDIEaner84` → **Public** → Create. Danach `bash tools/publish_profile_readme.sh` (oder der Watcher/Workflow übernimmt es).
+
+
+### CROSS-BRANCH-KONSOLIDIERUNG (Stand 2026-12-26) — ein integrierter Stand auf beiden Strängen
+
+**Ausgangslage (gemessen, nicht übernommen):** Die beiden Entwicklungsstände
+`arena/c973f30b-frequnzytunetool` (Crossfade, OPFS, PWA-Wächter, CSP) und
+`arena/2119af1b-frequnzytunetool` (FLAC/MP3, i18n, E2E, Cue/Grid, Stems, MIDI-CC)
+hatten sich **gegenseitig enthalten** — `merge-base` = eigener HEAD, Divergenz `0/25`.
+Der Merge-Commit `1443e73` der Parallel-Session hatte die 29 überschneidenden
+Dateien bereits einzeln entschieden.
+
+**Konsolidiert wurde:**
+- **Fast-Forward** des eigenen Strangs auf `dd78f11` → **ein** integrierter Stand.
+- **§13.3-Block** (Owner-Sperre „liegen lassen") per `git apply --3way` konfliktfrei
+  auf die neue Basis gehoben, **uncommittet** belassen (Netto-Diff +13/−2 = exakt
+  die §13.3-Änderung; die 3 übrigen Dateien wurden nie angefasst).
+- **Service-Worker-Cache-Kollision** `indieaner-v3` → **`indieaner-v4`** aufgelöst.
+- **CSP** wiederhergestellt (PR#6 hatte sie entfernt) — jetzt zusätzlich durch einen
+  **Wächter** gesichert: jede externe Herkunft im Quellcode ist CSP-erlaubt oder
+  begründet dokumentiert.
+- **Icon-Entscheidung** („`icon-1254` bleibt im Repo, nicht im Manifest/Precache")
+  war dokumentiert, aber nicht erzwungen → jetzt **erzwungen** durch die
+  Verwaiste-Asset-Prüfung in `pwa.test.ts` (4 neue Tests, Wirksamkeit nachgewiesen).
+- **Fonts:** `@fontsource-variable/*` (passend zu `src/fonts.css` und
+  `productization.test.ts`); die statischen `@fontsource/*` sind ohne Import und
+  wurden entfernt. Beide Varianten OFL — Entscheidung technisch, nicht lizenzrechtlich.
+
+**Verifiziert (eigene Messung, nicht übernommen):** tsc **0 Fehler** · **705/705 Tests**
+(78 Dateien) · E2E **9/9** · Mutationen **45/45 (100 %)** · i18n-Schlüssel **0 fehlend**
+(955/955, Oberfläche 82,5 %) · Build ✓ **1.530,02 kB** (gzip 539,12 kB) · alle
+**18 Seiten** mounten in jsdom ohne Absturz · Dev-Preview liefert **18/18 Module
+HTTP 200** ohne Transform-Fehler.
+
+**Nicht belegt (ehrlich):** Klang, Latenz, `setSinkId`-Geräteabnahme, MIDI-Hardware,
+echte Browser-Installation (Chromium-Download netzwerkseitig blockiert) → alle `[T]`.
+
+**Berichte:** [`docs/CROSS_BRANCH_INTEGRATION_REPORT.md`](CROSS_BRANCH_INTEGRATION_REPORT.md)
+(§16 = zweite Integrationsstufe) · [`docs/CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md).
+**Weiterhin offen und unverändert:** §13.3 (Owner-Sperre) · PR#2/#4 (fremd, konfligierend)
+· H19-Rest · P7.5 · P8.5 · der komplette `[T]`-Browser-/Geräte-Backlog ·
+i18n-Restdeutsch (202 Texte ohne `tr()`).

@@ -230,3 +230,78 @@ describe("CSP-Wächter (externe Herkunft vs. Content-Security-Policy)", () => {
     expect(csp.get("default-src")).toContain("'self'");
   });
 });
+
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Verwaiste-Asset-Prüfung: in `public/` darf keine Datei liegen, die weder
+ * vom Manifest deklariert, noch im Service-Worker-Precache, noch von der
+ * index.html referenziert wird — es sei denn, sie ist als **Buildquelle**
+ * ausdrücklich benannt.
+ *
+ * Hintergrund: `icon-1254.png` (987 kB) ist die Quelle für
+ * `tools_make_icons.py` und das Logo des GitHub-Profil-READMEs. Sie ist
+ * bewusst NICHT im Manifest und NICHT im Precache (1 MB Cache-Last ohne
+ * Install-Nutzen). Ohne diese Prüfung wäre ein solches „Dauer-Drift"-Asset
+ * still entstanden — genau die Klasse Fehler, die beim Zusammenführen
+ * zweier Branches entsteht.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Dateien in public/, die als Buildquelle dienen (mit Begründung). */
+const BUILD_SOURCES: Record<string, { reason: string }> = {
+  "icon-1254.png": {
+    reason:
+      "Originalquelle (1254x1254) fuer tools_make_icons.py (Erzeugung der 192/512-Varianten) " +
+      "und Logo des GitHub-Profil-READMEs. Bewusst nicht im Manifest und nicht im SW-Precache " +
+      "(987 kB Cache-Last ohne Install-Nutzen); siehe CROSS_BRANCH_INTEGRATION_REPORT.md §11/§15.",
+  },
+};
+
+/** Dateien in public/, die Betriebsdateien sind und keine Assets sind. */
+const PUBLIC_INFRA = new Set(["manifest.webmanifest", "sw.js"]);
+
+describe("PWA – keine verwaisten Assets in public/", () => {
+  const manifestIcons = new Set(manifest.icons.map((i) => i.src));
+  const shell = new Set(
+    [...readFileSync(join(pub, "sw.js"), "utf-8").matchAll(/"\.\/([^"]+)"/g)].map((m) => m[1]),
+  );
+  const html = readFileSync(join(root, "index.html"), "utf-8");
+  const htmlRefs = new Set(
+    [...html.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map((m) => m[1]),
+  );
+
+  it("findet überhaupt Dateien in public/ (sonst waere die Pruefung wirkungslos)", () => {
+    const files = readdirSync(pub).filter((f) => statSync(join(pub, f)).isFile());
+    expect(files.length).toBeGreaterThan(0);
+  });
+
+  it("keine Datei in public/ ist weder Manifest-, Precache- oder HTML-Referenz noch benannte Buildquelle", () => {
+    const files = readdirSync(pub).filter((f) => statSync(join(pub, f)).isFile());
+    const verwaist = files.filter(
+      (f) =>
+        !manifestIcons.has(f) &&
+        !shell.has(f) &&
+        !htmlRefs.has(f) &&
+        !PUBLIC_INFRA.has(f) &&
+        !BUILD_SOURCES[f],
+    );
+    expect(
+      verwaist,
+      `Verwaiste Datei(en) in public/: ${verwaist.join(", ")} — entweder ins Manifest ` +
+        `+ Precache aufnehmen oder als Buildquelle in BUILD_SOURCES begruenden.`,
+    ).toEqual([]);
+  });
+
+  it("jede benannte Buildquelle hat eine nichtleere Begruendung und existiert wirklich", () => {
+    for (const [file, entry] of Object.entries(BUILD_SOURCES)) {
+      expect(entry.reason.trim().length, `Buildquelle ${file} ohne Begruendung`).toBeGreaterThan(30);
+      expect(existsSync(join(pub, file)), `Buildquelle ${file} existiert nicht mehr`).toBe(true);
+    }
+  });
+
+  it("Buildquellen stehen nicht im Manifest und nicht im Precache (kein Cache-Ballast)", () => {
+    for (const file of Object.keys(BUILD_SOURCES)) {
+      expect(manifestIcons.has(file), `${file} ist eine Buildquelle, darf aber nicht im Manifest stehen`).toBe(false);
+      expect(shell.has(file), `${file} ist eine Buildquelle, darf aber nicht im Precache stehen`).toBe(false);
+    }
+  });
+});

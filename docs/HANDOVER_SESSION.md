@@ -2,6 +2,20 @@
 
 **Für:** die nächste Session, die an diesem Repo arbeitet
 **Stand:** Branch `arena/c973f30b-frequnzytunetool`, HEAD `b13a8d4` (gepusht, CI grün)
+
+> ## ⚠️ DIESER ABSCHNITT IST HISTORISCH — bitte zuerst die beiden neuen Berichte lesen
+>
+> Dieser Handover beschrieb den Stand **vor** der Cross-Branch-Konsolidierung.
+> Inzwischen gilt:
+> - **§2 (Merge-Konflikte mit PR#6) ist ABGEHANDELT** — alle Konflikte wurden von der
+>   Parallel-Session im Merge `1443e73` entschieden, der Cache-Konflikt ist über
+>   `indieaner-v4` aufgelöst, die CSP ist wieder da, Crossfade/OPFS sind erhalten.
+> - **Der integrierte Stand ist jetzt auch auf diesem Branch** (Fast-Forward auf `dd78f11`).
+> - **Aktuelle Fakten:** [`CROSS_BRANCH_INTEGRATION_REPORT.md`](CROSS_BRANCH_INTEGRATION_REPORT.md)
+>   (Abschnitt 16 = zweite Integrationsstufe) und
+>   [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md) (alle Messwerte).
+> - Die Abschnitte 3–10 unten bleiben als **Handbuch** gültig (§13.3-Sperre,
+>   Fallstricke, Owner-Vorgaben) — die **Zahlen** in §1 sind jedoch überholt.
 **Zweck:** vollständiger Anschluss ohne Doppelarbeit — inklusive der Stellen, an denen
 eine andere Session parallel arbeitet (PR#6).
 
@@ -53,7 +67,13 @@ f1d51ec docs: Offen-Liste konsistent …
 
 ---
 
-## 2 · ⚠️ Parallel-Arbeit: PR#6 (diese Repo-Überschneidung ist kritisch)
+## 2 · ~~Parallel-Arbeit: PR#6~~ → **ABGEHANDELT** (siehe Bericht §16)
+
+> **Status:** erledigt. Der Vergleichsstrang hat diesen Branch bereits gemergt
+> (`1443e73`), der integrierte Stand wurde per Fast-Forward hierher geholt,
+> alle Konflikte sind entschieden und **unabhängig nachgemessen**. Die
+> nachfolgenden Abschnitte beschreiben den **Zustand vor** der Integration
+> und bleiben nur als Begründung/Historie lesbar.
 
 **Eine andere Session arbeitet parallel an PR#6:**
 `MUSCAL Studio: FLAC-Export (bit-genau verifiziert), MP3 als Opt-in (LGPL-frei), komplettes DE/EN-i18n`
