@@ -1,13 +1,21 @@
 ---
 name: Profile README
 #
-# Legt das GitHub-Profil-Repository INDIEaner84/INDIEaner84 an und spielt
-# dort README + Logo ab. Idempotent: existiert das Repo schon, wird es nur
+# Legt das GitHub-Profil-Repository INDIEaner84/INDIEaner84 an und spielt dort
+# README + Logo ab. Idempotent: existiert das Repo schon, wird es nur
 # aktualisiert. Quelle der Wahrheit ist docs/PROFILE_README.md im Haupt-Repo.
 #
-# Auslöser: manuell ("Run workflow") oder Push auf docs/PROFILE_README.md.
+# Hinweis: Ein GitHub-App-Installationstoken darf KEINE neuen Repositories
+# anlegen ("Resource not accessible by integration"). Deshalb legt der Workflow
+# das Profil-Repo nur an, wenn es bereits existiert -> muss einmalig manuell
+# angelegt werden (github.com/new, Name = INDIEaner84, oeffentlich). Danach
+# laeuft dieser Workflow bei jedem Push auf docs/PROFILE_README.md.
+#
+# Ausloeser: push, repository_dispatch (event_type: profile-readme), manuell.
 on:
   workflow_dispatch:
+  repository_dispatch:
+    types: [profile-readme]
   push:
     paths:
       - "docs/PROFILE_README.md"
@@ -29,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_NAME: INDIEaner84
         run: |
-          set -euo pipefail
+          set -uo pipefail
           CODE=$(curl -s -o /tmp/create.json -w "%{http_code}" \
             -X POST \
             -H "Authorization: Bearer $GH_TOKEN" \
@@ -37,9 +45,8 @@ jobs:
             https://api.github.com/user/repos \
             -d "{\"name\":\"$REPO_NAME\",\"description\":\"Profil von INDIEaner84 - Audio-/DSP-Tools, lokale Browser-Apps, Agenten-Workflows\",\"private\":false,\"auto_init\":true}")
           echo "create repo -> HTTP $CODE"
-          cat /tmp/create.json | head -c 400; echo
           if [ "$CODE" = "403" ] || [ "$CODE" = "422" ]; then
-            echo "::warning::Repo konnte nicht angelegt werden (HTTP $CODE) - evtl. existiert es bereits oder die Token-Permissions reichen nicht."
+            echo "::warning::Profil-Repo konnte nicht automatisch angelegt werden (HTTP $CODE). Token-Permissions reichen dafuer nicht - Repo einmalig manuell anlegen: https://github.com/new (Name: INDIEaner84, oeffentlich)."
           fi
 
       - name: README + Logo veröffentlichen
@@ -47,7 +54,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_NAME: INDIEaner84
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          if ! gh repo view "$REPO_NAME/$REPO_NAME" >/dev/null 2>&1; then
+            echo "::notice::Profil-Repo $REPO_NAME/$REPO_NAME existiert noch nicht - bitte einmalig anlegen: https://github.com/new (Repository-Name: $REPO_NAME, oeffentlich). Danach diesen Workflow erneut ausloesen."
+            exit 0
+          fi
           put_file() {
             local path="$1" file="$2" msg="$3"
             local sha=""
@@ -71,5 +82,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_NAME: INDIEaner84
         run: |
-          gh repo view "$REPO_NAME/$REPO_NAME" --json url,description --jq '"Profil-Repo: \(.url) - \(.description)"' || \
-            echo "Profil-Repo weiterhin nicht vorhanden (Token-Permissions)."
+          gh repo view "$REPO_NAME/$REPO_NAME" --json url,description --jq '"Profil-Repo: \(.url) - \(.description)"' 2>/dev/null || \
+            echo "Profil-Repo weiterhin nicht vorhanden (Token-Permissions reichen nicht fuer createRepository)."
