@@ -265,6 +265,12 @@ export interface ExportOptions {
   sampleRate: number;
   targetLufs: number | null;   // finale Loudness-Normalisierung (null = aus)
   ceilingDb: number;
+  /**
+   * Optionaler, fachlicher Dither-Seed (z. B. Asset-ID + Version).
+   * Gleicher Seed + gleicher Input ⇒ bitgleiche Datei; verschiedene Seeds
+   * ergeben unterschiedliches (aber jeweils reproduzierbares) Dither-Rauschen.
+   */
+  ditherSeed?: string;
 }
 
 export async function renderExport(
@@ -318,8 +324,8 @@ export async function renderExport(
      * Input + identische Einstellungen → bitgleiche Datei (Q8). */
     const dither = opts.bitDepth !== 32;
     const seedParts: Array<string | number> = [
-      "muscal-export", format, opts.bitDepth, sr, opts.ceilingDb ?? "none",
-      opts.targetLufs ?? "none", work.length, work[0]?.length ?? 0,
+      "muscal-export", opts.ditherSeed ?? "default", format, opts.bitDepth, sr,
+      opts.ceilingDb ?? "none", opts.targetLufs ?? "none", work.length, work[0]?.length ?? 0,
     ];
     blob = encodeWav(work, sr, opts.bitDepth, dither, ditherRngFor(seedParts));
   }

@@ -14,6 +14,14 @@ async function freshRender() {
   return await import("../render");
 }
 
+/** Store + Render gemeinsam frisch laden (beide teilen sich die Render-Instanz). */
+async function freshStore() {
+  vi.resetModules();
+  const store = await import("../../store");
+  const render = await import("../render");
+  return { store, render };
+}
+
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
 }
@@ -48,6 +56,41 @@ describe("AudioContext-Lebenszyklus", () => {
     off();
 
     expect(seen).toEqual(["suspended", "running"]);
+  });
+
+  it("L1: der Store spiegelt den Zustand (kein stiller Ausfall)", async () => {
+    const { store, render } = await freshStore();
+    const ctx = render.getAudioContext() as unknown as FakeAudioContext;
+    // Context gebaut → Status kommt im Store an.
+    expect(["running", "suspended", "unknown"]).toContain(store.getState().audioContextState);
+
+    ctx.state = "suspended";
+    ctx.onstatechange?.();
+    expect(store.getState().audioContextState).toBe("suspended");
+
+    ctx.state = "running";
+    ctx.onstatechange?.();
+    expect(store.getState().audioContextState).toBe("running");
+  });
+
+  it("L1: eine abgelehnte suspend()-Zusage erzeugt keinen unbehandelten Fehler", async () => {
+    const { getAudioContext, setAudioSuspendGate, getAudioContextStatus } = await freshRender();
+    const ctx = getAudioContext() as unknown as FakeAudioContext;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      setAudioSuspendGate(() => false);
+      ctx.suspend = async () => { throw new Error("NotAllowedError"); };
+      setHidden(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await flush();
+      await flush();
+      expect(getAudioContextStatus().state).toBe("running");
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("hält den Context im Hintergrund-Tab an – aber nicht während einer Aufnahme", async () => {
@@ -107,6 +150,27 @@ describe("AudioContext-Lebenszyklus", () => {
     expect(st.state).toBe("interrupted");
     expect(st.sampleRate).toBe(ctx.sampleRate);
     expect(st.at).toBeGreaterThan(0);
+  });
+
+  it("L4: Browser ohne setSinkId meldet eine Fähigkeitsgrenze statt TypeError", async () => {
+    const proto = FakeAudioContext.prototype as unknown as Record<string, unknown>;
+    const original = Object.getOwnPropertyDescriptor(proto, "setSinkId");
+    delete proto.setSinkId;
+    try {
+      const { cueBlockCode, supportsSinkSelection, CueRouter } = await import("../outputs");
+      expect(supportsSinkSelection()).toBe(false);
+      expect(cueBlockCode()).toBe("noSinkId");
+
+      const router = new CueRouter();
+      const ctx = new FakeAudioContext();
+      router.attach(ctx as unknown as AudioContext, ctx.createGain() as unknown as AudioNode);
+      await expect(router.setDevice("hp1")).resolves.toBe(true); // noch kein Cue-Context
+      await expect(router.setEnabled(true)).resolves.toBe(true);
+      // Gerät setzen: kein TypeError, sondern sauberes false + Meldung.
+      await expect(router.setDevice("hp1")).resolves.toBe(false);
+    } finally {
+      if (original) Object.defineProperty(proto, "setSinkId", original);
+    }
   });
 
   it("registriert den Listener nur einmal (kein doppeltes suspend)", async () => {

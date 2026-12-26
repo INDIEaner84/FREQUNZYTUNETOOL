@@ -61,10 +61,13 @@ describe("Cue-Geräteüberwachung", () => {
     stubDevices([{ deviceId: "speaker", label: "Interner Lautsprecher" }]);
     await router.handleDeviceChange();
 
-    const lost = events.find((e) => e.kind === "device-lost");
-    expect(lost).toBeDefined();
-    expect(lost!.deviceId).toBe("hp1");
-    expect(lost!.deviceCount).toBe(1);
+    // L3: genau eine Meldung – kein stilles Schlucken, kein Doppel-Toast.
+    expect(events).toHaveLength(1);
+    const lost = events[0];
+    expect(lost.kind).toBe("device-lost");
+    expect(lost.deviceId).toBe("hp1");
+    expect(lost.deviceCount).toBe(1);
+    expect(lost.message).toMatch(/System-Ausgang|deaktiviert/);
     expect(router.getDeviceId()).toBe("");
   });
 

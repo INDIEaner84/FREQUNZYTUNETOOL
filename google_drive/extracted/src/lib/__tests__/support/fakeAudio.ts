@@ -79,7 +79,12 @@ export class FakeAudioBuffer {
 
 export class FakeAudioContext {
   sampleRate: number;
-  currentTime = 0;
+  /**
+   * Echte AudioContexts führen eine eigene Uhr mit. Die Attrappe leitet sie aus
+   * `Date.now()` ab – dadurch funktioniert sie auch mit `vi.useFakeTimers()`
+   * (wichtig für Übergangs-/Drosselungstests: Position muss mitlaufen).
+   */
+  get currentTime(): number { return (Date.now() - this.createdAt) / 1000; }
   state: AudioContextState = "running";
   baseLatency = 0.004;
   outputLatency = 0.012;
@@ -96,7 +101,7 @@ export class FakeAudioContext {
     this.sampleRate = opts.sampleRate ?? 44100;
   }
 
-  private tick() { this.currentTime = (Date.now() - this.createdAt) / 1000; }
+  private tick() { /* Uhr läuft über den Getter */ }
 
   createGain() { return new FakeAudioNode(); }
   createBiquadFilter() { return new FakeAudioNode(); }

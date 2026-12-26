@@ -273,7 +273,7 @@ const MUTATIONS = [
     description: "Context wird auch während Aufnahme angehalten",
     find: "      if (suspendGate?.()) return;",
     replace: "      if (false) return;",
-    tests: ["src/lib/audio/__tests__/context_lifecycle.test.ts"],
+    tests: ["src/lib/audio/__tests__/audioLifecycle.test.ts"],
   },
   {
     id: "DEVICE-LOST",
