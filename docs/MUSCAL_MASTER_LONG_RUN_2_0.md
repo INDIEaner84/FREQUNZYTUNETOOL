@@ -1012,3 +1012,18 @@ Nicht in diesen 10 (unverändert offen): §13.3 (Undo/library), PR#2/#4, Chrome-
 - **Chrome-only:** P7.4 setSinkId-Gerätewahl (Code ✓, Abnahme [T]).
 - **Blockiert/fremd:** Globales Undo + library-Änderungen (§13.3, 4 Dateien unverändert), PR#2/#4 (fremde Branches).
 - **Owner:** H19-Rest (Laya-Navigation, Section-Nutzerlabels, Collab-Jam, PR-Mergereihenfolge, Feature-Freeze-Umfang bis 09.01.2027, Desktop-Wrapper, KI-Freigabe P8.5), P7.5 Cross-Device (Infrastruktur-Vorbehalt), P8.5 Audio Intelligence (nur bei KI-Freigabe).
+
+### PROFIL-README (GitHub) — vorbereitet, ein manueller Klick fehlt noch
+
+**Ziel:** Profil-Repository `INDIEaner84/INDIEaner84` (öffentlich) mit README = Vorstellung + Logo, damit github.com/INDIEaner84 etwas zeigt.
+
+**Inhalt (Quelle der Wahrheit):** `docs/PROFILE_README.md` — Vorstellung, Prinzipien, Projekt-Übersicht (FREQUNZYTUNETOOL/MUSCAL, Agentic-Template, Security, Portierungen), aktueller MUSCAL-Stand (Commit `22ef9f7`, 459/459 Tests), Werkzeuge, ehrliche Offen-Liste.
+
+**Warum es nicht automatisch ging:** Der Token in dieser Umgebung ist ein **GitHub-App-Installationstoken** (`arena-ai-coding-agent`) mit `contents: write` auf *alle* Repos, aber **ohne** `createRepository`-Berechtigung — sowohl per REST (`POST /user/repos` → 403 „Resource not accessible by integration") als auch mit dem Workflow-Token (`secrets.GITHUB_TOKEN`). Ein Profil-README-Repo lässt sich mit diesem Token **nicht** erzeugen; es muss einmalig über die Konto-UI angelegt werden.
+
+**Vorbereitet, damit danach alles von selbst läuft:**
+- `.github/workflows/profile-readme.yml` — legt das Repo an, falls möglich, und publiziert README + Logo idempotent (Trigger: Push auf `docs/PROFILE_README.md`, `repository_dispatch` mit `event_type=profile-readme`, manuell). Läuft im Repo bereits **grün** (verifiziert).
+- `tools/publish_profile_readme.sh` — lokaler Publish per Contents-API (README + `assets/muscal-logo.png`).
+- `tools/watch_profile_repo.sh` — wartet auf das Repo und publiziert dann automatisch.
+
+**Einmaliger Handgriff (nicht automatisierbar):** https://github.com/new → Repository-Name `INDIEaner84` → **Public** → Create. Danach `bash tools/publish_profile_readme.sh` (oder der Watcher/Workflow übernimmt es).
