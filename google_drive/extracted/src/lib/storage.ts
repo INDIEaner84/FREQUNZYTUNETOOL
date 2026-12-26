@@ -138,6 +138,8 @@ export const idb = {
     await tx("projects", "readwrite", (s) => void s.clear());
     await tx("audio", "readwrite", (s) => void s.clear());
     await tx("sessions", "readwrite", (s) => void s.clear());
+    /* Jams gehören ebenfalls zu „alle lokalen Daten“ – vorher blieben sie stehen. */
+    await tx("jams", "readwrite", (s) => void s.clear());
   },
 };
 
@@ -222,6 +224,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
   splitCue: false,
 };
 
+const SAMPLE_RATES = new Set<unknown>(["original", 44100, 48000, 96000]);
+const BIT_DEPTHS = new Set<unknown>([16, 24, 32]);
+const HELP_LEVELS = new Set<unknown>(["beginner", "advanced", "engineering"]);
+const MOTION_MODES = new Set<unknown>(["auto", "full", "reduced"]);
+
+/** Endliche Zahl in [min, max]; alles andere (String, NaN, Infinity) → Fallback/geklemmt. */
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
+  return Math.min(max, Math.max(min, v));
+}
+
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
   if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
   return Math.min(max, Math.max(min, Math.round(v)));
@@ -257,6 +270,22 @@ export function loadSettings(): AppSettings {
       merged.autoNormalize = merged.autoNormalize === true;
       merged.exportNormalize = merged.exportNormalize === true;
       merged.autoGain = merged.autoGain === true;
+      /* Zahlen und Aufzählungen defensiv begrenzen: gespeicherte Werte landen
+       * direkt in Limiter, Normalisierung und Export – `ceilingDb: 42` oder
+       * `targetLufs: "laut"` dürfen nicht bis in den DSP durchrutschen. */
+      merged.targetLufs = clampNum(merged.targetLufs, -40, -5, DEFAULT_SETTINGS.targetLufs);
+      merged.ceilingDb = clampNum(merged.ceilingDb, -6, 0, DEFAULT_SETTINGS.ceilingDb);
+      merged.maxEqDb = clampNum(merged.maxEqDb, 0, 12, DEFAULT_SETTINGS.maxEqDb);
+      merged.maxGainDb = clampNum(merged.maxGainDb, 0, 24, DEFAULT_SETTINGS.maxGainDb);
+      merged.masterTargetHz = clampNum(merged.masterTargetHz, 380, 480, 432);
+      merged.cueLevel = clampNum(merged.cueLevel, 0, 1, DEFAULT_SETTINGS.cueLevel ?? 0.8);
+      merged.cueOutputId = typeof merged.cueOutputId === "string" ? merged.cueOutputId : "";
+      merged.splitCue = merged.splitCue === true;
+      merged.saveAudioWithProject = merged.saveAudioWithProject !== false;
+      merged.defaultSampleRate = SAMPLE_RATES.has(merged.defaultSampleRate) ? merged.defaultSampleRate : "original";
+      merged.defaultBitDepth = BIT_DEPTHS.has(merged.defaultBitDepth) ? merged.defaultBitDepth : 24;
+      merged.helpLevel = HELP_LEVELS.has(merged.helpLevel) ? merged.helpLevel : "beginner";
+      merged.motionMode = MOTION_MODES.has(merged.motionMode) ? merged.motionMode : "auto";
       return merged;
     }
   } catch { /* korrumpiert → Defaults */ }
@@ -268,10 +297,62 @@ export function saveSettings(s: AppSettings): void {
 
 export interface PresetEntry { name: string; profile: string; intensity: number; settingsJson: string; savedAt: number }
 
+/** Gültige Profil-IDs (Mastering). */
+export function isProfileId(v: unknown): boolean {
+  return typeof v === "string" && MASTER_PROFILES.has(v);
+}
+
+/**
+ * Preset-Kette aus JSON – `null`, wenn der Eintrag nicht ladbar ist.
+ *
+ * Warum nicht einfach `JSON.parse`: eine per Hand editierte oder aus einer
+ * älteren Version stammende Datei kann syntaktisch kaputt sein oder eine
+ * falsche Struktur haben. `loadPreset` lieff danach in eine Ausnahme mitten im
+ * Klick-Handler bzw. setzte die Kette auf `[]` – beides ist jetzt ausgeschlossen.
+ */
+export function parsePresetSettings(settingsJson: unknown): ChainSettings | null {
+  if (typeof settingsJson !== "string") return null;
+  try {
+    const v = JSON.parse(settingsJson) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const c = v as Partial<ChainSettings>;
+    if (!c.comp || !c.limiter || !Array.isArray(c.bands)) return null;
+    return sanitizeChain(v);
+  } catch {
+    return null;
+  }
+}
+
+/** Nur ladbare Presets behalten (defekte Einträge werden verworfen). */
+export function sanitizePresetEntries(raw: unknown): PresetEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PresetEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const p = item as Partial<PresetEntry>;
+    if (typeof p.name !== "string" || p.name.trim() === "") continue;
+    const chain = parsePresetSettings(p.settingsJson);
+    if (!chain) continue;
+    out.push({
+      name: p.name,
+      profile: isProfileId(p.profile) ? (p.profile as string) : "neutral",
+      intensity: typeof p.intensity === "number" && Number.isFinite(p.intensity)
+        ? Math.min(100, Math.max(0, Math.round(p.intensity)))
+        : 70,
+      settingsJson: p.settingsJson as string,
+      savedAt: typeof p.savedAt === "number" && Number.isFinite(p.savedAt) ? p.savedAt : Date.now(),
+    });
+  }
+  return out;
+}
+
 export function loadPresets(): PresetEntry[] {
   try {
     const raw = localStorage.getItem(LS_PRESETS);
-    if (raw) return JSON.parse(raw);
+    /* Vorher wurde jedes JSON-Objekt ungeprüft übernommen: `{"a":1}` machte
+     * `state.presets` zu einem Objekt und „Preset speichern“ warf danach
+     * `TypeError: state.presets is not iterable`. */
+    if (raw) return sanitizePresetEntries(JSON.parse(raw) as unknown);
   } catch { /* korrumpiert */ }
   return [];
 }

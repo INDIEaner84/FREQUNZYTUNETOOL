@@ -348,3 +348,20 @@ describe("Workflow 8: Fehlerfälle", () => {
     expect(store.getState().deckCues.B.length).toBe(0);
   }, 180000);
 });
+
+describe("Workflow 9: Stimmfrequenz-Grenzen", () => {
+  it("verweigert unsinnige Ausgangs-/Zielfrequenzen statt still zu klemmen", async () => {
+    // Ausgangslage: Demo-Track geladen (beforeAll). Kein Render darf starten.
+    const before = store.getState().track!.name;
+    const tagsBefore = store.getState().track!.processingTags.length;
+
+    await store.applyTrackTuning(432, -440, "varispeed");
+    await store.applyTrackTuning(0, 440, "varispeed");
+    await store.applyTrackTuning(432, Number.NaN, "varispeed");
+
+    expect(store.getState().busy.active).toBe(false);
+    expect(store.getState().track?.name).toBe(before);
+    expect(store.getState().track?.processingTags.length).toBe(tagsBefore);
+    expect(store.getState().toasts.some((t) => /380–480 Hz/.test(t.msg))).toBe(true);
+  }, 60000);
+});

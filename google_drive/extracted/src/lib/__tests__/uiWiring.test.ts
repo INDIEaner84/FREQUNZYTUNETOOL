@@ -234,4 +234,23 @@ describe("Navigation zwischen Workspaces", () => {
     await click(/Mastering Studio/i);
     expect(store.getState().page).toBe("studio");
   }, 90000);
+
+  it("Leertaste aktiviert fokussierte Knöpfe statt die Wiedergabe zu schalten", async () => {
+    const page = await renderPage(() => import("../../App"), 400);
+    openPages.push(page);
+    const win = page.host.ownerDocument.defaultView!;
+    const tab = page.find(/^MUSIK$/i)[0];
+    expect(tab).toBeDefined();
+
+    const onButton = new win.KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    tab.focus();
+    tab.dispatchEvent(onButton);
+    /* Der globale Shortcut darf hier nicht eingreifen – sonst wäre der Knopf
+     * per Tastatur nicht bedienbar (Standard: Leertaste aktiviert). */
+    expect(onButton.defaultPrevented).toBe(false);
+
+    const onBody = new win.KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    page.host.dispatchEvent(onBody);
+    expect(onBody.defaultPrevented).toBe(true);
+  }, 60000);
 });

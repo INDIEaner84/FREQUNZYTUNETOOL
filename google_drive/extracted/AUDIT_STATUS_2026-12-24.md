@@ -191,6 +191,39 @@ Messstand danach: `tsc` 0 · **370 Tests / 40 Dateien** grün · Mutationen
 
 ---
 
+## 4e. Bugjagd 2026-12-26 (9 Befunde, alle behoben)
+
+Systematische Suche nach Fehlern in Speicher-, Tastatur- und Tuning-Pfaden.
+Jeder Befund wurde erst reproduziert (Probe-Test), dann behoben und durch einen
+Regressionstest plus Mutation abgesichert.
+
+| # | Symptom (vorher) | Ursache | Fix | Test |
+|---|---|---|---|---|
+| 1 | „Preset speichern“ warf `TypeError: state.presets is not iterable` | `loadPresets()` gab jedes JSON zurück, auch ein Objekt | `sanitizePresetEntries()` (Array + ladbare Kette) | `storageRobustness.test.ts` |
+| 2 | Klick auf ein Preset warf `SyntaxError`; bei `[]` wurde die Mastering-Kette zu einem Array | `loadPreset()` parste ungeprüft | `parsePresetSettings()` + `sanitizeChain`, Toast bei Defekt | `storageRobustness.test.ts` |
+| 3 | Preset-Import übernahm unladbare Einträge | Import prüfte nur „ist ein String“ | Import filtert über `parsePresetSettings`, meldet übersprungene | `storageRobustness.test.ts` |
+| 4 | `ceilingDb: 42` / `targetLufs: "laut"` aus dem Speicher liefen bis in Limiter und Export | `loadSettings()` prüfte nur Theme/Profil | `clampNum`/Aufzählungsprüfung für alle Zahlen und Enums (inkl. `masterTargetHz` 380–480) | `storageRobustness.test.ts` |
+| 5 | „Alle lokalen Daten löschen“ ließ gespeicherte Jams stehen | `idb.clearAll()` löschte nur `projects`/`audio`/`sessions` | `jams` wird mitgelöscht | `storageRobustness.test.ts` |
+| 6 | Nach `{}` in den Mix-Präferenzen wurde `avgSec` zu `NaN`, `topUserTransition()` warf `Object.entries(undefined)` | `loadUserMixPrefs()` ohne Strukturprüfung | Zähler/Summen validiert, Fallback 8 s | `storageRobustness.test.ts` |
+| 7 | Projekt mit unbekanntem Profil ließ `buildChain()` mit `PROFILES[profile] === undefined` abstürzen | `openProject()` castete `proj.profile as ProfileId` | `isProfileId()` + Intensität geklemmt | `storageRobustness.test.ts` |
+| 8 | Leertaste auf einem fokussierten Knopf/Tab schaltete die Wiedergabe bzw. öffnete das Glossar statt den Knopf zu aktivieren | globaler Shortcut **und** die `Term`-Hülle riefen `preventDefault` | Shortcut überspringt interaktive Ziele, `Term` reagiert nur bei eigenem Fokus | `uiWiring.test.ts` |
+| 9 | Nach Eingabe von z. B. −440 Hz wurde auf 0,5× geklemmt, das Etikett behauptete aber „432 Hz“ | `applyTrackTuning()` ohne Bereichsprüfung | Prüfung 380–480 Hz mit Hinweis, kein Render | `workflows.e2e.test.ts` |
+
+Mutationen dafür ergänzt (33 → **42**), alle getötet: `PRESET-LOAD-UNCHECKED`,
+`PRESET-PARSE-LOOSE`, `SETTINGS-NOCLAMP`, `CLEARALL-JAMS`, `MIXPREFS-UNCHECKED`,
+`PROJECT-PROFILE-UNCHECKED`, `TUNING-RANGE`, `SPACE-BUTTON-STEAL`,
+`TERM-SWALLOWS-CHILD`.
+
+Messstand danach: `tsc` 0 · **383 Tests / 41 Dateien** grün · Mutationen
+**42/42 (100 %)** · i18n **952 / 952** · Build `dist/index.html` 1.353,20 kB
+(gzip 484,14 kB) · `npm run verify` grün.
+
+Nicht behoben, weil bewusst so: `.sort()` auf der Bibliothek mutiert keine
+Store-Daten (nur Kopien), und die verbleibenden `catch {}`-Stellen schlucken
+nur optionale Pfade (Analyse, Cover-Bild, Speicher-Voll).
+
+---
+
 ## 5. Was jetzt noch zu tun ist (externe Schritte, kein Code)
 
 | Schritt | Wo | Wirkung |

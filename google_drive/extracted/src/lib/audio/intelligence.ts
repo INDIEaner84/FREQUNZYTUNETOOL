@@ -388,11 +388,30 @@ export interface UserMixPreferences {
 }
 
 export function loadUserMixPrefs(): UserMixPreferences {
+  const fallback = (): UserMixPreferences => ({ counts: {}, avgSec: 8, totalEdits: 0 });
   try {
     const raw = localStorage.getItem(LS_MIX_PREFS);
-    if (raw) return JSON.parse(raw) as UserMixPreferences;
-  } catch { /* fallback */ }
-  return { counts: {}, avgSec: 8, totalEdits: 0 };
+    if (!raw) return fallback();
+    const parsed = JSON.parse(raw) as Partial<UserMixPreferences> | null;
+    if (!parsed || typeof parsed !== "object") return fallback();
+    /* Ohne Prüfung wurde `{}` (z. B. aus einer älteren Version) zum Zustand
+     * `{counts: undefined}`: der nächste Übergang rechnete `NaN` und
+     * `topUserTransition()` warf `Object.entries(undefined)`. */
+    const counts: Partial<Record<TransitionType, number>> = {};
+    if (parsed.counts && typeof parsed.counts === "object") {
+      for (const [k, v] of Object.entries(parsed.counts)) {
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) counts[k as TransitionType] = v;
+      }
+    }
+    const totalEdits = typeof parsed.totalEdits === "number" && Number.isFinite(parsed.totalEdits) && parsed.totalEdits >= 0
+      ? Math.floor(parsed.totalEdits)
+      : 0;
+    const avgSec = typeof parsed.avgSec === "number" && Number.isFinite(parsed.avgSec) && parsed.avgSec > 0
+      ? parsed.avgSec
+      : 8;
+    return { counts, avgSec, totalEdits };
+  } catch { /* korrumpiert */ }
+  return fallback();
 }
 
 export function recordUserMixPref(type: TransitionType, sec: number): UserMixPreferences {

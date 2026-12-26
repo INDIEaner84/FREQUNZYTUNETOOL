@@ -170,6 +170,11 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const tgt = e.target as HTMLElement;
       if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "SELECT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
+      /* Leertaste ist die Standard-Aktivierung eines fokussierten Knopfes.
+       * Vorher hat der globale Shortcut sie abgefangen (`preventDefault`), sodass
+       * Tastaturbedienung auf Buttons/Tabs stattdessen die Wiedergabe schaltete. */
+      if ((e.key === " " || e.key === "Spacebar")
+        && tgt?.closest?.("button, a[href], summary, [role='button'], [role='tab'], [role='switch'], [role='slider']")) return;
 
       if (e.key === "Escape") {
         stopPlayback();

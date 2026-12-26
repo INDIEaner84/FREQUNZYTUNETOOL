@@ -160,6 +160,10 @@ export function Tip({
           }
         }}
         onKeyDown={(e) => {
+          /* Nur reagieren, wenn der Term selbst fokussiert ist. Diese Hülle
+           * umschließt teils echte Knöpfe (Workspace-Tabs): deren Leertaste
+           * wurde vorher abgefangen und öffnete statt des Knopfes das Glossar. */
+          if (e.target !== e.currentTarget) return;
           if (!open && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             openNow();

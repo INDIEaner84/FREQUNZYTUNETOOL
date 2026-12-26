@@ -54,7 +54,8 @@ import { buildMasterStatus, copyForProcessing, prepareLibraryTransfer } from "./
 import { ditherRngFor, encodeWav } from "./audio/wav";
 import { splitStems, STEM_DEFS, type StemId } from "./audio/stems";
 import {
-  idb, loadPresets, loadSettings, savePresets, saveSettings,
+  idb, isProfileId, loadPresets, loadSettings, parsePresetSettings,
+  savePresets, saveSettings,
   type AppSettings, type PresetEntry, type StoredAudio, type StoredPartySession, type StoredProject,
 } from "./storage";
 import { THEMES } from "@/ui/theme";
@@ -1153,9 +1154,14 @@ export async function openProject(id: string): Promise<void> {
     const proj = await idb.getProject(id);
     if (!proj) { toast("Projekt nicht gefunden.", "err"); return; }
     const audio = proj.hasAudio ? await idb.getAudio(id) : undefined;
+    /* Profil/Intensität defensiv prüfen: ein unbekanntes Profil aus einem alten
+     * Projekt ließ `buildChain()` später mit `PROFILES[profile] === undefined`
+     * abstürzen. */
+    const profile = (isProfileId(proj.profile) ? proj.profile : "neutral") as ProfileId;
+    const intensity = Number.isFinite(proj.intensity) ? Math.min(100, Math.max(0, Math.round(proj.intensity))) : 70;
     if (!audio) {
       toast("Zu diesem Projekt wurden keine Audiodaten gespeichert – nur Einstellungen verfügbar.", "warn");
-      set({ chain: revive<ChainSettings>(proj.settingsJson), profile: proj.profile as ProfileId, intensity: proj.intensity, page: "mastering" });
+      set({ chain: sanitizeChain(revive<unknown>(proj.settingsJson)), profile, intensity, page: "mastering" });
       return;
     }
     const analysis = revive<{ analysis: Analysis | null; music: MusicAnalysis | null; findings: Finding[] }>(proj.analysisJson);
@@ -1177,8 +1183,8 @@ export async function openProject(id: string): Promise<void> {
     player.setVariantData("original", audio.channels, audio.sampleRate, analysis.analysis?.integratedLufs ?? -240);
     set({
       track, master: null, page: "studio",
-      chain: revive<ChainSettings>(proj.settingsJson),
-      profile: proj.profile as ProfileId, intensity: proj.intensity, selectedSection: -1,
+      chain: sanitizeChain(revive<unknown>(proj.settingsJson)),
+      profile, intensity, selectedSection: -1,
     });
     toast(`Projekt „${proj.name}“ wiederhergestellt.`);
   } catch {
@@ -1206,7 +1212,17 @@ export function savePreset(name: string): void {
 export function loadPreset(name: string): void {
   const p = state.presets.find((x) => x.name === name);
   if (!p) return;
-  set({ chain: JSON.parse(p.settingsJson) as ChainSettings, profile: p.profile as ProfileId, intensity: p.intensity, master: null });
+  /* Defekte Preset-Datei: früher flog hier eine SyntaxError mitten im Klick,
+   * bei falscher Struktur wurde die Kette sogar zu `[]`. */
+  const chain = parsePresetSettings(p.settingsJson);
+  if (!chain) { toast(`Preset „${name}“ ist beschädigt und wurde nicht geladen.`, "err"); return; }
+  const intensity = Number.isFinite(p.intensity) ? Math.min(100, Math.max(0, Math.round(p.intensity))) : 70;
+  set({
+    chain,
+    profile: (isProfileId(p.profile) ? p.profile : "neutral") as ProfileId,
+    intensity,
+    master: null,
+  });
   toast(`Preset „${name}“ geladen.`);
 }
 export function deletePreset(name: string): void {
@@ -1225,14 +1241,25 @@ export function exportPresetsJson(): void {
 
 export function importPresetsJson(text: string): void {
   try {
-    const parsed = JSON.parse(text) as { presets?: PresetEntry[] } | PresetEntry[];
-    const incoming = Array.isArray(parsed) ? parsed : parsed.presets ?? [];
-    const valid = incoming.filter((p) => p && typeof p.name === "string" && typeof p.settingsJson === "string");
+    const parsed = JSON.parse(text) as { presets?: unknown } | unknown[];
+    const incoming = Array.isArray(parsed) ? parsed : (parsed as { presets?: unknown }).presets ?? [];
+    if (!Array.isArray(incoming)) { toast("Keine gültigen Presets in der Datei gefunden.", "warn"); return; }
+    /* Prüft Name *und* ladbare Kette – ein Eintrag mit `settingsJson: "{oops"`
+     * wurde vorher importiert und warf beim Laden eine Ausnahme. */
+    const valid = incoming.filter((p) =>
+      p && typeof p === "object"
+      && typeof (p as PresetEntry).name === "string"
+      && (p as PresetEntry).name.trim() !== ""
+      && parsePresetSettings((p as PresetEntry).settingsJson) !== null
+    ) as PresetEntry[];
     if (valid.length === 0) { toast("Keine gültigen Presets in der Datei gefunden.", "warn"); return; }
+    const skipped = incoming.length - valid.length;
     const merged = [...state.presets.filter((p) => !valid.some((v) => v.name === p.name)), ...valid];
     savePresets(merged);
     set({ presets: merged });
-    toast(`${valid.length} Preset(s) importiert.`);
+    toast(skipped > 0
+      ? `${valid.length} Preset(s) importiert, ${skipped} beschädigte übersprungen.`
+      : `${valid.length} Preset(s) importiert.`);
   } catch {
     toast("Preset-Import fehlgeschlagen: ungültiges JSON.", "err");
   }
@@ -1577,6 +1604,13 @@ export const fmtTimeShort = (s: number): string => {
 export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, mode: PitchMode): Promise<void> {
   const t = state.track;
   if (!t || state.busy.active) return;
+  /* Bereichsprüfung vor dem Rendern: der DSP klemmt das Verhältnis still auf
+   * 0,5–2×, das Etikett behauptete danach aber die eingegebene Frequenz. */
+  const validHz = (v: number) => Number.isFinite(v) && v >= 380 && v <= 480;
+  if (!validHz(sourceA4Hz) || !validHz(targetA4Hz)) {
+    toast("Stimmfrequenz außerhalb 380–480 Hz – bitte Ausgangs- und Zielwert prüfen.", "warn");
+    return;
+  }
   const ratio = targetA4Hz / sourceA4Hz;
   if (Math.abs(ratio - 1) < 1e-5) { toast("Ziel- und Ausgangsfrequenz sind identisch.", "warn"); return; }
   player.stop();

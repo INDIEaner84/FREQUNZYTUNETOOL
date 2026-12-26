@@ -4,7 +4,7 @@ Erzeugt von `tools/mutation-check.mjs` (deterministisch, ohne Netzwerk/Dev-Abhä
 Jede Mutation entfernt genau eine reparierte Regel; „getötet" heißt, dass ein echter
 Unit-/Integrations-/E2E-Test rot wurde.
 
-**Mutations-Score: 100 % (33/33 getötet)**
+**Mutations-Score: 100 % (42/42 getötet)**
 
 Keine überlebenden Mutanten.
 
@@ -42,6 +42,15 @@ Keine überlebenden Mutanten.
 | PROJECT-OPEN-NOAUDIO | F | Projekt öffnen ignoriert gespeicherte Audiodaten | `src/lib/store.ts` | ✅ getötet |
 | PRESET-IMPORT-DROP | F | Preset-Import übernimmt die Datei nicht in den Zustand | `src/lib/store.ts` | ✅ getötet |
 | SESSION-POS-RESET | F | Party-Session startet immer bei Position 0 | `src/lib/store.ts` | ✅ getötet |
+| PRESET-LOAD-UNCHECKED | F | Presets werden ungeprüft aus dem Speicher übernommen | `src/lib/storage.ts` | ✅ getötet |
+| PRESET-PARSE-LOOSE | F | Preset-Kette ohne Strukturprüfung akzeptiert | `src/lib/storage.ts` | ✅ getötet |
+| SETTINGS-NOCLAMP | F | Gespeicherte Limiter-Decke wird nicht begrenzt | `src/lib/storage.ts` | ✅ getötet |
+| CLEARALL-JAMS | F | „Alle lokalen Daten löschen“ lässt Jams stehen | `src/lib/storage.ts` | ✅ getötet |
+| MIXPREFS-UNCHECKED | F | Mix-Präferenzen ohne Zahlenprüfung (NaN-Kaskade) | `src/lib/audio/intelligence.ts` | ✅ getötet |
+| PROJECT-PROFILE-UNCHECKED | F | Unbekanntes Profil aus einem Projekt wird übernommen | `src/lib/store.ts` | ✅ getötet |
+| TUNING-RANGE | F | Stimmfrequenz ohne Bereichsprüfung (still geklemmt) | `src/lib/store.ts` | ✅ getötet |
+| SPACE-BUTTON-STEAL | F | Globale Leertaste kapert fokussierte Knöpfe | `src/App.tsx` | ✅ getötet |
+| TERM-SWALLOWS-CHILD | F | Glossar-Hülle fängt Leertaste verschachtelter Knöpfe ab | `src/ui/tooltip.tsx` | ✅ getötet |
 | E2E-STALE | D | Ergebnis landet nach Trackwechsel am falschen Titel | `src/lib/store.ts` | ✅ getötet |
 
 Reproduktion:
