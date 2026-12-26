@@ -109,6 +109,7 @@ src/ui/JamMachine.tsx · src/ui/LiveVisuals.tsx · src/ui/StudioMonitor.tsx · s
 | **3** | **`creative.ts` (unser Crossfade)** | Unsere Branch hat die Synth-Engine **neu strukturiert** (Layer-Architektur). PR#6 ändert dieselbe Datei (+59 Zeilen) → **echter Merge-Konflikt**, nicht nur Text | Nach dem Merge zwingend `src/lib/audio/__tests__/crossfade.test.ts` laufen lassen (9 Tests). `crossfadeGains`/`setVoicePair`/`setCrossfadePosition` müssen erhalten bleiben |
 | **4** | **`store.ts` / `storage.ts` / `Settings.tsx` (unsere OPFS-Hooks)** | PR#6 schreibt `store.ts` **massiv** um (+1012 Zeilen), `storage.ts` +65, `Settings.tsx` +296 → unsere drei Hooks gehen im Konflikt verloren oder brechen | Nach dem Merge prüfen: (a) `saveProject` → `saveAudioToOpfs(...)`, (b) `deleteProject` → `deleteAudioFromOpfs(id)`, (c) Settings-Panel + `features.opfs` in der Funktionsliste. Test: `npx vitest run src/lib/__tests__/opfsAudio.test.ts` |
 | **5** | **Schriftarten-Dependency** | Wir: `@fontsource/instrument-sans` (statisch). PR#6: `@fontsource-variable/instrument-sans` (**variable**). Gewinnt eine Seite, bricht die andere (`npm ci` + Build) | Nach dem Merge **eine** Variante wählen (Empfehlung: die variable, weil PR#6 sie umfassend umstellt) und `package-lock.json` neu erzeugen lassen. Lizenz: fontsource = **OFL**, beide Varianten OK |
+| **6** | **CSP wird von PR#6 entfernt** (NEU, empirisch gefunden) | PR#6's `index.html` enthält **keine** `Content-Security-Policy` mehr — und **nirgends sonst** (weder `vite.config.ts` noch die Workflows: `git grep -i content-security-policy pr6-local` = **0 Treffer**). Unsere Branch hat sie als `<meta http-equiv>` in `index.html`. Merge → **CSP fällt still weg** | **CSP aus unserer `index.html` wiederherstellen** (1 Zeile). Unser `pwa.test.ts` schlägt sonst genau bei diesem Punkt fehl — der Test ist der Wächter. **Owner-Frage:** bewusste Abschaffung oder Versehen? |
 
 **Gegenprobe am PR#6-Head `647ad35` (neu gemessen, nicht behauptet):**
 
@@ -122,6 +123,34 @@ src/ui/JamMachine.tsx · src/ui/LiveVisuals.tsx · src/ui/StudioMonitor.tsx · s
 
 **Überschneidung bleibt 29 Dateien** (unverändert gegenüber `fb85e80`; PR#6 ist auf
 134 Dateien gewachsen, die neuen 2 sind `HANDOVER_2026-12-26.md` + `MUTATION_REPORT.md`).
+
+#### 2.2.1 Empirische Merge-Simulation (provoziert, nicht behauptet)
+
+Die beiden gefährlichsten Konflikte wurden **nachgestellt** — PR#6's Dateien in eine
+Kopie des Baums gelegt und `pwa.test.ts` laufen gelassen. Ergebnisse:
+
+| Szenario | Dateien aus PR#6 | Ergebnis |
+|---|---|---|
+| **A** | `manifest.webmanifest` + `sw.js` + `index.html` (+ `icon-192/512/maskable-512`) | **12/13 grün, 1 Fehlschlag:** „setzt eine restriktive Content-Security-Policy" → **PR#6 entfernt die CSP** (Konflikt #6, oben). Die Icon-Prüfungen bestehen, weil PR#6's Icons die *richtigen* Pixelgrößen haben |
+| **B** | nur `sw.js` (Manifest + `icon-1254.png` von uns) | **1 Fehlschlag:** „precacht alle Icons, die das Manifest referenziert" → `icon-1254.png` fehlt in PR#6's SW-Shell (Konflikt #2) |
+| **C (Fix)** | keine (Manifest + `sw.js` + `index.html` von uns) | **13/13 grün** → der Fix-Pfad ist tragfähig |
+
+**Konsequenz für die Merge-Reihenfolge:** Wer PR#6 zuerst mergt, muss danach
+(a) die **CSP** zurück in `index.html` und (b) die **Icon-Frage** entscheiden
+(`icon-1254.png` entfernen **oder** in die SW-Shell aufnehmen) — sonst schlägt
+`pwa.test.ts` **rot** und der Merge wirkt unfertig, obwohl die App läuft.
+
+Reproduktion (ohne den eigenen Branch anzufassen):
+```bash
+git fetch origin "pull/6/head:pr6-local"
+rm -rf /tmp/mergesim && mkdir -p /tmp/mergesim
+cd google_drive/extracted && tar --exclude=node_modules --exclude=dist -cf - . | (cd /tmp/mergesim && tar xf -)
+ln -s "$PWD/node_modules" /tmp/mergesim/node_modules
+cd /home/user/FREQUNZYTUNETOOL
+for f in public/manifest.webmanifest public/sw.js index.html; do
+  git show "pr6-local:google_drive/extracted/$f" > "/tmp/mergesim/$f"; done
+cd /tmp/mergesim && npx vitest run src/lib/__tests__/pwa.test.ts
+```
 
 ### 2.3 Was PR#6 mitbringt (nützlich, nicht duplizieren)
 
@@ -340,6 +369,10 @@ Die Parallel-Session hat 12 eigene Fallstricke dokumentiert
    in Manifest + SW-Shell aufnehmen.
 3. **`pwa.test.ts` erweitern** um einen Check, dass **kein** Asset im Repo verwaist liegt
    (Manifest ↔ `public/` ↔ SW-Shell) — das hätte die Icon-Frage automatisch beantwortet.
+   **Erledigt in der Merge-Simulation:** die vorhandenen Prüfungen haben die beiden
+   Konflikte bereits reproduziert (Szenario A/B in §2.2.1). Offen ist nur der
+   **verwaiste-Asset**-Check (Datei in `public/`, die weder im Manifest noch in der
+   SW-Shell steht) — der würde `icon-1254.png` nach dem Merge automatisch melden.
 4. **Crossfade-Hörprobe vorbereiten** (A/B mit gleicher Tonart, gleicher Velocity, nur Stimme
    A vs. B, Pegel-Messung) — damit die `[T]`-Abnahme in einem Durchgang machbar ist.
 5. **Mutationstests/i18n-Check** aus PR#6 übernehmen (dort schon vorhanden) statt neu bauen.
@@ -351,6 +384,15 @@ Die Parallel-Session hat 12 eigene Fallstricke dokumentiert
 7. **Externe Schritte** (kein Code, aus `AUDIT_STATUS` §5 der Parallel-Session):
    `VITE_STRIPE_PAYMENT_LINK`, `VITE_GOOGLE_CLIENT_ID`, GitHub Pages aktivieren,
    optional `node tools/fetch-lame.mjs` für MP3.
+8. **CSP-Frage dem Owner vorlegen** (neu, aus der Merge-Simulation): PR#6 entfernt die
+   `Content-Security-Policy` **komplett** (kein Ersatz in `vite.config.ts`/Workflows).
+   Ohne CSP ist die „100 % lokal, keine externen Requests"-Zusage des Projekts im
+   ausgelieferten HTML **nicht mehr erzwungen**. Das ist eine Sicherheitsentscheidung,
+   keine Formalie → **Owner fragen, nicht stillschweigend übernehmen.**
+9. **Reihenfolge-Empfehlung für den Owner** (Faktenlage, keine eigenmächtige Merge-Reihenfolge):
+   Wer **unsere Branch zuerst** merged, bekommt die CSP + die Icon-Wächtertests;
+   wer **PR#6 zuerst** merged, muss beides nachträglich nachziehen.
+   Die 29 Überschneidungsdateien und die 3 reproduzierten Fehlschläge liegen in §2.2.1.
 
 ---
 
