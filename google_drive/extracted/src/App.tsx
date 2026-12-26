@@ -16,6 +16,7 @@ import {
   importFile, loadDemoTrack, player, setExperienceMode, setGlobalMono,
   setHelpLevel, setLearningTourStep, setPage, setProfile, setShowWelcomeAssistant,
   startMastering, stopPlayback, togglePlay, useApp, type ExperienceMode, type PageId,
+  liveDj,
 } from "./lib/store";
 import { AmbientBackdrop, AudioHorizon, EqBars } from "./ui/Ambient";
 import { Icon, Led, Toasts } from "./ui/components";
@@ -29,13 +30,19 @@ import { Term } from "./ui/tooltip";
 import { invalidateTheme, isReducedMotionPreferred, THEMES, type HelpLevel } from "./ui/theme";
 import { WelcomeAssistantModal } from "./ui/WelcomeAssistant";
 import Analysis from "./pages/Analysis";
+import Capture from "./pages/Capture";
 import CreativeMode from "./pages/CreativeMode";
+import PianoRoll from "./pages/PianoRoll";
+import { SuggestionOverlay } from "./ui/SuggestionOverlay";
+import { acquireWakeLock, releaseWakeLock } from "./lib/wakeLock";
 import HelpCenter from "./pages/HelpCenter";
 import Mastering from "./pages/Mastering";
 import MusicPage from "./pages/MusicPage";
 import Home from "./pages/Home";
 import PartyMode from "./pages/PartyMode";
 import PlaylistDj from "./pages/PlaylistDj";
+import PracticeRoom from "./pages/PracticeRoom";
+import Academy from "./pages/Academy";
 import Presets from "./pages/Presets";
 import Projects from "./pages/Projects";
 import Reference from "./pages/Reference";
@@ -55,10 +62,8 @@ const WORKSPACES: {
   textCls: string;
 }[] = [
   { id: "party", label: "MUSIK", sub: "Home · Play", icon: "headphones", term: "party_mode", activeCls: "bg-amber/14 border-amber/70 shadow-[0_0_16px_-5px_var(--color-amber)]", textCls: "text-amber" },
-  { id: "creative", label: "CREATIVE", sub: "Loops · Keys", icon: "note", term: "creative_mode", activeCls: "bg-teal/14 border-teal/70 shadow-[0_0_16px_-5px_var(--color-teal)]", textCls: "text-teal" },
   { id: "dj", label: "DJ MIX", sub: "Decks · Arc", icon: "shuffle", term: "mix_personality", activeCls: "bg-amber/14 border-amber/70 shadow-[0_0_16px_-5px_var(--color-amber)]", textCls: "text-amber" },
-  { id: "pro", label: "PRO", sub: "Master · QA", icon: "sliders", term: "pro_extension", activeCls: "bg-blu/14 border-blu/65 shadow-[0_0_16px_-5px_var(--color-blu)]", textCls: "text-blu" },
-  { id: "jam", label: "JAM", sub: "Chords · Git", icon: "note", term: "creative_mode", activeCls: "bg-teal/14 border-teal/70 shadow-[0_0_16px_-5px_var(--color-teal)]", textCls: "text-teal" },
+  { id: "pro", label: "PRO", sub: "Master · QA · Kreativ · Jam", icon: "sliders", term: "pro_extension", activeCls: "bg-blu/14 border-blu/65 shadow-[0_0_16px_-5px_var(--color-blu)]", textCls: "text-blu" },
 ];
 
 export interface NavItemDef { id: PageId; label: string; icon: string; tone: string }
@@ -75,8 +80,17 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
     ],
   },
   {
+    group: "Kreativ & Jam",
+    items: [
+      { id: "creative", label: "Kreativ Studio", icon: "note", tone: "text-teal" },
+      { id: "roll", label: "Piano Roll", icon: "note", tone: "text-teal" },
+      { id: "jam", label: "Jam Machine", icon: "play", tone: "text-teal" },
+    ],
+  },
+  {
     group: "Spezial-Engines",
     items: [
+      { id: "capture", label: "External Audio", icon: "wave", tone: "text-rd" },
       { id: "tuning", label: "Tuning & Hemi-Sync", icon: "tune", tone: "text-teal" },
       { id: "playlist", label: "DJ-Mixdown", icon: "headphones", tone: "text-amber" },
     ],
@@ -100,9 +114,15 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
 const ALL_PRO_NAV: NavItemDef[] = PRO_NAV_GROUPS.flatMap((g) => g.items);
 
 const TITLES: Record<PageId, [string, string]> = {
+  roll: ["Piano Roll", "Notenraster über deine Patterns – neue Version pro Klick, nie überschrieben"],
+  academy: ["Academy", "Übungskatalog · Beat-Timing · Tonhöhe · Sequenz – bestehende Engine, Fortschritt im Song"],
+  ueben: ["Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI"],
   studio: ["Mastering Studio", "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA"],
   analyse: ["Audio Intelligence & Stereo Lab", "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse"],
   musik: ["Music Intelligence (MICA)", "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI"],
+  capture: ["External Audio Capture (EAI)", "Digitaler Tab-Loopback · Live-Intelligence · Track-Registry & WAV-Export (16/24/32)"],
+  creative: ["Kreativ Studio", "Loops · Keyboard · Rhythmustrainer · Frequency Playground – jetzt als PRO-Tab"],
+  jam: ["Jam Machine", "Akkord-Engine, Progressionen & Instrumente – eigene PRO-Ansicht"],
   tuning: ["Präzisions-Tuning & Brainwave Studio", "Kammerton-Analyse · 64-Tap Sinc / WSOLA · Isochron, Binaural & Hemi-Sync"],
   mastering: ["Mastering Desk", "Vollständige DSP-Kette · Spektrum Vorher/Nachher · Gain Reduction · Regelprotokoll"],
   referenz: ["Reference Matching", "Kontrollierte Annäherung an einen Referenztrack – begrenzt & dokumentiert"],
@@ -217,6 +237,21 @@ export default function App() {
   }, [app.master, app.dj.playing, app.playing, app.playlist.length, app.page, app.track, app.monoMonitor, isPro, mode]);
 
   const qa = app.master ? qaOverall(app.master.qa) : null;
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  // P2.6: WakeLock-Haltung solange Studio- oder DJ-Wiedergabe läuft (2-s-Abtastung).
+  useEffect(() => {
+    const check = () => {
+      const djPlaying = liveDj.getSnapshot().playing;
+      const on = app.playing || djPlaying;
+      void (on ? acquireWakeLock() : Promise.resolve()).then(() => {
+        if (!on) releaseWakeLock();
+      });
+    };
+    check();
+    const iv = window.setInterval(check, 2000);
+    return () => { window.clearInterval(iv); releaseWakeLock(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.playing]);
   const [title, subtitle] = TITLES[app.page];
   const anyLoopPlaying = app.loopSlots.some((s) => s.playing || s.recording);
   const somethingPlaying = app.playing || app.dj.playing || app.playgroundRunning || anyLoopPlaying;
@@ -231,6 +266,7 @@ export default function App() {
       : id === "musik" && app.track?.music ? app.track.music.sections.length
       : id === "playlist" ? app.playlist.length
       : id === "presets" ? app.presets.length
+      : id === "capture" && app.eaiRecording ? 1
       : 0;
 
   return (
@@ -293,6 +329,10 @@ export default function App() {
           <button type="button" onClick={() => setShowWelcomeAssistant(true)}
             className="text-[11px] text-teal hover:bg-panel2 px-2 h-7 rounded border border-teal/35 flex items-center gap-1 transition">
             <Icon name="info" size={12} /> {tr("Assistent")} </button>
+          <button type="button" onClick={() => setSuggestionsOpen(true)}
+            className="text-[11px] text-amber hover:bg-panel2 px-2 h-7 rounded border border-amber/35 flex items-center gap-1 transition">
+            <Icon name="spark" size={12} /> {tr("Vorschlag")}
+          </button>
           <button type="button" onClick={() => {
             if (app.learningTourStep !== null) setLearningTourStep(null);
             else { setLearningTourStep(0); setExperienceMode("pro"); setPage("studio"); }
@@ -478,17 +518,6 @@ export default function App() {
               )}
             </div>
           )}
-          {mode === "creative" && (
-            <div key="creative" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8">
-              <CreativeMode />
-            </div>
-          )}
-          {mode === "jam" && (
-            <div key="jam" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8 grid gap-4">
-              <MasterControlBar />
-              <JamMachine />
-            </div>
-          )}
           {mode === "dj" && (
             <div key="dj" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8 grid gap-4">
               <MasterControlBar />
@@ -512,11 +541,21 @@ export default function App() {
                 <MasterControlBar proDetails />
                 {app.page === "studio" && <Studio />}
                 {app.page === "analyse" && <Analysis />}
+                {app.page === "capture" && <Capture />}
+                {app.page === "creative" && <CreativeMode />}
+                {app.page === "roll" && <PianoRoll />}
+                {app.page === "jam" && (
+                  <div className="grid gap-4">
+                    <JamMachine />
+                  </div>
+                )}
                 {app.page === "musik" && <MusicPage />}
                 {app.page === "tuning" && <TuningBrainwave />}
                 {app.page === "mastering" && <Mastering />}
                 {app.page === "referenz" && <Reference />}
                 {app.page === "playlist" && <PlaylistDj />}
+                {app.page === "ueben" && <PracticeRoom />}
+                {app.page === "academy" && <Academy />}
                 {app.page === "presets" && <Presets />}
                 {app.page === "projekte" && <Projects />}
                 {app.page === "einstellungen" && <Settings />}
@@ -556,6 +595,8 @@ export default function App() {
       <OneClickImproveModal />
       <Toasts />
       <UpdateNotice />
+      <SuggestionOverlay open={suggestionsOpen} onClose={() => setSuggestionsOpen(false)}
+        analysis={app.track?.analysis ? { spectralCentroid: app.track.analysis.spectralCentroid, spectralFlatnessDb: app.track.analysis.spectralFlatnessDb } : null} />
     </div>
   );
 }

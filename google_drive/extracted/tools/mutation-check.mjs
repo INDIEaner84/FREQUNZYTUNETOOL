@@ -361,7 +361,7 @@ const MUTATIONS = [
     area: "F",
     file: "src/lib/storage.ts",
     description: "„Alle lokalen Daten löschen“ lässt Jams stehen",
-    find: "    /* Jams gehören ebenfalls zu „alle lokalen Daten“ – vorher blieben sie stehen. */\n    await tx(\"jams\", \"readwrite\", (s) => void s.clear());\n",
+    find: "    /* „Alle lokalen Daten\" heißt wirklich alle Stores – jams fehlte vorher. */\n    await tx(\"jams\", \"readwrite\", (s) => void s.clear());\n",
     replace: "",
     tests: ["src/lib/__tests__/storageRobustness.test.ts"],
   },

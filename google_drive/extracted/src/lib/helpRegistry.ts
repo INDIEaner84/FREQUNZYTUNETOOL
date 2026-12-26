@@ -7,6 +7,7 @@
  *  - Messwertbasierte Kontext-Hinweise (ausschließlich aus real vorhandenen Analysis-Daten!)
  *  - Vollständiges Coverage-Verzeichnis (STUDIO_PARAMETER_COVERAGE) ohne stille Lücken
  */
+import { describeSound } from "@/lib/audio/soundWords";
 import type { Analysis } from "./audio/analysis";
 import { getGlossaryEntry, GLOSSARY, type GlossaryCategory, type GlossaryId } from "./glossary";
 import { getLang } from "@/i18n";
@@ -430,7 +431,7 @@ export function getContextualMeasurementHint(
     }
     case "spectral_centroid":
     case "fft":
-      return `Gemessener spektraler Schwerpunkt: ${a.spectralCentroid.toFixed(0)} Hz (Flatness ${a.spectralFlatnessDb.toFixed(1)} dB).`;
+      return `${describeSound(a.spectralCentroid, a.spectralFlatnessDb)} Messwert: ${a.spectralCentroid.toFixed(0)} Hz (Flatness ${a.spectralFlatnessDb.toFixed(1)} dB).`;
     default:
       return null;
   }

@@ -2,7 +2,13 @@
  * Lokale Speicherung: IndexedDB (Projekte + optional Audiodaten),
  * localStorage (Presets, Einstellungen). Keine Cloud, kein Upload.
  */
-import { THEMES } from "@/ui/theme";
+import { THEMES, type ThemeId } from "@/ui/theme";
+import type { ComposerProject } from "@/lib/composer/projectModel";
+import type { ControllerMapping } from "@/lib/composer/controllerMapping";
+import type { SongObject } from "@/lib/songLibrary";
+import type { LearningState } from "@/lib/learning/types";
+import type { TransitionRecipe } from "@/lib/audio/djmix";
+import { deleteAudioFromOpfs } from "@/lib/opfsAudio";
 
 /** Gültige Theme-IDs (Theme Engine) – für Fallback bei ungültigen Werten. */
 const VALID_THEMES = new Set<string>(THEMES.map((t) => t.id));
@@ -84,8 +90,14 @@ export interface StoredJam {
   cells: Record<string, boolean>;
 }
 
+/** P5: einzelner Fortschritts-Eintrag im learning-Store (eine Quelle). */
+interface LearningRecord {
+  id: "state";
+  progress: LearningState["progress"];
+}
+
 const DB_NAME = "indieaner-studio";
-const DB_VERSION = 3;
+const DB_VERSION = 8; // … v7 learning (P5); v8 transitions (Konsolidierung)
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 function openDb(): Promise<IDBDatabase> {
@@ -98,6 +110,11 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains("audio")) db.createObjectStore("audio", { keyPath: "id" });
       if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
       if (!db.objectStoreNames.contains("jams")) db.createObjectStore("jams", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("composer")) db.createObjectStore("composer", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("controllerMap")) db.createObjectStore("controllerMap", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("songs")) db.createObjectStore("songs", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("learning")) db.createObjectStore("learning", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("transitions")) db.createObjectStore("transitions", { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -123,6 +140,7 @@ export const idb = {
   deleteProject: async (id: string) => {
     await tx("projects", "readwrite", (s) => void s.delete(id));
     try { await tx("audio", "readwrite", (s) => void s.delete(id)); } catch { /* kein Audio gespeichert */ }
+    try { await deleteAudioFromOpfs(id); } catch { /* OPFS nicht verfügbar – still */ }
   },
   putAudio: (a: StoredAudio) => tx("audio", "readwrite", (s) => void s.put(a)),
   getAudio: (id: string) => tx<StoredAudio>("audio", "readonly", (s) => s.get(id) as IDBRequest<StoredAudio>),
@@ -130,6 +148,21 @@ export const idb = {
   getSession: (id: string) => tx<StoredPartySession>("sessions", "readonly", (s) => s.get(id) as IDBRequest<StoredPartySession>),
   listSessions: () => tx<StoredPartySession[]>("sessions", "readonly", (s) => s.getAll() as IDBRequest<StoredPartySession[]>),
   deleteSession: (id: string) => tx("sessions", "readwrite", (s) => void s.delete(id)),
+  putComposer: (p: ComposerProject) => tx("composer", "readwrite", (s) => void s.put(p)),
+  getComposer: (id: string) => tx<ComposerProject>("composer", "readonly", (s) => s.get(id) as IDBRequest<ComposerProject>),
+  listComposer: () => tx<ComposerProject[]>("composer", "readonly", (s) => s.getAll() as IDBRequest<ComposerProject[]>),
+  deleteComposer: (id: string) => tx("composer", "readwrite", (s) => void s.delete(id)),
+  putControllerMap: (m: ControllerMapping) => tx("controllerMap", "readwrite", (s) => void s.put(m)),
+  getControllerMap: (id: string) => tx<ControllerMapping>("controllerMap", "readonly", (s) => s.get(id) as IDBRequest<ControllerMapping>),
+  putSong: (song: SongObject) => tx("songs", "readwrite", (s) => void s.put(song)),
+  putLearning: (rec: LearningRecord) => tx("learning", "readwrite", (s) => void s.put(rec)),
+  putTransition: (rec: TransitionRecipe) => tx("transitions", "readwrite", (s) => void s.put(rec)),
+  listTransitions: () => tx<TransitionRecipe[]>("transitions", "readonly", (s) => s.getAll() as IDBRequest<TransitionRecipe[]>),
+  deleteTransition: (id: string) => tx("transitions", "readwrite", (s) => void s.delete(id)),
+  getLearning: () => tx<LearningRecord | undefined>("learning", "readonly", (s) => s.get("state") as IDBRequest<LearningRecord | undefined>),
+  getSong: (id: string) => tx<SongObject>("songs", "readonly", (s) => s.get(id) as IDBRequest<SongObject>),
+  listSongs: () => tx<SongObject[]>("songs", "readonly", (s) => s.getAll() as IDBRequest<SongObject[]>),
+  deleteSong: (id: string) => tx("songs", "readwrite", (s) => void s.delete(id)),
   putJam: (j: StoredJam) => tx("jams", "readwrite", (s) => void s.put(j)),
   getJam: (id: string) => tx<StoredJam>("jams", "readonly", (s) => s.get(id) as IDBRequest<StoredJam>),
   listJams: () => tx<StoredJam[]>("jams", "readonly", (s) => s.getAll() as IDBRequest<StoredJam[]>),
@@ -138,10 +171,27 @@ export const idb = {
     await tx("projects", "readwrite", (s) => void s.clear());
     await tx("audio", "readwrite", (s) => void s.clear());
     await tx("sessions", "readwrite", (s) => void s.clear());
-    /* Jams gehören ebenfalls zu „alle lokalen Daten“ – vorher blieben sie stehen. */
+    /* „Alle lokalen Daten" heißt wirklich alle Stores – jams fehlte vorher. */
     await tx("jams", "readwrite", (s) => void s.clear());
+    try { await tx("composer", "readwrite", (s) => void s.clear()); } catch { /* Store ggf. nicht angelegt */ }
+    try { await tx("controllerMap", "readwrite", (s) => void s.clear()); } catch { /* Store ggf. nicht angelegt */ }
+    try { await tx("songs", "readwrite", (s) => void s.clear()); } catch { /* Store ggf. nicht angelegt */ }
   },
 };
+
+/**
+ * Speicher-Persistenz anfragen (P0.1): schützt IDB vor Browser-Eviction.
+ * Rückgabe: "persisted" | "prompt" | "denied" | "unsupported" (ehrlich).
+ */
+export async function storagePersist(): Promise<"persisted" | "prompt" | "denied" | "unsupported"> {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      if (await navigator.storage.persist()) return "persisted";
+      return "prompt";
+    }
+  } catch { /* nicht unterstützt */ }
+  return "unsupported";
+}
 
 export async function storageEstimate(): Promise<{ usage: number; quota: number } | null> {
   try {
@@ -178,8 +228,8 @@ export interface AppSettings {
    */
   autoGain?: boolean;
   saveAudioWithProject: boolean;
-  theme: "retro-lcd" | "amber-studio" | "cyber-synth" | "analog-pro" | "vintage-hifi" | "minimal-oled"
-    | "noir" | "graphite" | "midnight" | "aurora" | "vinyl" | "light";
+  /* Einzige Theme-Quelle: ThemeId aus @/ui/theme (kein zweites Inventar). */
+  theme: ThemeId;
   helpLevel: "beginner" | "advanced" | "engineering";
   motionMode: "auto" | "full" | "reduced";
   /** Geräte-ID des Kopfhörer-/Cue-Ausgangs (leer = kein Cue-Weg). */

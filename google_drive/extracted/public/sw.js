@@ -1,15 +1,20 @@
 /* Indieaner Mastering Studio – Service Worker (Offline-App-Shell).
  *
  * Strategie:
- *  - App-Shell precachen (install)
+ *  - App-Shell precachen (install), Einzelausfälle blockieren die Installation nicht
  *  - Navigation: network-first mit Cache-Fallback → neue Versionen kommen an,
  *    offline startet trotzdem die zuletzt gespeicherte Shell
  *  - Übrige gleiche-Origin-GETs: stale-while-revalidate
  *  - SKIP_WAITING-Nachricht der UI aktiviert eine installierte neue Version
+ *  - activate löscht alle fremden Caches (auch die alte v3) → keine veralteten Assets
+ *
+ * Cache-Name: v4. Beide Parallelstände hatten unabhängig auf „v3“ erhöht, aber mit
+ * unterschiedlicher Shell-Liste und Strategie – gleicher Name bei anderem Inhalt
+ * hätte bei Bestandsnutzern die alte Shell stehen lassen.
  *
  * Keine externen Abhängigkeiten, kein CDN, keine Telemetrie.
  */
-const CACHE = "indieaner-v3";
+const CACHE = "indieaner-v4";
 const SHELL = [
   "./",
   "./index.html",

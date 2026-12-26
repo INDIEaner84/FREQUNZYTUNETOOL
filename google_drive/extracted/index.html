@@ -7,8 +7,17 @@
     <meta name="theme-color" content="#0e1116" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./icon-192.png" />
-    <!-- Schriften sind lokal gebündelt (@fontsource in src/index.css) – keine externen CDNs. -->
+    <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+    <!-- Schriften sind lokal gebündelt (@fontsource-variable in src/fonts.css) – keine externen CDNs. -->
+    <!--
+      CSP: 'unsafe-inline' für script/style ist nötig, weil der Produktions-Build
+      (vite-plugin-singlefile) JS und CSS in index.html einbettet – ohne diesen
+      Wert wäre der ausgelieferte Build eine weiße Seite. Die Google-Origins sind
+      ausschließlich für den optionalen Drive-Sync (src/lib/driveSync.ts) nötig;
+      ohne konfigurierte Client-ID macht die App dort keinen einzigen Request.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' ws: wss: https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; worker-src 'self' blob:" />
     <title>MUSCAL · Indieaner Mastering Studio – Player, DJ-Mix, Studio & Mastering (ohne KI)</title>
   </head>
   <body>

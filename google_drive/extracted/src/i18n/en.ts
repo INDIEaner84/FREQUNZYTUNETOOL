@@ -97,8 +97,8 @@ export const EN: Record<string, string> = {
   "Musical Challenge (Call & Response · 1–4 Spieler)":
     "Musical challenge (call & response · 1–4 players)",
   "Neu aufnehmen": "Record again",
-  "Neu: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI.":
-    "New: chord engine, fretboard and bar-by-bar jam – 100 % local, no AI.",
+  "Werkzeuge: Akkord-Engine, Griffbrett & Takt-für-Takt-Jam – 100 % lokal, keine KI. Die Jam Machine hat einen eigenen Tab in der linken Leiste.":
+    "Tools: chord engine, fretboard and bar-by-bar jam – 100 % local, no AI. The Jam Machine has its own tab in the left sidebar.",
   "Oktave:": "Octave:",
   "Skala:": "Scale:",
   "Spiele live auf dem Keyboard, nimm 2 Takte direkt in": "Play live on the keyboard, record two bars straight into",
@@ -375,6 +375,9 @@ export const EN: Record<string, string> = {
   "Crossfader": "Crossfader",
   "Cue-Sheet (.md)": "Cue sheet (.md)",
   "Cues": "Cues",
+  "Auto": "Auto",
+  "Eigene": "Custom",
+  "Vorschlag": "Suggestion",
   "DECK A": "DECK A",
   "DECK B": "DECK B",
   "DJ Color-Filter (LP ◀ Aus ▶ HP)": "DJ colour filter (LP ◀ off ▶ HP)",
@@ -887,7 +890,7 @@ export const EN: Record<string, string> = {
   "AudioWorklet": "AudioWorklet",
   "Echtzeit-Quellen": "Real-time sources",
   "JS-Heap": "JS heap",
-  "Latenz (base / output)": "Latency (base / output)",
+  "Latenz (base / output / Wiedergabe)": "Latency (base / output / playback)",
   "Lokaler Speicher": "Local storage",
   "Main-Thread-Frame (rAF, Ø)": "Main-thread frame (rAF, avg.)",
   "Monitor schließen": "Close monitor",

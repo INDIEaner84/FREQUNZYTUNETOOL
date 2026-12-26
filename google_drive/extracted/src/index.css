@@ -379,6 +379,11 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
   --vst-lcd-dim: #417a50;
   --vst-led-on: #7dff9a;
   --vst-amber: #ffb454;
+  /* Gebrauchsspuren-Overlay (Staub/Kratzer/Raster) – Default: keine.
+     Die Analog-Studioline-2026-Themes überschreiben diesen Token;
+     er wird als oberste Background-Schicht von .vst-shell gelegt und
+     liegt damit IMMER hinter allen Inhalten (Lesbarkeit bleibt unberührt). */
+  --vst-wear: none;
 
   /* Hardware-Tokens (Defaults = Referenz Retro LCD; jedes Theme kann sie
      in theme-tokens.css überschreiben – Klassik-Themes erben diese Werte) */
@@ -407,7 +412,11 @@ input[type="range"].fader.amber::-moz-range-thumb { background: linear-gradient(
 .vst-shell {
   position: relative;
   border-radius: var(--hw-radius-panel);
-  background: linear-gradient(180deg, var(--vst-panel-a), var(--vst-panel-b));
+  /* --vst-wear = optionale Material-Textur (Staub, Kratzer, Raster) als
+     oberste Schicht auf der Metallfront – nie über Text oder Bedienelementen */
+  background:
+    var(--vst-wear, none),
+    linear-gradient(180deg, var(--vst-panel-a), var(--vst-panel-b));
   border: 1px solid var(--vst-edge);
   box-shadow:
     inset 0 1px 0 var(--vst-edge-hi),

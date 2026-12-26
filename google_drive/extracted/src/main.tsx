@@ -6,12 +6,16 @@
  * - Service Worker: Offline-App-Shell inkl. Update-Meldung. Neue Versionen
  *   werden erkannt und dem Nutzer aktiv angeboten (kein Festhängen im alten
  *   Cache). Registrierung schlägt still fehl – die App bleibt nutzbar.
+ * - Hash-Routing: Back/Forward/Refresh behalten die Seite.
+ * - Online/Offline: sichtbarer Zustand, wartende Sync-Queue wird bei Rückkehr
+ *   der Verbindung geleert (best effort, kein Hintergrundzwang).
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
+import { pageFromHash, setPage as setPageId, toast as appToast } from "@/lib/store";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -50,3 +54,27 @@ function announceUpdate(): void {
 }
 
 export { UPDATE_EVENT };
+
+/* URL-Router: Hash-Routing – Back/Forward/Refresh behalten die Seite. */
+const applyHashRoute = (): void => {
+  const p = pageFromHash();
+  if (p) setPageId(p);
+};
+window.addEventListener("hashchange", applyHashRoute);
+applyHashRoute();
+
+/* Online/Offline-Transparenz: der Nutzer sieht den Verbindungszustand. */
+window.addEventListener("online", () => {
+  appToast("Verbindung wiederhergestellt.");
+  void (async () => {
+    try {
+      const { flushQueue, queueSize } = await import("@/lib/syncQueue");
+      const { idb } = await import("@/lib/storage");
+      if (queueSize() > 0) {
+        const r = await flushQueue(await idb.listJams());
+        if (r.uploaded > 0) appToast(`Sync-Queue: ${r.uploaded} Jam(s) hochgeladen.`);
+      }
+    } catch { /* still – Queue bleibt für den nächsten Versuch */ }
+  })();
+});
+window.addEventListener("offline", () => appToast("Offline – lokale Daten bleiben nutzbar."));

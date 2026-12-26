@@ -88,6 +88,22 @@ interface ActiveVoice {
   baseDetune: number[];
 }
 
+/**
+ * P6.4: Equal-Power-Crossfade-Gains für den Stimmen-A/B-Vergleich.
+ * t=0 → nur A, t=1 → nur B, t=0.5 → beide mit 1/√2 (≈ −3 dB, konstante Gesamtleistung).
+ */
+export function crossfadeGains(t: number): { a: number; b: number } {
+  const x = Math.min(1, Math.max(0, t));
+  return { a: Math.cos((x * Math.PI) / 2), b: Math.sin((x * Math.PI) / 2) };
+}
+
+interface VoiceLayer {
+  oscs: OscillatorNode[];
+  flt: BiquadFilterNode;
+  env: GainNode;
+  rel: number;
+}
+
 class CreativeSynthEngine {
   private voices = new Map<number, ActiveVoice>();
   private voiceId: SynthVoiceId = "keys";
@@ -99,9 +115,18 @@ class CreativeSynthEngine {
   private resonance = 0.1;
   /** Pitch-Bend in Halbtönen (−2 .. +2). */
   private bendSemis = 0;
+  /** P6.4: Stimmen-Paar für A/B-Crossfade (null = Einzelstimme, Legacy). */
+  private voicePair: [SynthVoiceId, SynthVoiceId] | null = null;
+  /** P6.4: Crossfade-Position 0 = nur A, 1 = nur B (Equal-Power). */
+  private crossfadePos = 0;
 
-  setVoice(v: SynthVoiceId): void { this.voiceId = v; }
+  setVoice(v: SynthVoiceId): void { this.voiceId = v; this.voicePair = null; }
   getVoice(): SynthVoiceId { return this.voiceId; }
+  setVoicePair(a: SynthVoiceId, b: SynthVoiceId): void { this.voicePair = [a, b]; }
+  getVoicePair(): [SynthVoiceId, SynthVoiceId] | null { return this.voicePair; }
+  clearVoicePair(): void { this.voicePair = null; }
+  setCrossfadePosition(t: number): void { this.crossfadePos = Math.min(1, Math.max(0, t)); }
+  getCrossfadePosition(): number { return this.crossfadePos; }
   setA4(hz: number): void { this.a4Hz = Math.min(480, Math.max(380, hz)); }
   getA4(): number { return this.a4Hz; }
   setGain(g: number): void { this.gain = Math.min(0.6, Math.max(0.05, g)); }
@@ -132,15 +157,8 @@ class CreativeSynthEngine {
   /** Wendet die Cutoff-Skalierung auf eine Filterfrequenz an (geklemmt). */
   private fc(base: number): number { return Math.min(18000, Math.max(40, base * this.cutoffScale())); }
 
-  noteOn(midi: number, velocity = 0.85, autoReleaseSec?: number): void {
-    this.noteOff(midi);
-    const ctx = getAudioContext();
-    if (ctx.state === "suspended") void ctx.resume();
-    const bus = masterBus.ensure(ctx);
-    const freq = midiToHz(midi, this.a4Hz);
-    const now = ctx.currentTime;
-    const peak = this.gain * Math.max(0.15, Math.min(1, velocity));
-
+  /** Baut einen Stimmen-Layer (Oszillatoren + Filter + Hüllkurve) mit Pegel-Skalierung. */
+  private buildLayer(voiceId: SynthVoiceId, ctx: AudioContext, freq: number, now: number, peak: number): VoiceLayer {
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
 
@@ -148,7 +166,7 @@ class CreativeSynthEngine {
     const flt = ctx.createBiquadFilter();
     flt.type = "lowpass";
 
-    if (this.voiceId === "keys") {
+    if (voiceId === "keys") {
       const o1 = ctx.createOscillator(); o1.type = "triangle"; o1.frequency.setValueAtTime(freq, now);
       const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 2, now);
       const g2 = ctx.createGain(); g2.gain.value = 0.25;
@@ -159,7 +177,7 @@ class CreativeSynthEngine {
       env.gain.linearRampToValueAtTime(peak, now + 0.01);
       env.gain.exponentialRampToValueAtTime(peak * 0.42, now + 0.35);
       oscs.push(o1, o2);
-    } else if (this.voiceId === "pad") {
+    } else if (voiceId === "pad") {
       const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq, now); o1.detune.value = -6;
       const o2 = ctx.createOscillator(); o2.type = "sawtooth"; o2.frequency.setValueAtTime(freq, now); o2.detune.value = 6;
       o1.connect(flt); o2.connect(flt);
@@ -167,7 +185,7 @@ class CreativeSynthEngine {
       flt.Q.value = this.resoQ() * 1.2;
       env.gain.linearRampToValueAtTime(peak * 0.65, now + 0.22);
       oscs.push(o1, o2);
-    } else if (this.voiceId === "bass") {
+    } else if (voiceId === "bass") {
       const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq * 0.5, now);
       const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 0.5, now);
       o1.connect(flt); o2.connect(flt);
@@ -191,23 +209,55 @@ class CreativeSynthEngine {
     }
 
     flt.connect(env);
-    env.connect(bus);
-    for (const o of oscs) o.start(now);
+    const rel = voiceId === "pad" ? 0.55 : voiceId === "bell" ? 0.8 : 0.22;
+    return { oscs, flt, env, rel };
+  }
 
-    const rel = this.voiceId === "pad" ? 0.55 : this.voiceId === "bell" ? 0.8 : 0.22;
+  noteOn(midi: number, velocity = 0.85, autoReleaseSec?: number): void {
+    this.noteOff(midi);
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+    const bus = masterBus.ensure(ctx);
+    const freq = midiToHz(midi, this.a4Hz);
+    const now = ctx.currentTime;
+    const peak = this.gain * Math.max(0.15, Math.min(1, velocity));
+
+    const layers: VoiceLayer[] = [];
+    if (this.voicePair) {
+      // P6.4-Crossfade: beide Stimmen gleichzeitig, Equal-Power-Pegel.
+      const { a, b } = crossfadeGains(this.crossfadePos);
+      if (a > 0.001) layers.push(this.buildLayer(this.voicePair[0], ctx, freq, now, peak * a));
+      if (b > 0.001) layers.push(this.buildLayer(this.voicePair[1], ctx, freq, now, peak * b));
+      if (layers.length === 0) layers.push(this.buildLayer(this.voicePair[0], ctx, freq, now, peak));
+    } else {
+      layers.push(this.buildLayer(this.voiceId, ctx, freq, now, peak));
+    }
+
+    for (const l of layers) {
+      l.env.connect(bus);
+      for (const o of l.oscs) o.start(now);
+    }
+
+    const rel = Math.max(...layers.map((l) => l.rel));
     let stopped = false;
     const stop = () => {
       if (stopped) return;
       stopped = true;
       const t = ctx.currentTime;
-      env.gain.cancelScheduledValues(t);
-      env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + rel);
+      for (const l of layers) {
+        l.env.gain.cancelScheduledValues(t);
+        l.env.gain.setValueAtTime(Math.max(0.0001, l.env.gain.value), t);
+        l.env.gain.exponentialRampToValueAtTime(0.0001, t + l.rel);
+      }
       setTimeout(() => {
-        for (const o of oscs) { try { o.stop(); o.disconnect(); } catch { /* ignore */ } }
-        try { flt.disconnect(); env.disconnect(); } catch { /* ignore */ }
+        for (const l of layers) {
+          for (const o of l.oscs) { try { o.stop(); o.disconnect(); } catch { /* ignore */ } }
+          try { l.flt.disconnect(); l.env.disconnect(); } catch { /* ignore */ }
+        }
       }, Math.ceil((rel + 0.08) * 1000));
     };
+    // Alle Oszillatoren beider Layer (Crossfade-Paar) für Pitch-Bend/Release.
+    const oscs = layers.flatMap((l) => l.oscs);
     this.voices.set(midi, { stop, oscs, baseDetune: oscs.map((o) => o.detune.value) });
     if (autoReleaseSec) {
       setTimeout(() => this.noteOff(midi), Math.round(autoReleaseSec * 1000));

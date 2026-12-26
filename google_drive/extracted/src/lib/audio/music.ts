@@ -11,6 +11,75 @@ export interface Section {
   start: number; end: number; label: string; cluster: number; occurrences: number;
   rmsDb: number; centroid: number; onsetRate: number;
 }
+
+/**
+ * Semantische Lesart eines Abschnitts (P/Section-Semantik): aus Position,
+ * Lautstärke und Transientendichte – HEURISTISCH, ergänzt das generische
+ * Cluster-Label („Abschnitt A“), ersetzt es nicht.
+ */
+export function semanticSectionLabel(sections: readonly Section[], idx: number): string {
+  const sec = sections[idx];
+  if (!sec) return "";
+  const total = sections.length;
+  const prev = idx > 0 ? sections[idx - 1] : null;
+  const energy = sec.rmsDb;
+  const dense = sec.onsetRate;
+  if (idx === 0) return energy > -28 && dense > 1.5 ? "Intro-Beat" : "Intro";
+  if (idx === total - 1) return energy < -30 ? "Outro (Ausfade)" : "Outro";
+  if (dense >= 3.5 && energy > -22) return "Drop / Peak";
+  if (prev && energy - prev.rmsDb > 3 && dense >= prev.onsetRate) return "Build";
+  if (prev && prev.rmsDb - energy > 3) return "Break / Drop-Aus";
+  if (dense < 1.2) return "Break / Ruhe";
+  if (energy < -26) return "Part (leise)";
+  return "Part";
+}
+
+/** Auto-Cue wie er von der Analyse erzeugt wird (Intro + deutliche Sprünge). */
+export interface AutoCue {
+  label: string;
+  timeSec: number;
+}
+
+/**
+ * Automatische Cues NUR an deutlichen Struktur-/Energiesprüngen.
+ *
+ * Owner-Entscheidung (2026-12-21): „Auto-Cues seltener setzen“ –
+ * statt aller Cluster-Grenzen (die ungenauen Part A/B/C lieferten)
+ * werden nur Abschnitte mit klarem Energie- oder Onset-Anstieg
+ * gegenüber dem VORHERIGEN Abschnitt markiert:
+ *   • erster Abschnitt = „Intro“ (immer),
+ *   • Energie-Sprung ≥ 3 dB ODER Onset-Rate-Anstieg ≥ 40 %,
+ *   • Mindestabstand 8 s zum letzten Cue, max. 3 Cues.
+ * Keine musikalischen Behauptungen (Verse/Chorus) – neutrale Labels.
+ */
+export function deriveAutoCues(
+  sections: readonly Section[],
+  startSec = 0,
+): AutoCue[] {
+  if (sections.length === 0) return [{ label: "Start", timeSec: startSec }];
+  const ENERGY_JUMP_DB = 3;
+  const ONSET_JUMP_RATIO = 0.4;
+  const MIN_GAP_SEC = 8;
+  const MAX_CUES = 3;
+
+  const cues: AutoCue[] = [
+    { label: "Intro", timeSec: Math.max(startSec, sections[0].start) },
+  ];
+  let prev = sections[0];
+  for (let i = 1; i < sections.length && cues.length < MAX_CUES; i++) {
+    const s = sections[i];
+    const energyJump = s.rmsDb - prev.rmsDb >= ENERGY_JUMP_DB;
+    const onsetJump = prev.onsetRate > 0
+      ? (s.onsetRate - prev.onsetRate) / prev.onsetRate >= ONSET_JUMP_RATIO
+      : s.onsetRate >= 1;
+    const gapOk = s.start - cues[cues.length - 1].timeSec >= MIN_GAP_SEC;
+    if ((energyJump || onsetJump) && gapOk && s.start > startSec) {
+      cues.push({ label: `Part ${cues.length}`, timeSec: Math.max(startSec, s.start) });
+    }
+    prev = s;
+  }
+  return cues;
+}
 export interface InstrumentHypothesis { name: string; confidence: number; basis: string }
 export interface CharacterAxis { id: string; low: string; high: string; value: number; measure: string }
 

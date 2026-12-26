@@ -41,6 +41,42 @@ export const TRANSITION_TYPES: TransitionInfo[] = [
   { id: "noise_riser", label: "Noise-Riser-Übergang", short: "Steigendes Bandpass-Rauschen", bestFor: "elektronische Spannung" },
 ];
 
+/**
+ * Persistentes Übergangsobjekt (P-Konsolidierung, Phase 4): ein
+ * nachvollziehbarer Übergang von Song A (Ausgangsabschnitt) zu Song B
+ * mit Fakten (Positionen, BPM, Tonart) – KEINE „Gut“-Bewertung:
+ * Vorschläge/Notizen sind Meinung, Fakten sind Zahlen.
+ */
+export interface TransitionRecipe {
+  id: string;
+  createdAt: number;
+  fromTrackName: string;
+  toTrackName: string;
+  fromSongId?: string;
+  toSongId?: string;
+  /** Ausgangs-/Zielposition in Sekunden (jeweils im Track). */
+  fromSec: number;
+  toSec: number;
+  bpmFrom: number;
+  bpmTo: number;
+  /** Camelot-Codes (z. B. „12A“) sofern bekannt. */
+  keyFrom?: string;
+  keyTo?: string;
+  /** camelotDistance: 0 = identisch; null = unbekannt. */
+  keyDistance?: number;
+  type: TransitionType;
+  durSec: number;
+}
+
+/** Camelot-Code („12A“) → CamelotKey; ungültig → null. */
+export function parseCamelotCode(code: string): CamelotKey | null {
+  const m = /^(\d{1,2})([AB])$/.exec(code.trim().toUpperCase());
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (num < 1 || num > 12) return null;
+  return { num, letter: m[2] as "A" | "B", code: `${num}${m[2]}` };
+}
+
 /* ---------------- Camelot Wheel (Harmonic Mixing) ---------------- */
 
 // Mapping Pitch-Class (0=C..11=B) → Camelot-Zahl
@@ -101,6 +137,14 @@ export interface PlaylistTrack {
   spectrumBands?: number[];
   /** Cover aus dem ID3-Tag (Blob-URL, nur zur Laufzeit – wird nicht persistiert). */
   coverUrl?: string;
+  /** Stabile SongId (Store „songs“) – Phase 1 Ecosystem-Bibliothek. */
+  songId?: string;
+  /** P3: automatisch erkannte Abschnitte (heuristische Konfidenz, kein ML). */
+  structure?: { startSec: number; endSec: number; label: string; confidence: number }[];
+  /** Konsolidierung: Akkordfolge der Analyse (B-Klasse, wird ins SongObject übernommen). */
+  chords?: { t: number; dur: number; label: string; conf?: number }[];
+  /** Geschätzte Taktart (analyzeMusic.assumedMeter). */
+  timeSignature?: string;
   audibleStartSec?: number;
   audibleEndSec?: number;
   cuePoints?: { label: string; timeSec: number }[];

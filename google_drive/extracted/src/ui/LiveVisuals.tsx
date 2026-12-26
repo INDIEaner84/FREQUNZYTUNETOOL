@@ -6,6 +6,7 @@
  *  - Deck-Wellenform mit synchronisiertem Playhead & Loop-Bereich
  */
 import { useCallback, useEffect, useRef } from "react";
+import { waveformView, viewSeekSec } from "@/lib/audio/deckFeatures";
 import { masterBus } from "@/lib/audio/masterBus";
 import { useApp } from "@/lib/store";
 import { isReducedMotionPreferred, tcolor } from "./theme";
@@ -162,6 +163,7 @@ export function DeckWaveform({
   color,
   onSeek,
   getPosition,
+  zoom = 1,
 }: {
   peaks: { min: Float32Array; max: Float32Array } | null;
   duration: number;
@@ -172,65 +174,85 @@ export function DeckWaveform({
   onSeek: (sec: number) => void;
   /** Live-Position in Sekunden (rAF-Playhead, löst kein Re-Render aus). */
   getPosition?: () => number;
+  /** Zoomstufe 1–16 (playhead-zentriert, präzises Seeking in der Ansicht). */
+  zoom?: number;
 }) {
   const cvRef = useRef<HTMLCanvasElement>(null);
 
-  const draw = useCallback((pos: number) => {
-    const cv = cvRef.current;
-    if (!cv) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = cv.parentElement?.clientWidth ?? 280;
-    const h = 58;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-      cv.width = Math.round(w * dpr);
-      cv.height = Math.round(h * dpr);
-    }
-    const ctx = cv.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = tcolor("bg");
-    ctx.fillRect(0, 0, w, h);
-
-    const mid = h / 2;
-    ctx.strokeStyle = tcolor("line");
-    ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
-
-    if (duration > 0 && loopEnd > loopStart) {
-      const lx0 = (loopStart / duration) * w;
-      const lx1 = (loopEnd / duration) * w;
-      ctx.fillStyle = `${tcolor("teal")}2e`;
-      ctx.fillRect(lx0, 0, Math.max(2, lx1 - lx0), h);
-      ctx.strokeStyle = tcolor("teal");
-      ctx.strokeRect(lx0, 0.5, Math.max(2, lx1 - lx0), h - 1);
-    }
-
-    if (peaks && peaks.min.length > 0) {
-      const n = peaks.min.length;
-      const colW = w / n;
-      const playFrac = duration > 0 ? pos / duration : 0;
-      for (let i = 0; i < n; i++) {
-        const played = i / n <= playFrac;
-        ctx.fillStyle = played ? color : `${color}66`;
-        const y1 = mid - peaks.max[i] * (mid - 3);
-        const y2 = mid - peaks.min[i] * (mid - 3);
-        ctx.fillRect(i * colW, y1, Math.max(0.7, colW - 0.25), Math.max(1.2, y2 - y1));
+  const draw = useCallback(
+    (pos: number) => {
+      const cv = cvRef.current;
+      if (!cv) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = cv.parentElement?.clientWidth ?? 280;
+      const h = 58;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr);
+        cv.height = Math.round(h * dpr);
       }
-    } else {
-      ctx.fillStyle = tcolor("dim");
-      ctx.font = "10.5px JetBrains Mono, monospace";
-      ctx.fillText("Kein Track geladen", 10, mid + 3);
-    }
+      const ctx = cv.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = tcolor("bg");
+      ctx.fillRect(0, 0, w, h);
 
-    if (duration > 0) {
-      const px = Math.min(1, Math.max(0, pos / duration)) * w;
-      ctx.strokeStyle = tcolor("ink");
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
-    }
-  }, [peaks, duration, loopStart, loopEnd, color]);
+      const mid = h / 2;
+      ctx.strokeStyle = tcolor("line");
+      ctx.beginPath();
+      ctx.moveTo(0, mid);
+      ctx.lineTo(w, mid);
+      ctx.stroke();
+
+      // View-Fenster: zoom 1 = ganze Wellenform, > 1 playhead-zentriert.
+      const view = waveformView(duration, pos, zoom);
+      const span = Math.max(1e-6, view.endSec - view.startSec);
+      const xOf = (sec: number) => Math.max(-4, Math.min(w + 4, ((sec - view.startSec) / span) * w));
+      const viewFrac = duration > 0 ? span / duration : 1;
+
+      if (duration > 0 && loopEnd > loopStart) {
+        const x0 = Math.max(0, Math.min(w, xOf(loopStart)));
+        const x1 = Math.max(0, Math.min(w, xOf(loopEnd)));
+        ctx.fillStyle = `${tcolor("teal")}2e`;
+        ctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
+        ctx.strokeStyle = tcolor("teal");
+        ctx.strokeRect(x0, 0.5, Math.max(2, x1 - x0), h - 1);
+      }
+
+      if (peaks && peaks.min.length > 0) {
+        const n = peaks.min.length;
+        const colW = w / (n * Math.max(viewFrac, 1e-6));
+        for (let i = 0; i < n; i++) {
+          const sec = ((i + 0.5) / n) * duration;
+          if (sec < view.startSec || sec > view.endSec) continue;
+          const played = sec <= pos;
+          ctx.fillStyle = played ? color : `${color}66`;
+          const y1 = mid - peaks.max[i] * (mid - 3);
+          const y2 = mid - peaks.min[i] * (mid - 3);
+          ctx.fillRect(xOf(sec) - colW / 2, y1, Math.max(0.7, colW - 0.25), Math.max(1.2, y2 - y1));
+        }
+      } else {
+        ctx.fillStyle = tcolor("dim");
+        ctx.font = "10.5px JetBrains Mono, monospace";
+        ctx.fillText("Kein Track geladen", 10, mid + 3);
+      }
+
+      if (duration > 0) {
+        const px = Math.max(0, Math.min(w, xOf(pos)));
+        ctx.strokeStyle = tcolor("ink");
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, h);
+        ctx.stroke();
+      }
+    },
+    [peaks, duration, loopStart, loopEnd, color, zoom],
+  );
 
   // Statischer Fallback: Zeichnen bei Prop-Änderungen.
-  useEffect(() => { draw(position); }, [draw, position]);
+  useEffect(() => {
+    draw(position);
+  }, [draw, position]);
 
   // Live: ~30 fps direkt aufs Canvas, ohne React-State.
   useEffect(() => {
@@ -248,13 +270,16 @@ export function DeckWaveform({
   }, [draw, getPosition]);
 
   return (
-    <div className="w-full rounded-md overflow-hidden border border-line cursor-crosshair" style={{ height: 58 }}
+    <div
+      className="w-full rounded-md overflow-hidden border border-line cursor-crosshair"
+      style={{ height: 58 }}
       onPointerDown={(e) => {
         if (duration <= 0) return;
         const r = e.currentTarget.getBoundingClientRect();
-        onSeek(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration);
-      }}>
-
+        const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+        onSeek(viewSeekSec(waveformView(duration, position, zoom), frac));
+      }}
+    >
       <canvas ref={cvRef} className="w-full h-full" aria-label={tr("Deck-Wellenform")} />
     </div>
   );

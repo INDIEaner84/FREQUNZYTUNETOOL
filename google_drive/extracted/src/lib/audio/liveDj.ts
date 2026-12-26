@@ -79,6 +79,8 @@ export interface DeckSnapshot {
   playing: boolean;
   eq: DeckEqState;
   cues: { label: string; timeSec: number }[];
+  /** Manuell gesetzte Cues des Nutzers („Eigene“) – eigene Liste neben Auto-Cues. */
+  customCues: { label: string; timeSec: number }[];
   peaks: { min: Float32Array; max: Float32Array } | null;
   loopStart: number;
   loopEnd: number;
@@ -126,6 +128,9 @@ interface InternalDeck {
   offsetSec: number;
   rate: number;
   eq: DeckEqState;
+  customCues: { label: string; timeSec: number }[];
+  /** P3: freier Loop-Bereich (Start/Ende) statt fester Beat-Loops. */
+  freeLoop: boolean;
 }
 
 function defaultEq(): DeckEqState {
@@ -143,6 +148,7 @@ function makeDeck(id: DeckId): InternalDeck {
     lowNode: null, midNode: null, highNode: null, filterNode: null,
     normGain: null, faderGain: null, echoSend: null, cueSend: null, cueOn: false,
     playing: false, startedAtCtx: 0, offsetSec: 0, rate: 1, eq: defaultEq(),
+    customCues: [], freeLoop: false,
   };
 }
 
@@ -332,7 +338,7 @@ export class LiveDjPlayer {
     if (!d.playing || !this.ctx) return Math.min(d.track.duration, Math.max(0, d.offsetSec));
     const elapsed = (this.ctx.currentTime - d.startedAtCtx) * d.rate;
     let pos = d.offsetSec + elapsed;
-    if (d.eq.loopBeats > 0 && d.src && d.src.loop && d.src.loopEnd > d.src.loopStart) {
+    if ((d.eq.loopBeats > 0 || d.freeLoop) && d.src && d.src.loop && d.src.loopEnd > d.src.loopStart) {
       const len = d.src.loopEnd - d.src.loopStart;
       if (pos >= d.src.loopStart) pos = d.src.loopStart + ((pos - d.src.loopStart) % len);
     }
@@ -348,20 +354,23 @@ export class LiveDjPlayer {
     d.playing = false;
   }
 
-  private startDeck(d: InternalDeck, trackIndex: number, startSec = 0): void {
+  private startDeck(d: InternalDeck, trackIndex: number, startSec = 0, autoplay = true): void {
     if (trackIndex < 0 || trackIndex >= this.playlist.length) return;
     const ctx = this.ensureGraph();
     if (ctx.state === "suspended") void ctx.resume();
 
-    this.onWillPlay?.();
+    if (autoplay) this.onWillPlay?.();
     const track = this.playlist[trackIndex];
     this.stopDeckSource(d);
+    if (d.track !== track) d.customCues = []; // eigene Cues nur bei echtem Track-Wechsel zurücksetzen
     d.track = track;
     d.trackIndex = trackIndex;
     d.buffer = this.buildBuffer(track, ctx);
     d.rate = this.calcTrackRate(track);
+    this.updateMediaPosition(); // P2.6: Track-Wechsel/Start → MediaSession-Position
     d.offsetSec = Math.max(0, Math.min(track.duration - 0.05, startSec));
     d.eq.loopBeats = 0;
+    d.freeLoop = false;
 
     // EQ/Filter zurücksetzen für sauberen Start
     if (d.lowNode && d.midNode && d.highNode && d.filterNode && d.normGain && d.echoSend) {
@@ -376,6 +385,16 @@ export class LiveDjPlayer {
       this.applyDeckEq(d);
     }
 
+    if (!autoplay) {
+      // UX: „Track laden“ = nur laden (Waveform/Position da), KEIN Abspielen.
+      d.src = null;
+      d.playing = false;
+      d.startedAtCtx = ctx.currentTime;
+      this.updateMediaPosition(); // P2.6: Position-State auch im Pause-Zustand
+      this.updateMediaSession(track);
+      this.notify();
+      return;
+    }
     const src = ctx.createBufferSource();
     src.buffer = d.buffer;
     src.playbackRate.setValueAtTime(d.rate, ctx.currentTime);
@@ -396,6 +415,26 @@ export class LiveDjPlayer {
     d.playing = true;
     this.ensureTicker();
     this.updateMediaSession(track);
+    this.notify();
+  }
+
+  /** UX: Track ins DECK laden, ohne abzuspielen (Deck bestimmt das Ziel). */
+  loadDeck(id: DeckId, trackIndex: number): void {
+    this.startDeck(this.getDeck(id), trackIndex, 0, false);
+  }
+
+  /** Deck leeren (Track entfernen – „Entfernen“ im Deck-Menü). */
+  clearDeck(id: DeckId): void {
+    const d = this.getDeck(id);
+    this.stopDeckSource(d);
+    d.track = null;
+    d.trackIndex = -1;
+    d.buffer = null;
+    d.offsetSec = 0;
+    d.playing = false;
+    d.eq.loopBeats = 0;
+    d.freeLoop = false;
+    this.updateMediaPosition();
     this.notify();
   }
 
@@ -507,7 +546,10 @@ export class LiveDjPlayer {
   }
 
   /** Führt einen echten Live-Web-Audio-Übergang von activeDeck zum anderen Deck aus! */
-  private triggerTransitionTo(nextIndex: number): void {
+  private triggerTransitionTo(
+    nextIndex: number,
+    override?: { durSec?: number; type?: TransitionType },
+  ): void {
     if (nextIndex < 0 || nextIndex >= this.playlist.length) return;
     const ctx = this.ensureGraph();
     const fromId = this.activeDeck;
@@ -518,11 +560,13 @@ export class LiveDjPlayer {
     const inTrack = this.playlist[nextIndex];
     if (!outTrack) { this.playTrack(nextIndex); return; }
 
-    const type: TransitionType = outTrack.transitionOut ?? "equal_power";
+    const type: TransitionType = override?.type ?? outTrack.transitionOut ?? "equal_power";
     const remaining = Math.max(1.2, (outTrack.audibleEndSec ?? outTrack.duration) - this.deckPosition(fromDeck));
-    const dur = type === "hard_cut"
-      ? 0.25
-      : Math.max(1.5, Math.min(outTrack.transitionSec || 6, remaining, inTrack.duration * 0.45));
+    const dur = override?.durSec != null
+      ? Math.max(0.5, override.durSec)
+      : type === "hard_cut"
+        ? 0.25
+        : Math.max(1.5, Math.min(outTrack.transitionSec || 6, remaining, inTrack.duration * 0.45));
 
     this.transitioning = true;
     this.transitionType = type;
@@ -625,6 +669,22 @@ export class LiveDjPlayer {
     }
 
     this.notify();
+  }
+
+  /**
+   * P6: zeitgesteuerte Live-XF-Rampe auf Knopfdruck – rampenweise
+   * Crossfade-Übergang über `durSec` mit beliebigem Typ, OHNE Auto-DJ
+   * (gleicher Kurven-/Automationsteil wie der Auto-DJ-Trigger).
+   */
+  startLiveTransition(nextIndex: number, durSec?: number, type?: TransitionType): void {
+    this.triggerTransitionTo(nextIndex, { durSec, type });
+  }
+
+  /** P6: XF-Rampe auf Knopfdruck auf den NÄCHSTEN Track (gleiche Wahl wie triggerTransitionNow). */
+  startLiveTransitionNow(durSec?: number, type?: TransitionType): void {
+    if (this.transitioning) return;
+    const nextIdx = this.pickNextIndex();
+    if (nextIdx >= 0) this.triggerTransitionTo(nextIdx, { durSec, type });
   }
 
   private triggerLiveNoiseRiser(ctx: AudioContext, dur: number): void {
@@ -737,6 +797,7 @@ export class LiveDjPlayer {
       masterBus.setEchoBpm(track.bpm);
     } else {
       this.stopDeckSource(d);
+      if (d.track !== track) d.customCues = []; // Track-Wechsel → eigene Cues zurücksetzen
       d.track = track;
       d.trackIndex = trackIndex;
       d.offsetSec = start;
@@ -758,6 +819,7 @@ export class LiveDjPlayer {
       const fallbackIdx = id === "B" && this.playlist.length > 1 ? 1 : 0;
       this.startDeck(d, fallbackIdx, this.playlist[fallbackIdx].audibleStartSec ?? 0);
     }
+    this.updateMediaPosition(); // P2.6: MediaSession-Zustand nach Play/Pause
   }
 
   /** Seek für ein einzelnes Deck. */
@@ -767,6 +829,27 @@ export class LiveDjPlayer {
     const clamped = Math.max(0, Math.min(d.track.duration - 0.05, sec));
     if (d.playing) this.startDeck(d, d.trackIndex, clamped);
     else { d.offsetSec = clamped; this.notify(); }
+    this.updateMediaPosition();
+  }
+
+  /** Eigener Cue am aktuellen Deck-Punkt (oder explizit sec) – wird sortiert und nummeriert. */
+  addCustomCue(id: DeckId, sec?: number): void {
+    const d = this.getDeck(id);
+    if (!d.track) return;
+    const at = Math.max(0, Math.min(d.track.duration - 0.05, sec ?? this.deckPosition(d)));
+    d.customCues.push({ label: `Cue ${d.customCues.length + 1}`, timeSec: at });
+    d.customCues.sort((a, b) => a.timeSec - b.timeSec);
+    d.customCues.forEach((c, i) => { c.label = `Cue ${i + 1}`; });
+    this.notify();
+  }
+
+  /** Eigenen Cue entfernen (Index nach Snapshot-Reihenfolge) und Nummerierung angleichen. */
+  removeCustomCue(id: DeckId, idx: number): void {
+    const d = this.getDeck(id);
+    if (idx < 0 || idx >= d.customCues.length) return;
+    d.customCues.splice(idx, 1);
+    d.customCues.forEach((c, i) => { c.label = `Cue ${i + 1}`; });
+    this.notify();
   }
 
   /** Beat-Sync: passt die Abspielgeschwindigkeit des Decks an das BPM des anderen Decks an. */
@@ -873,8 +956,10 @@ export class LiveDjPlayer {
     if (!d.src || !d.track) return;
     if (d.eq.loopBeats === 0) {
       d.src.loop = false;
+      d.freeLoop = false; // Beat-Loop „aus“ beendet auch die freie Region
       return;
     }
+    d.freeLoop = false; // fester Beat-Loop ersetzt die freie Region
     const pos = this.deckPosition(d);
     const beatSec = d.track.bpm > 30 ? 60 / d.track.bpm : 0.5;
     const len = beatSec * d.eq.loopBeats;
@@ -919,6 +1004,82 @@ export class LiveDjPlayer {
     if (!d.src || !d.src.loop) return false;
     this.seekDeck(id, d.src.loopStart);
     return true;
+  }
+
+  /**
+   * P3: frei definierbare Loop-Region (Audit §5) – Start/Ende in
+   * Sekunden, ersetzt den festen Beat-Loop; min. 0.1 s.
+   */
+  setLoopRegion(id: DeckId, startSec: number, endSec: number): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.src || !d.track) return;
+    const lo = Math.max(0, Math.min(startSec, endSec));
+    const hi = Math.min(d.track.duration, Math.max(startSec, endSec));
+    if (hi - lo < 0.1) return;
+    d.src.loopStart = lo;
+    d.src.loopEnd = hi;
+    d.src.loop = true;
+    d.eq.loopBeats = 0;
+    d.freeLoop = true;
+    this.notify();
+  }
+
+  /** P3: freie Loop-Region aufheben. */
+  clearLoopRegion(id: DeckId): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.src) return;
+    d.src.loop = false;
+    d.freeLoop = false;
+    this.notify();
+  }
+
+  /**
+   * P4: Abspielrate direkt setzen (PracticePassage-Tempo-Rampe).
+   * Position wird vor dem Wechsel gesichert, Rate weich angefahren.
+   */
+  setDeckRate(id: DeckId, rate: number): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.track || !Number.isFinite(rate) || rate <= 0) return;
+    const r = Math.max(0.25, Math.min(4, rate));
+    if (this.ctx && d.playing && d.src) {
+      const now = this.ctx.currentTime;
+      d.offsetSec = this.deckPosition(d);
+      d.startedAtCtx = now;
+      d.rate = r;
+      d.src.playbackRate.setTargetAtTime(r, now, 0.05);
+    } else {
+      d.rate = r;
+    }
+    this.notify();
+  }
+
+  /** P4: Rate auf den Track-Basiswert (Key/Tempo-Korrektur) zurücksetzen. */
+  resetDeckRate(id: DeckId): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!d.track) return;
+    const base = this.calcTrackRate(d.track);
+    if (this.ctx && d.playing && d.src) {
+      const now = this.ctx.currentTime;
+      d.offsetSec = this.deckPosition(d);
+      d.startedAtCtx = now;
+      d.rate = base;
+      d.src.playbackRate.setTargetAtTime(base, now, 0.05);
+    } else {
+      d.rate = base;
+    }
+    this.notify();
+  }
+
+  /** P4: sanfter Aus-Fade des Decks über `durSec` (PracticePassage-Auto-Stopp). */
+  fadeDeckOut(id: DeckId, durSec: number): void {
+    const d = id === "A" ? this.deckA : this.deckB;
+    if (!this.ctx || !d.faderGain || !d.playing) return;
+    const now = this.ctx.currentTime;
+    const g = d.faderGain.gain;
+    const dur = Math.max(0.1, durSec);
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(Math.max(0.0001, g.value), now);
+    g.linearRampToValueAtTime(0.0001, now + dur);
   }
 
   /** Echtzeit-Stereo-Pegel (0..1) direkt vom gemeinsamen Unified Master Bus. */
@@ -998,6 +1159,19 @@ export class LiveDjPlayer {
     } catch { /* ignore */ }
   }
 
+  /** Fortschritt für Media-Controls (P2.6): duration/position/playbackRate. */
+  private updateMediaPosition(): void {
+    const ms = typeof navigator !== "undefined" && "mediaSession" in navigator ? navigator.mediaSession : null;
+    if (!ms || typeof ms.setPositionState !== "function") return;
+    try {
+      const d = this.getDeck("A");
+      const track = d.track ?? this.getDeck("B").track;
+      if (!track || track.duration <= 0) return;
+      const pos = Math.min(track.duration, Math.max(0, d.offsetSec || 0));
+      ms.setPositionState({ duration: track.duration, position: pos, playbackRate: d.rate || 1 });
+    } catch { /* Browser-Unterschiede ignorieren */ }
+  }
+
   getSnapshot(): LiveDjSnapshot {
     const snap = (d: InternalDeck): DeckSnapshot => ({
       trackId: d.track?.id ?? null,
@@ -1012,6 +1186,7 @@ export class LiveDjPlayer {
       playing: d.playing,
       eq: { ...d.eq },
       cues: d.track?.cuePoints ?? [],
+      customCues: d.customCues.map((c) => ({ ...c })),
       peaks: this.getPeaks(d.track),
       loopStart: d.src?.loop ? d.src.loopStart : 0,
       loopEnd: d.src?.loop ? d.src.loopEnd : 0,

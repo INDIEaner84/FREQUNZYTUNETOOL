@@ -108,9 +108,11 @@ describe("Universal Contextual Tooltip & Help Registry (3 Ebenen + Coverage)", (
 });
 
 describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interaktionen", () => {
-  it("unterstützt alle 12 Themes (6 globale Engine-Themes + 6 Studio-Klassik) ohne Fehler beim Durchschalten", () => {
+  it("unterstützt alle 20 Themes (14 globale Engine-Themes + 6 Studio-Klassik) ohne Fehler beim Durchschalten", () => {
     expect(THEMES.map((t) => t.id)).toEqual([
       "retro-lcd", "amber-studio", "cyber-synth", "analog-pro", "vintage-hifi", "minimal-oled",
+      "dusty-analog", "vintage-broadcast", "tape-decay", "analog-labor", "industrial-audio", "forgotten-90s",
+      "valve-glow", "flip-clock",
       "noir", "graphite", "midnight", "aurora", "vinyl", "light",
     ]);
     expect(THEMES.find((t) => t.id === "light")?.isLight).toBe(true);
@@ -120,7 +122,7 @@ describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interakti
       cycleTheme();
       visited.add(getState().settings.theme);
     }
-    expect(visited.size).toBe(12);
+    expect(visited.size).toBe(20);
   });
 
   it("steuert Hilfe-Tiefe, Reduced Motion und Feel-Control-Zähler konsistent im Store", () => {
@@ -143,13 +145,15 @@ describe("Studio Generation 3 – Themes, Reduced Motion, Navigation & Interakti
     expect(getState().feelCounts).toEqual({});
   });
 
-  it("gliedert alle 11 Pro-Ansichten logisch in 4 Navigationsgruppen", () => {
-    expect(PRO_NAV_GROUPS.length).toBe(4);
+  it("gliedert alle 15 Pro-Ansichten logisch in 5 Navigationsgruppen (inkl. Kreativ, Jam & Piano Roll)", () => {
+    expect(PRO_NAV_GROUPS.length).toBe(5);
     const allIds = PRO_NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
-    expect(allIds.length).toBe(11);
+    expect(allIds.length).toBe(15); // 12 klassisch + EAI + Creative/Jam + Piano Roll
     expect(allIds).toContain("hilfe");
     expect(allIds).toContain("presets");
     expect(allIds).toContain("mastering");
+    expect(allIds).toContain("capture");
+    expect(allIds).toContain("roll");
   });
 });
 
