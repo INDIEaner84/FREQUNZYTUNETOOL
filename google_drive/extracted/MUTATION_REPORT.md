@@ -4,7 +4,7 @@ Erzeugt von `tools/mutation-check.mjs` (deterministisch, ohne Netzwerk/Dev-Abhä
 Jede Mutation entfernt genau eine reparierte Regel; „getötet" heißt, dass ein echter
 Unit-/Integrations-/E2E-Test rot wurde.
 
-**Mutations-Score: 100 % (29/29 getötet)**
+**Mutations-Score: 100 % (33/33 getötet)**
 
 Keine überlebenden Mutanten.
 
@@ -38,6 +38,10 @@ Keine überlebenden Mutanten.
 | CONTEXT-GATE | E | Context wird auch während Aufnahme angehalten | `src/lib/audio/render.ts` | ✅ getötet |
 | DEVICE-LOST | E | verschwundenes Cue-Gerät bleibt als gültig stehen | `src/lib/audio/outputs.ts` | ✅ getötet |
 | THROTTLE-OFF | E | Store-Drossel lässt jedes Update durch | `src/lib/audio/liveDj.ts` | ✅ getötet |
+| PROJECT-AUDIO-DROP | F | Projekt speichert Audiodaten nur noch als leeren Puffer | `src/lib/store.ts` | ✅ getötet |
+| PROJECT-OPEN-NOAUDIO | F | Projekt öffnen ignoriert gespeicherte Audiodaten | `src/lib/store.ts` | ✅ getötet |
+| PRESET-IMPORT-DROP | F | Preset-Import übernimmt die Datei nicht in den Zustand | `src/lib/store.ts` | ✅ getötet |
+| SESSION-POS-RESET | F | Party-Session startet immer bei Position 0 | `src/lib/store.ts` | ✅ getötet |
 | E2E-STALE | D | Ergebnis landet nach Trackwechsel am falschen Titel | `src/lib/store.ts` | ✅ getötet |
 
 Reproduktion:

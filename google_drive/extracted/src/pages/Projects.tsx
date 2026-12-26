@@ -139,7 +139,7 @@ export default function Projects() {
               if (!confirmClear) { setConfirmClear(true); setTimeout(() => setConfirmClear(false), 3500); return; }
               void idb.clearAll().then(async () => { await refreshProjects(); setConfirmClear(false); });
             }}>
-              <Icon name="trash" size={13} /> {confirmClear ? "Wirklich alles löschen?" : "Alle lokalen Daten löschen"}
+              <Icon name="trash" size={13} /> {confirmClear ? tr("Wirklich alles löschen?") : tr("Alle lokalen Daten löschen")}
             </Btn>
           </div>
         </div>

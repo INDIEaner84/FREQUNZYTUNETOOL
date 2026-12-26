@@ -401,6 +401,8 @@ export const EN: Record<string, string> = {
   "MUSCAL_ARCHITECTURE_AUDIT.md": "MUSCAL_ARCHITECTURE_AUDIT.md",
   "Mastern": "Master",
   "Mix als WAV": "Mix as WAV",
+  "Mix aufnehmen": "Record mix",
+  "REC": "REC",
   "Mix-Dramaturgie Energiekurve": "Mix dramaturgy energy curve",
   "Neu berechnen": "Recompute",
   "Play": "Play",
@@ -521,6 +523,8 @@ export const EN: Record<string, string> = {
   "Aktivieren": "Activate",
   "Alle Analysewerte dieser App entstehen aus echten Messungen am importierten Signal. Die Anwendung behauptet niemals ein „fehlerfreies Master“, ohne dass die Post-Render-Messung (QA) tatsächlich durchgeführt wurde.":
     "Every analysis value in this app comes from real measurements of the imported signal. The application never claims a “flawless master” without the post-render measurement (QA) actually having been performed.",
+  "Alle lokalen Daten löschen": "Delete all local data",
+  "Wirklich alles löschen?": "Really delete everything?",
   "Alle lokalen Kernfunktionen aktiv.": "All local core functions active.",
   "Animationen & Bewegung (Accessibility)": "Animations & motion (accessibility)",
   "App installieren": "Install app",

@@ -159,6 +159,38 @@ Mutationen **19/19 (100 %)** · i18n **909 / 909 (100 %)** · Build
 
 ---
 
+## 4d. E2E- & Verdrahtungstests (2026-12-26)
+
+Auftrag: „alles end to end testen und verdrahten“ – nicht nur einzelne
+Funktionen, sondern der Weg **Bedienelement → Store-Aktion → Zustand/Persistenz**.
+
+| Datei | Tests | Was sie beweisen |
+|---|---|---|
+| `src/lib/__tests__/persistence.e2e.test.ts` | 6 | Projekt-Roundtrip **mit** Audio (gleicher Titel, gleiche Samplerate, gleiche Kanal-Länge, gleicher LUFS) und **ohne** Audio (Einstellungen kommen zurück, Warnung erscheint), Projekt löschen, Preset speichern → löschen → aus JSON importieren (inkl. Profil/Intensität und Fehlerpfad bei kaputtem JSON), Party-Session speichern → wiederherstellen (Position > 10 s) → löschen |
+| `src/lib/__tests__/uiWiring.test.ts` | 25 | alle 14 Seiten rendern mit echten Store-Daten; Klick-Matrix ändert nachweislich den Store (Auto-DJ, Auto-Normalisierung, Mono-Check an/aus, Theme-Karte, Preset speichern, Projekt speichern in IndexedDB, Aufnahme starten/stoppen, Analysebericht-Download); Workspace-Tabs (MUSIK/DJ MIX/PRO) und Pro-Sidebar navigieren; Track und Playlist überleben den Wechsel |
+| `src/lib/__tests__/support/domHarness.ts` | – | **eine** gemeinsame jsdom-Konfiguration (Canvas ohne Kontext, `ResizeObserver`/`matchMedia`-Stubs, Download-Protokoll über `<a download>`, `FakeAudioContext`) – `pages.render.test.ts` nutzt sie jetzt statt eines eigenen Bootstraps |
+| `src/lib/__tests__/pages.render.test.ts` | 2 | auf den gemeinsamen Harness umgestellt (vorher ~140 Zeilen doppelter Bootstrap) |
+
+Mutationsprüfung um vier Persistenz-Mutanten erweitert (jetzt **33/33 getötet**):
+`PROJECT-AUDIO-DROP`, `PROJECT-OPEN-NOAUDIO`, `PRESET-IMPORT-DROP`,
+`SESSION-POS-RESET` – jeder wird von `persistence.e2e.test.ts` rot.
+
+Dabei gefundene und behobene echte Lücke: zwei Bedienelemente zeigten im
+EN-Modus weiter deutschen Text, weil sie nicht durch `tr()` liefen
+(„Alle lokalen Daten löschen“ in `Projects.tsx`, „Mix aufnehmen“ in
+`PartyMode.tsx`). Beide gewrappt, `src/i18n/en.ts` ergänzt → 952/952.
+
+Grenzen (ehrlich): jsdom, **kein** echter Browser, **keine** Audio-Hardware,
+kein Pixel-/Layout-Test. IndexedDB ist `fake-indexeddb`, `localStorage` ein
+In-Memory-Objekt; die Persistenz-Semantik (structured clone, Transaktionen) wird
+nachgebildet, die Browser-Implementierung selbst nicht geprüft.
+
+Messstand danach: `tsc` 0 · **370 Tests / 40 Dateien** grün · Mutationen
+**33/33 (100 %)** · i18n **952 / 952 (100 %)** · Build
+`dist/index.html` 1.350,17 kB (gzip 483,23 kB) · `npm run verify` grün.
+
+---
+
 ## 5. Was jetzt noch zu tun ist (externe Schritte, kein Code)
 
 | Schritt | Wo | Wirkung |

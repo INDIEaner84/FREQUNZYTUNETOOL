@@ -302,7 +302,7 @@ export default function PartyMode() {
           <Btn kind={app.recording ? "danger" : "default"} onClick={toggleLiveRecording}
             title={tr("Schneidet den kompletten Live-Mix verlustfrei als 24-bit WAV mit")}>
             <span className={`w-2 h-2 rounded-full ${app.recording ? "bg-rd animate-pulse" : "bg-rd/70"}`} />
-            {app.recording ? `REC ${fmtTimeShort(recSec)} · Stopp` : "Mix aufnehmen"}
+            {app.recording ? `${tr("REC")} ${fmtTimeShort(recSec)} · ${tr("Stopp")}` : tr("Mix aufnehmen")}
           </Btn>
 
           <Btn kind="ghost" onClick={() => setShowSessions(!showSessions)}>
