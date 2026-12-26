@@ -153,7 +153,7 @@ export default function Analysis() {
                       <span className="text-[10px] text-dim uppercase tracking-wider">{f.category}</span>
                       <span className={`text-[10px] num px-1.5 py-px rounded border ${f.certainty === "sicher" ? "border-[#2c6b49] text-grn" : "border-[#33507a] text-blu"}`}>{f.certainty}</span>
                       <span className={`text-[10px] num px-1.5 py-px rounded border ${f.fixableInMastering ? "border-[#6e5a24] text-amber" : "border-[#77303a] text-rd"}`}>
-                        {f.fixableInMastering ? "im Mastering korrigierbar" : "Mix-Revision nötig"}
+                        {f.fixableInMastering ? "im Mastering korrigierbar" : tr("Mix-Revision nötig")}
                       </span>
                     </div>
                     <div className="text-[11.5px] text-mut mt-0.5 leading-relaxed">

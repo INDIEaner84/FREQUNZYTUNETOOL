@@ -114,21 +114,21 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
 const ALL_PRO_NAV: NavItemDef[] = PRO_NAV_GROUPS.flatMap((g) => g.items);
 
 const TITLES: Record<PageId, [string, string]> = {
-  roll: ["Piano Roll", "Notenraster über deine Patterns – neue Version pro Klick, nie überschrieben"],
-  academy: ["Academy", "Übungskatalog · Beat-Timing · Tonhöhe · Sequenz – bestehende Engine, Fortschritt im Song"],
+  roll: ["Piano Roll", tr("Notenraster über deine Patterns – neue Version pro Klick, nie überschrieben")],
+  academy: ["Academy", tr("Übungskatalog · Beat-Timing · Tonhöhe · Sequenz – bestehende Engine, Fortschritt im Song")],
   ueben: ["Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI"],
   studio: ["Mastering Studio", "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA"],
   analyse: ["Audio Intelligence & Stereo Lab", "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse"],
   musik: ["Music Intelligence (MICA)", "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI"],
   capture: ["External Audio Capture (EAI)", "Digitaler Tab-Loopback · Live-Intelligence · Track-Registry & WAV-Export (16/24/32)"],
-  creative: ["Kreativ Studio", "Loops · Keyboard · Rhythmustrainer · Frequency Playground – jetzt als PRO-Tab"],
+  creative: ["Kreativ Studio", tr("Loops · Keyboard · Rhythmustrainer · Frequency Playground – jetzt als PRO-Tab")],
   jam: ["Jam Machine", "Akkord-Engine, Progressionen & Instrumente – eigene PRO-Ansicht"],
   tuning: ["Präzisions-Tuning & Brainwave Studio", "Kammerton-Analyse · 64-Tap Sinc / WSOLA · Isochron, Binaural & Hemi-Sync"],
   mastering: ["Mastering Desk", "Vollständige DSP-Kette · Spektrum Vorher/Nachher · Gain Reduction · Regelprotokoll"],
   referenz: ["Reference Matching", "Kontrollierte Annäherung an einen Referenztrack – begrenzt & dokumentiert"],
   playlist: ["Bibliothek, Mix-Komposition & DJ-Mixdown", "Auto-432-Hz · Camelot · Dramaturgie · 8 Übergänge · WAV + Cue-Sheet"],
   presets: ["Presets & Mastering-Ketten", "Gespeicherte DSP-Ketten · Export/Import (JSON) · Profilübersicht"],
-  projekte: ["Projekte, Party-Sessions & Speicher", "Lokale Projektverwaltung (IndexedDB) – kein Upload"],
+  projekte: ["Projekte, Party-Sessions & Speicher", tr("Lokale Projektverwaltung (IndexedDB) – kein Upload")],
   einstellungen: ["Einstellungen, Themes, Audio-Geräte & Open Source", "6 Themes · Hilfe-Tiefe · Reduced Motion · Ausgabegerät · Lizenz-Matrix"],
   hilfe: ["Help Center, Parameter-Enzyklopädie & Lernmodus", "3 Erklärungsebenen (Beginner · Advanced · Engineering) · 100 % Parameter-Coverage"],
 };

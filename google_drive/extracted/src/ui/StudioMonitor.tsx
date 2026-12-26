@@ -139,7 +139,7 @@ export function StudioMonitor() {
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.getRegistration().then((reg) => {
         if (disposed) return;
-        setData((prev) => ({ ...prev, swState: reg ? (reg.active ? "aktiv (Offline-Shell)" : "registriert") : "nicht registriert" }));
+        setData((prev) => ({ ...prev, swState: reg ? (reg.active ? tr("aktiv (Offline-Shell)") : tr("registriert")) : tr("nicht registriert") }));
       }).catch(() => setData((prev) => ({ ...prev, swState: "nicht verfügbar" })));
     }
     if (typeof navigator !== "undefined" && navigator.storage?.persisted) {
@@ -154,7 +154,7 @@ export function StudioMonitor() {
   }, [open]);
 
   const frameBudgetPct = Math.min(100, (data.frameMs / 16.667) * 100);
-  const loadLabel = data.frameMs > 28 ? { text: "hoch", cls: "text-rd" } : data.frameMs > 18 ? { text: "erhöht", cls: "text-amber" } : { text: "flüssig", cls: "text-grn" };
+  const loadLabel = data.frameMs > 28 ? { text: tr("hoch"), cls: "text-rd" } : data.frameMs > 18 ? { text: tr("erhöht"), cls: "text-amber" } : { text: tr("flüssig"), cls: "text-grn" };
 
   return (
     <>
@@ -203,7 +203,7 @@ export function StudioMonitor() {
               <div className="rounded border border-line bg-panel2 px-2 py-1.5">
                 <div className="text-[9px] uppercase tracking-wider text-dim">{tr("AudioWorklet")}</div>
                 <div className={`num font-semibold ${data.workletSupported ? "text-grn" : "text-amber"}`}>
-                  {data.workletSupported ? "verfügbar" : "Fallback"}
+                  {data.workletSupported ? tr("verfügbar") : tr("Fallback")}
                 </div>
               </div>
             </div>
@@ -245,11 +245,11 @@ export function StudioMonitor() {
             <div className="rounded border border-line bg-panel2 px-2 py-1.5 grid gap-0.5">
               <div className="flex justify-between gap-2">
                 <span className="text-mut">{tr("Echtzeit-Quellen")}</span>
-                <span className="num text-ink text-right">{data.activeSources.length > 0 ? data.activeSources.join(" · ") : "keine"}</span>
+                <span className="num text-ink text-right">{data.activeSources.length > 0 ? data.activeSources.join(" · ") : tr("keine")}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-mut">{tr("Session-Recorder")}</span>
-                <span className={`num ${data.recording ? "text-rd font-semibold" : "text-dim"}`}>{data.recording ? "● nimmt auf" : "inaktiv (AudioWorklet bereit)"}</span>
+                <span className={`num ${data.recording ? "text-rd font-semibold" : "text-dim"}`}>{data.recording ? tr("● nimmt auf") : "inaktiv (AudioWorklet bereit)"}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-mut">{tr("Offline-Kette (Render)")}</span>
@@ -263,7 +263,7 @@ export function StudioMonitor() {
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-mut">{tr("Analysen / MICA")}</span>
-                <span className="num text-right text-ink">{app.analyzing ? "läuft …" : app.track?.music ? "Profil vorhanden" : "kein Profil"}</span>
+                <span className="num text-right text-ink">{app.analyzing ? tr("läuft …") : app.track?.music ? tr("Profil vorhanden") : tr("kein Profil")}</span>
               </div>
             </div>
 

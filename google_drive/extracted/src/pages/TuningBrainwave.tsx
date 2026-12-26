@@ -337,7 +337,7 @@ export default function TuningBrainwave() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] font-semibold text-ink">{pr.name}</span>
                     <span className={`num text-[9px] px-1.5 py-px rounded border ${pr.headphonesRequired ? "border-[#33507a] text-blu" : "border-[#2c6b49] text-grn"}`}>
-                      {pr.headphonesRequired ? "Kopfhörer" : "Lautsprecher OK"}
+                      {pr.headphonesRequired ? tr("Kopfhörer") : tr("Lautsprecher OK")}
                     </span>
                   </div>
                   <div className="num text-[10px] text-teal mt-0.5">{pr.band}</div>

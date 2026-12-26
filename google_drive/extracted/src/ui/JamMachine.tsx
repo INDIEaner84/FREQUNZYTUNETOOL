@@ -248,7 +248,7 @@ export default function JamMachine() {
     setPlayIdx(-1);
   };
   const startLoop = () => {
-    if (prog.length === 0) { toast("Füge zuerst Akkorde zur Progression hinzu.", "warn"); return; }
+    if (prog.length === 0) { toast(tr("Füge zuerst Akkorde zur Progression hinzu."), "warn"); return; }
     stopLoop();
     if (metroOn) { metronome.setBpm(bpm); metronome.start(); }
     const barMs = (60 / bpm) * 1000 * 4; // 4/4
@@ -326,7 +326,7 @@ export default function JamMachine() {
           const inCh = activeMidis.includes(midi);
           const inSc = isMidiInScale(midi, rootPc, scale);
           setDetected(midi);
-          setLastNote(`${noteName(midi)} (${f.toFixed(1)} Hz) · ${inCh ? "im Akkord ✓" : inSc ? "Skalenton ✓" : "außerhalb"}`);
+          setLastNote(`${noteName(midi)} (${f.toFixed(1)} Hz) · ${inCh ? "im Akkord ✓" : inSc ? "Skalenton ✓" : tr("außerhalb")}`);
         }
         micRaf.current = requestAnimationFrame(loop);
       };
@@ -370,14 +370,14 @@ export default function JamMachine() {
     setRootPc(j.rootPc); setScale(j.scale as ScaleId); setBpm(j.bpm); setOctave(j.octave);
     setProg(j.prog); setActiveChord(j.activeChord); setCells(j.cells);
   };
-  const saveClientId = () => { driveSetClientId(clientId); setDriveLinked(driveIsConfigured()); toast(driveIsConfigured() ? "Client-ID gespeichert." : "Client-ID gelöscht.", "ok"); };
+  const saveClientId = () => { driveSetClientId(clientId); setDriveLinked(driveIsConfigured()); toast(driveIsConfigured() ? "Client-ID gespeichert." : tr("Client-ID gelöscht."), "ok"); };
   const refreshRemote = async () => {
     try { setDriveBusy(true); setRemoteJams(await listRemote()); }
     catch (e) { toast(`Drive-Liste fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err"); }
     finally { setDriveBusy(false); }
   };
   const driveSignIn = async () => {
-    try { setDriveBusy(true); await driveConnect(); toast("Mit Google Drive verbunden.", "ok"); await refreshRemote(); }
+    try { setDriveBusy(true); await driveConnect(); toast(tr("Mit Google Drive verbunden."), "ok"); await refreshRemote(); }
     catch (e) { toast(`Verbindung fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err"); }
     finally { setDriveBusy(false); }
   };
@@ -386,7 +386,7 @@ export default function JamMachine() {
     try {
       setDriveBusy(true);
       const result = await uploadJam(jam);
-      toast(result === "updated" ? "Jam im Drive aktualisiert (kein Doppel-Eintrag)." : "Jam zu Google Drive hochgeladen.", "ok");
+      toast(result === "updated" ? tr("Jam im Drive aktualisiert (kein Doppel-Eintrag).") : tr("Jam zu Google Drive hochgeladen."), "ok");
       await refreshRemote();
     }
     catch (e) {
@@ -409,8 +409,8 @@ export default function JamMachine() {
   };
   const onImportFile = async (file: File | undefined) => {
     if (!file) return;
-    try { applyJam(parseJamJson(await file.text())); toast("Jam aus Datei geladen.", "ok"); }
-    catch { toast("Datei ungültig (kein Jam-JSON).", "warn"); }
+    try { applyJam(parseJamJson(await file.text())); toast(tr("Jam aus Datei geladen."), "ok"); }
+    catch { toast(tr("Datei ungültig (kein Jam-JSON)."), "warn"); }
   };
 
   /* Klaviatur-Ableitungen */
@@ -447,7 +447,7 @@ export default function JamMachine() {
       </div>
       <button type="button" onClick={() => void toggleMic()}
         className={`num text-[10px] px-2 h-6 rounded border ml-auto ${micOn ? "border-teal bg-[#112826] text-teal" : "border-line text-mut bg-bg hover:text-ink"}`}>
-        Gitarre (Mikro) {micOn ? "AN" : "AUS"}
+        Gitarre (Mikro) {micOn ? tr("AN") : tr("AUS")}
       </button>
     </div>
   );
@@ -546,7 +546,7 @@ export default function JamMachine() {
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => { setMetroOn((m) => { const nm = !m; if (nm) { metronome.setBpm(bpm); metronome.start(); } else metronome.stop(); return nm; })}}
               className={`num text-[10px] px-2 h-6 rounded border ${metroOn ? "border-amber bg-[#2e2512] text-amber" : "border-line text-mut bg-bg"}`}>
-              Metronom {metroOn ? "AN" : "AUS"}
+              Metronom {metroOn ? tr("AN") : tr("AUS")}
             </button>
             <Btn kind={playIdx >= 0 ? "danger" : "primary"} onClick={() => (playIdx >= 0 ? stopLoop() : startLoop())}>
               <Icon name={playIdx >= 0 ? "stop" : "play"} size={12} /> {playIdx >= 0 ? "Stopp" : "Jammen"}
@@ -690,7 +690,7 @@ export default function JamMachine() {
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Btn kind={seqStep >= 0 ? "danger" : "primary"} onClick={() => (seqStep >= 0 ? stopSeq() : startSeq())}>
-              <Icon name={seqStep >= 0 ? "stop" : "play"} size={12} /> {seqStep >= 0 ? "Stopp" : "Abspielen"}
+              <Icon name={seqStep >= 0 ? "stop" : "play"} size={12} /> {seqStep >= 0 ? tr("Stopp") : tr("Abspielen")}
             </Btn>
             <Btn kind="ghost" onClick={() => { stopSeq(); setCells({}); }}><Icon name="trash" size={12} /> {tr("Leeren")}</Btn>
           </div>
@@ -790,7 +790,7 @@ export default function JamMachine() {
               <Btn kind="ghost" onClick={saveClientId}>{tr("Speichern")}</Btn>
               {driveLinked ? (
                 <Btn kind="primary" disabled={driveBusy} onClick={() => void driveSignIn()}>
-                  <Icon name="layers" size={12} /> {driveBusy ? "…" : "Mit Drive verbinden"}
+                  <Icon name="layers" size={12} /> {driveBusy ? "…" : tr("Mit Drive verbinden")}
                 </Btn>
               ) : (
                 <span className="text-[10px] text-mut">{tr("Client-ID nötig (siehe Hinweis unten)")}</span>

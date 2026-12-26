@@ -233,7 +233,7 @@ export function DeckWaveform({
       } else {
         ctx.fillStyle = tcolor("dim");
         ctx.font = "10.5px JetBrains Mono, monospace";
-        ctx.fillText("Kein Track geladen", 10, mid + 3);
+        ctx.fillText(tr("Kein Track geladen"), 10, mid + 3);
       }
 
       if (duration > 0) {

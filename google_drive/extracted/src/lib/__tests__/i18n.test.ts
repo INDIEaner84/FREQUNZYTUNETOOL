@@ -96,6 +96,11 @@ describe("i18n (DE/EN)", () => {
       "DJ MIX", "PRO", "External Audio", "Jam Machine",
       "Kreativ & Jam", "Kreativ Studio", "Master · QA · Kreativ · Jam",
       "Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI",
+      // Deck-Bezeichner (intern, identisch in beiden Sprachen)
+      "A", "B",
+      // Antwortoptionen des Klangquellen-Quizzes: interner Wert, Anzeige via tr(o)
+      "Flächen / Pads", "Schlagzeug / Percussion",
+      "Harmonisches Instrument (Keys/Gitarre/Synth)", "Gesang (unklar)",
     ]);
     const used = new Set(trKeys().map(({ key }) => key));
     const orphans = Object.keys(EN).filter((key) => !used.has(key) && !DYNAMIC.has(key));

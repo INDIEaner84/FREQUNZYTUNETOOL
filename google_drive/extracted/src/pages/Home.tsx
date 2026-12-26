@@ -139,7 +139,7 @@ export default function Home() {
           <div className="vst-lcd px-3.5 py-2.5 grid gap-1.5 min-w-0">
             <div className="flex items-baseline gap-3 relative z-10">
               <span className="text-[13px] sm:text-[15px] font-bold truncate">
-                {heroTrack ? heroTrack.name.replace(/\.[^.]+$/, "") : "— keine musik —"}
+                {heroTrack ? heroTrack.name.replace(/\.[^.]+$/, "") : tr("— keine musik —")}
               </span>
               <span className="ml-auto num text-[11px] shrink-0">
                 {fmtTimeShort(posSec)} / {fmtTimeShort(duration)}
@@ -175,7 +175,7 @@ export default function Home() {
           <button type="button" className="vst-tbtn" onClick={djPrev} aria-label={tr("Vorheriger Track")}>
             <Icon name="prev" size={15} />
           </button>
-          <button type="button" className="vst-tbtn primary" onClick={djTogglePlay} aria-label={isPlaying ? "Pause" : "Abspielen"}>
+          <button type="button" className="vst-tbtn primary" onClick={djTogglePlay} aria-label={isPlaying ? tr("Pause") : tr("Abspielen")}>
             <Icon name={isPlaying ? "pause" : "play"} size={20} />
           </button>
           <button type="button" className="vst-tbtn" onClick={djNext} aria-label={tr("Nächster Track")}>
@@ -262,8 +262,8 @@ export default function Home() {
               visibleTracks.length === 0 ? (
                 <p className="text-[12px] text-mut px-2 py-6 text-center">
                   {tracks.length === 0
-                    ? "Playlist leer – starte Titel aus der Musikbibliothek."
-                    : "Kein Treffer für diesen Filter."}
+                    ? tr("Playlist leer – starte Titel aus der Musikbibliothek.")
+                    : tr("Kein Treffer für diesen Filter.")}
                 </p>
               ) : (
                 visibleTracks.map((t, i) => {
@@ -322,7 +322,7 @@ export default function Home() {
                           style={{ background: "#0b0e13", color: "var(--vst-lcd-dim)" }}>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span> {tr("Analyse:")} <b style={{ color: "var(--vst-lcd)" }}>
-                                {intel.analysis.status === "full" ? "vollständig" : intel.analysis.status === "partial" ? "teilweise" : "keine"}
+                                {intel.analysis.status === "full" ? tr("vollständig") : intel.analysis.status === "partial" ? tr("teilweise") : tr("keine")}
                               </b>
                             </span>
                             <EvidenceBadge source="measured" confidence={intel.analysis.bpm?.confidence ?? null} label={tr("BPM")} />
@@ -427,8 +427,8 @@ export default function Home() {
             {filtered.length === 0 ? (
               <p className="text-[12px] text-mut px-2 py-6 text-center">
                 {tracks.length === 0
-                  ? "Noch keine Musik – über das + hinzufügen oder Dateien hierher ziehen."
-                  : "Kein Treffer."}
+                  ? tr("Noch keine Musik – über das + hinzufügen oder Dateien hierher ziehen.")
+                  : tr("Kein Treffer.")}
               </p>
             ) : (
               filtered.map((t) => {

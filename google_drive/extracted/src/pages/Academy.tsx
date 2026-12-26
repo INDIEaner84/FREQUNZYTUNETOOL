@@ -27,7 +27,7 @@ const INSTRUMENT_LABELS: Record<string, string> = {
   vocal: "Gesang",
   drums: "Schlagwerk",
   sounddesign: "Sound-Design",
-  eartraining: "Gehör",
+  eartraining: tr("Gehör"),
 };
 
 const PIANO_MIDIS = [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71]; // C4..B4
@@ -60,7 +60,7 @@ export default function Academy() {
     const st = await eng.start();
     if (st === "error" || st === "denied") {
       eng.stop();
-      setMidiInfo(st === "denied" ? "Zugriff verweigert" : "nicht verfügbar (Browser/OS)");
+      setMidiInfo(st === "denied" ? tr("Zugriff verweigert") : tr("nicht verfügbar (Browser/OS)"));
       return;
     }
     setMidiEngine(eng);
@@ -233,7 +233,7 @@ function TimingGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { curre
     }>
       <div className="flex flex-wrap items-center gap-3">
         <Btn kind={running ? "ghost" : "primary"} onClick={toggle}>
-          {running ? "■ Metronom stoppen" : "▶ Metronom starten"}
+          {running ? tr("■ Metronom stoppen") : tr("▶ Metronom starten")}
         </Btn>
         <label className="flex items-center gap-2 text-[11px] text-mut"> BPM <input type="range" min={60} max={180} value={bpm}
             onChange={(e) => setBpm(Number(e.target.value))} className="w-36" />
@@ -302,7 +302,7 @@ function PitchGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { curren
       {last && (
         <div className="mt-3 text-[12.5px]">
           <span className={last.passed ? "text-teal" : "text-red"}>
-            {last.total} Punkte {last.passed ? "· bestanden" : "· noch nicht"}
+            {last.total} Punkte {last.passed ? tr("· bestanden") : tr("· noch nicht")}
           </span>
           <ul className="text-[11px] text-mut mt-1">
             {last.feedback.map((f) => <li key={f}>· {f}</li>)}
@@ -374,7 +374,7 @@ function SeqGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current:
     }>
       <div className="flex flex-wrap items-center gap-3">
         <Btn kind="primary" disabled={phase === "show" || phase === "input"} onClick={() => void showSequence()}>
-          {phase === "idle" ? "▶ Folge anzeigen" : "neue Folge"}
+          {phase === "idle" ? tr("▶ Folge anzeigen") : tr("neue Folge")}
         </Btn>
         <span className="text-[11.5px] text-mut">
           {phase === "show" && "Merken …"}
@@ -397,7 +397,7 @@ function SeqGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current:
       {last && (
         <div className="mt-3 text-[12.5px]">
           <span className={last.passed ? "text-teal" : "text-red"}>
-            {last.total} Punkte {last.passed ? "· bestanden" : "· noch nicht"}
+            {last.total} Punkte {last.passed ? tr("· bestanden") : tr("· noch nicht")}
           </span>
           <ul className="text-[11px] text-mut mt-1">
             {last.feedback.map((f) => <li key={f}>· {f}</li>)}
@@ -479,7 +479,7 @@ function WrongNoteGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { cu
         <Btn kind="primary" onClick={build}>{tr("▶ Neue Runde")}</Btn>
         <span className="text-[11.5px] text-mut">
           {notes.length === 0 && `Klicke den Ton, der nicht zu ${keyName} gehört.`}
-          {notes.length > 0 && score === null && "Höre dir die Töne an (Klick zum Anspielen) und wähle den Fremdklang."}
+          {notes.length > 0 && score === null && tr("Höre dir die Töne an (Klick zum Anspielen) und wähle den Fremdklang.")}
           {score !== null && (score === 100 ? "✓ Treffer – der Fremdklang war richtig erkannt." : `✕ Nicht der Fremdklang. Zu ${keyName} gehört die Skala ohne ${picked !== null ? NOTE_NAMES[picked % 12] : "?"}.`)}
         </span>
       </div>
@@ -569,7 +569,7 @@ function InstrumentGame({ ex }: { ex: AcademyExercise }) {
                     ? o === answer ? "border-teal bg-teal/15 text-teal" : "border-red bg-red/10 text-red"
                     : "border-line bg-panel2 text-ink hover:border-amber disabled:opacity-60"
                 }`}>
-                {o}
+                {tr(o)}
               </button>
             ))}
           </div>

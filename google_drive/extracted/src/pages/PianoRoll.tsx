@@ -154,7 +154,7 @@ export default function PianoRoll() {
   const undo = useCallback(() => {
     if (!project || !pattern) return;
     commit(stepVersionPointer(project, pattern.id, -1));
-    toast("Vorherige Version (nur Zeiger, nichts gelöscht).");
+    toast(tr("Vorherige Version (nur Zeiger, nichts gelöscht)."));
   }, [project, pattern, commit]);
 
   // Loop-Wiedergabe über den bestehenden creativeSynth
@@ -228,7 +228,7 @@ export default function PianoRoll() {
               </>
             )}
             <Segmented small value={octaveView} onChange={(v) => setOctaveView(v as "auto" | "low" | "high")}
-              options={[{ id: "low", label: "Tief" }, { id: "auto", label: "Auto" }, { id: "high", label: "Hoch" }]} />
+              options={[{ id: "low", label: tr("Tief") }, { id: "auto", label: "Auto" }, { id: "high", label: tr("Hoch") }]} />
             <Btn className="h-7 text-[11px]" onClick={undo} disabled={!pattern || (pattern?.currentVersion ?? 0) === 0}
               title={tr("Versionenzeiger zurück (löscht nichts)")}> {tr("↩ Undo")} </Btn>
             <Btn kind={playing ? "danger" : "primary"} className="h-7 text-[11px]"

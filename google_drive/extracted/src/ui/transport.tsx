@@ -35,7 +35,7 @@ export function Transport({ compact = false }: { compact?: boolean }) {
     <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-panel2 border-t border-line">
       <div className="flex items-center gap-1.5">
         <button type="button" onClick={togglePlay} disabled={!app.track}
-          aria-label={app.playing ? "Pause" : "Wiedergabe"}
+          aria-label={app.playing ? tr("Pause") : tr("Wiedergabe")}
           className="w-9 h-9 rounded-full bg-amber text-[#1a1206] flex items-center justify-center hover:brightness-110 active:scale-95 transition disabled:opacity-30 disabled:pointer-events-none shadow-[0_2px_12px_rgba(255,180,84,0.3)]">
           <Icon name={app.playing ? "pause" : "play"} size={17} />
         </button>

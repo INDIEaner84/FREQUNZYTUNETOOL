@@ -165,7 +165,7 @@ export function MusicPlayerBar() {
           <button type="button"
             onClick={() => (djMode ? djTogglePlay() : togglePlay())}
             disabled={!hasPlaylist && !app.track}
-            aria-label={isPlaying ? "Pause" : "Abspielen"}
+            aria-label={isPlaying ? tr("Pause") : tr("Abspielen")}
             className="w-8.5 h-8.5 rounded-full bg-amber text-[#1a1206] flex items-center justify-center hover:brightness-110 active:scale-95 transition disabled:opacity-30 shadow-[0_2px_10px_rgba(255,180,84,0.28)]">
             <Icon name={isPlaying ? "pause" : "play"} size={15} />
           </button>
@@ -174,7 +174,7 @@ export function MusicPlayerBar() {
             <Icon name="next" size={14} />
           </button>
           {djMode && (
-            <button type="button" onClick={cycleRepeat} title={`Wiederholen: ${app.dj.repeat === "all" ? "Alle" : app.dj.repeat === "one" ? "Einzelner Track" : "Aus"}`}
+            <button type="button" onClick={cycleRepeat} title={`Wiederholen: ${app.dj.repeat === "all" ? "Alle" : app.dj.repeat === "one" ? "Einzelner Track" : tr("Aus")}`}
               className={`px-1.5 py-0.5 rounded text-[10px] num flex items-center gap-0.5 transition ${app.dj.repeat !== "off" ? "text-teal bg-panel3" : "text-dim hover:text-ink"}`}>
               <Icon name="repeat" size={12} />
               {app.dj.repeat === "one" && <span>1</span>}

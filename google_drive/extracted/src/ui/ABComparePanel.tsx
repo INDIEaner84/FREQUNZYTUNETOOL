@@ -27,8 +27,8 @@ export function ABComparePanel() {
   const playing = app.playing;
 
   const cards: CardDef[] = [
-    { id: "original", label: "Original", sub: "Unveränderte Quelle", exists: !!app.track },
-    { id: "master", label: "Master", sub: "Bearbeitete Version", exists: hasMaster },
+    { id: "original", label: "Original", sub: tr("Unveränderte Quelle"), exists: !!app.track },
+    { id: "master", label: "Master", sub: tr("Bearbeitete Version"), exists: hasMaster },
     { id: "reference", label: "Referenz", sub: "Klangvergleich", exists: hasRef },
   ];
 
@@ -58,10 +58,10 @@ export function ABComparePanel() {
             title={tr("Lautheits-Matching ein/aus – gleicht nur die Abhörlautstärke an, niemals die Exportdatei")}
           >
             <Led on={app.matchLoudness} color="amber" />
-            <Term id="loudness_match" underline={false}>Loudness-Match {app.matchLoudness ? "AN" : "AUS"}</Term>
+            <Term id="loudness_match" underline={false}>Loudness-Match {app.matchLoudness ? tr("AN") : tr("AUS")}</Term>
           </button>
           <Btn kind={playing ? "ghost" : "primary"} onClick={togglePlay} disabled={!anyTwo} className="h-6 text-[10.5px] px-2">
-            <Icon name={playing ? "pause" : "play"} size={11} /> {playing ? "Pause" : "Vergleich abspielen"}
+            <Icon name={playing ? "pause" : "play"} size={11} /> {playing ? tr("Pause") : tr("Vergleich abspielen")}
           </Btn>
         </div>
       }

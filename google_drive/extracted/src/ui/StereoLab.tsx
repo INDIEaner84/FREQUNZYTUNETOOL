@@ -398,7 +398,7 @@ export function StereoLabPanel({
   const corrStatus = corr >= 0.3
     ? { text: "✓ Mono-kompatibel", cls: "text-grn border-grn/50 bg-grn/12" }
     : corr >= 0
-      ? { text: "▲ Breite prüfen", cls: "text-amber border-amber/50 bg-amber/12" }
+      ? { text: tr("▲ Breite prüfen"), cls: "text-amber border-amber/50 bg-amber/12" }
       : { text: "✕ Gegenphasig!", cls: "text-rd border-rd/50 bg-rd/12" };
 
   const sideSharePct = analysis.channelCount < 2

@@ -521,7 +521,7 @@ export default function PlaylistDj() {
             </Term>
             <button type="button" onClick={() => djSetLive432(!djSnap.liveTuneEnabled, cfg.targetA4Hz)}
               className={`num text-[10px] px-2 h-6 rounded border transition ${djSnap.liveTuneEnabled ? "bg-[#2e2512] border-amber text-amber font-semibold" : "bg-panel2 border-line text-mut"}`}>
-              <Term id="live_432" underline={false}>Live {cfg.targetA4Hz.toFixed(0)} Hz {djSnap.liveTuneEnabled ? "AN" : "AUS"}</Term>
+              <Term id="live_432" underline={false}>Live {cfg.targetA4Hz.toFixed(0)} Hz {djSnap.liveTuneEnabled ? tr("AN") : tr("AUS")}</Term>
             </button>
             <button type="button" onClick={() => showSetAnalysis()}
               className="num text-[10px] px-2 h-6 rounded border transition bg-panel2 border-line text-mut hover:text-ink hover:border-amber"
@@ -559,7 +559,7 @@ export default function PlaylistDj() {
                   <Btn kind="ghost" onClick={djPrev} disabled={list.length === 0} title={tr("Vorheriger Track")}><Icon name="prev" size={14} /></Btn>
                   <button type="button" onClick={djTogglePlay} disabled={list.length === 0}
                     className="w-11 h-11 rounded-full bg-amber text-[#1a1206] flex items-center justify-center hover:brightness-110 active:scale-95 transition disabled:opacity-30 shadow-[0_2px_14px_rgba(255,180,84,0.3)]"
-                    aria-label={djSnap.playing ? "Pause" : "DJ-Set abspielen"}>
+                    aria-label={djSnap.playing ? tr("Pause") : tr("DJ-Set abspielen")}>
                     <Icon name={djSnap.playing ? "pause" : "play"} size={18} />
                   </button>
                   <Btn kind="ghost" onClick={djNext} disabled={list.length === 0} title={tr("Nächster Track")}><Icon name="next" size={14} /></Btn>
@@ -1188,7 +1188,7 @@ export default function PlaylistDj() {
                                 {activeTab === "midi" && (
                                   <div className="grid gap-1">
                                     <span className="text-mut">
-                                      Verknüpfte Patterns: {song.midiRefs.length === 0 ? "noch keine – im Composer verknüpfen." : ""}
+                                      Verknüpfte Patterns: {song.midiRefs.length === 0 ? tr("noch keine – im Composer verknüpfen.") : ""}
                                     </span>
                                     {song.midiRefs.map((r, i) => (
                                       <span key={`${r.patternId}-${r.versionIdx}-${i}`} className="num text-[10px] text-ink">
@@ -1337,7 +1337,7 @@ export default function PlaylistDj() {
               <>
                 <Btn kind="blue" onClick={() => { if (app.variant !== "mix") player.setVariant("mix"); togglePlay(); }}>
                   <Icon name={app.playing && app.variant === "mix" ? "pause" : "play"} size={13} />
-                  {app.playing && app.variant === "mix" ? "Pause" : "Render anhören"}
+                  {app.playing && app.variant === "mix" ? "Pause" : tr("Render anhören")}
                 </Btn>
                 {app.playing && app.variant === "mix" && <Btn onClick={stopPlayback}><Icon name="stop" size={13} /> {tr("Stopp")}</Btn>}
                 <select value={exportBits} onChange={(e) => setExportBits(parseInt(e.target.value) as 16 | 24 | 32)}

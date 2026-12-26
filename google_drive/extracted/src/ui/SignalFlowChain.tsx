@@ -159,7 +159,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
         { name: "Input Gain", value: `${c.inputGainDb >= 0 ? "+" : ""}${c.inputGainDb.toFixed(1)} dB` },
         { name: "Highpass (12 dB/Okt)", value: c.highpass.on ? `${c.highpass.freq} Hz` : "Bypass" },
         { name: "Low / High Shelf", value: `${c.lowShelf.gainDb.toFixed(1)} dB / ${c.highShelf.gainDb.toFixed(1)} dB` },
-        { name: "Bell-Bänder 1–3", value: c.bands.map((b) => `${b.on ? b.gainDb.toFixed(1) : "Aus"} dB`).join(" · ") },
+        { name: "Bell-Bänder 1–3", value: c.bands.map((b) => `${b.on ? b.gainDb.toFixed(1) : tr("Aus")} dB`).join(" · ") },
       ],
       documentation: "Kaskadierte RBJ-Biquad-Filter in Transposed Direct Form II (phasenstabil, klingelfrei bei Stille).",
       targetPage: "mastering",
@@ -259,7 +259,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
       parameters: [
         { name: "Master LUFS", value: ma ? `${ma.analysis.integratedLufs.toFixed(2)} LUFS (Ziel ${app.settings.targetLufs})` : "–" },
         { name: "Master True Peak", value: ma ? `${ma.analysis.truePeakDb.toFixed(2)} dBTP` : "–" },
-        { name: "QA-Gesamtstatus", value: qaSt ?? "Noch nicht gemessen" },
+        { name: "QA-Gesamtstatus", value: qaSt ?? tr("Noch nicht gemessen") },
       ],
       documentation: "Vollständige Nachmessung des gerenderten Masters (BS.1770, 4×-True-Peak, Clipping, DC, Korrelation).",
       targetPage: "studio",
@@ -277,7 +277,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
       parameters: [
         { name: "Plattform-Ziel", value: `${plat.name} (${plat.targetLufs} LUFS)` },
         { name: "Format", value: `WAV ${plat.bitDepth === 32 ? "32-bit Float" : `${plat.bitDepth}-bit PCM`}` },
-        { name: "TPDF-Dither", value: plat.bitDepth === 32 ? "Aus (Float)" : "Aktiv (±1 LSB)" },
+        { name: "TPDF-Dither", value: plat.bitDepth === 32 ? tr("Aus (Float)") : tr("Aktiv (±1 LSB)") },
       ],
       documentation: "Bandbegrenztes Anti-Alias-Resampling (falls Rate geändert) und deterministischer TPDF-Dither bei PCM-Reduktion.",
       targetPage: "studio",

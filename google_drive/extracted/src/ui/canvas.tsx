@@ -213,7 +213,7 @@ export function WaveformCanvas({
           {comparePeaks && (
             <button type="button" onClick={() => setShowCompare((v) => !v)}
               className={`ml-auto num px-2 py-0.5 rounded border transition ${showCompare ? "border-teal text-teal bg-teal/12" : "border-line text-dim"}`}>
-              Overlay Original {showCompare ? "AN" : "AUS"}
+              Overlay Original {showCompare ? tr("AN") : tr("AUS")}
             </button>
           )}
         </div>
@@ -242,8 +242,8 @@ export function SpectrumCanvas({
   spectrumDb,
   nyquist,
   compareDb,
-  compareLabel = "Vergleich",
-  mainLabel = "Signal",
+  compareLabel = tr("Vergleich"),
+  mainLabel = tr("Signal"),
   height = 185,
   interactiveBands = false,
 }: {

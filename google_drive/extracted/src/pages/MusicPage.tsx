@@ -54,7 +54,7 @@ export default function MusicPage() {
     return (
       <div className="max-w-xl mx-auto pt-10 text-center text-mut">
         <Icon name="note" size={28} className="mx-auto mb-3 text-dim" />
-        <p className="text-[13px]">{app.analyzing ? "Musik-Analyse läuft …" : "Für diesen Track liegt keine Musikanalyse vor."}</p>
+        <p className="text-[13px]">{app.analyzing ? tr("Musik-Analyse läuft …") : tr("Für diesen Track liegt keine Musikanalyse vor.")}</p>
       </div>
     );
   }

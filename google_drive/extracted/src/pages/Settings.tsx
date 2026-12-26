@@ -20,14 +20,14 @@ import { tr } from "@/i18n";
 const OPEN_SOURCE_MATRIX: {
   name: string; license: string; area: string; integration: string; module: string;
 }[] = [
-  { name: "Matchering", license: "GPL-3.0", area: "Referenz-Mastering", integration: "Konzept eigenständig umgesetzt (Band-/Loudness-/Stereo-Matching, max. 50 % Korrektur, ohne GPL-Code)", module: "rules.ts → buildReferenceCorrections" },
-  { name: "Essentia", license: "AGPL-3.0", area: "Audio-Deskriptoren", integration: "Konzept eigenständig umgesetzt (Spektrum, RMS, Flatness, Zentroid, Chroma; keine AGPL-Infektion)", module: "analysis.ts / music.ts" },
-  { name: "Spotify Pedalboard", license: "GPL-3.0", area: "DSP-Effektkette", integration: "Effekt-Architektur eigenständig in TypeScript (Biquad-EQ, Kompressor, Brickwall-Limiter, M/S)", module: "dsp.ts / render.ts" },
-  { name: "librosa / aubio", license: "ISC / GPL-3.0", area: "Onsets, BPM, Chroma", integration: "Spectral Flux, interpolierte Autokorrelation + Grid-Konsistenz, HPCP/Krumhansl eigenständig", module: "music.ts" },
-  { name: "Sonic Visualiser / Music21", license: "GPL-2.0 / BSD-2", area: "Harmonik & Analyse", integration: "Konzeptionelle Referenz für Akkord-Templates, Novelty-SSM & visuelle Inspektion", module: "music.ts / canvas.tsx" },
-  { name: "SBaGen / SBaGen+ / Gnaural", license: "GPL-2.0", area: "Binaural, Isochron, Hemi-Sync", integration: "Mehrschicht-Prinzip, Frequenzrampen, Isochron-Hüllkurven & Rosa/Braun-Rauschen eigenständig", module: "brainwave.ts" },
+  { name: "Matchering", license: "GPL-3.0", area: "Referenz-Mastering", integration: tr("Konzept eigenständig umgesetzt (Band-/Loudness-/Stereo-Matching, max. 50 % Korrektur, ohne GPL-Code)"), module: "rules.ts → buildReferenceCorrections" },
+  { name: "Essentia", license: "AGPL-3.0", area: "Audio-Deskriptoren", integration: tr("Konzept eigenständig umgesetzt (Spektrum, RMS, Flatness, Zentroid, Chroma; keine AGPL-Infektion)"), module: "analysis.ts / music.ts" },
+  { name: "Spotify Pedalboard", license: "GPL-3.0", area: "DSP-Effektkette", integration: tr("Effekt-Architektur eigenständig in TypeScript (Biquad-EQ, Kompressor, Brickwall-Limiter, M/S)"), module: "dsp.ts / render.ts" },
+  { name: "librosa / aubio", license: "ISC / GPL-3.0", area: "Onsets, BPM, Chroma", integration: tr("Spectral Flux, interpolierte Autokorrelation + Grid-Konsistenz, HPCP/Krumhansl eigenständig"), module: "music.ts" },
+  { name: "Sonic Visualiser / Music21", license: "GPL-2.0 / BSD-2", area: "Harmonik & Analyse", integration: tr("Konzeptionelle Referenz für Akkord-Templates, Novelty-SSM & visuelle Inspektion"), module: "music.ts / canvas.tsx" },
+  { name: "SBaGen / SBaGen+ / Gnaural", license: "GPL-2.0", area: "Binaural, Isochron, Hemi-Sync", integration: tr("Mehrschicht-Prinzip, Frequenzrampen, Isochron-Hüllkurven & Rosa/Braun-Rauschen eigenständig"), module: "brainwave.ts" },
   { name: "Mixxx", license: "GPL-2.0+", area: "DJ-Mixing ohne KI", integration: "Equal-Power, 3-Band Bass-Swap, Filter-Sweep, Echo-Out, Vinyl-Brake, Camelot Wheel, EBU R128", module: "djmix.ts" },
-  { name: "Rubber Band / SoundTouch", license: "GPL-2.0 / LGPL-2.1", area: "Präzisions-Pitching (432 Hz)", integration: "Eigenständige 64-Tap-Blackman-Harris-Sinc Vari-Speed & WSOLA Tempo-Lock Engine im Browser", module: "tuning.ts" },
+  { name: "Rubber Band / SoundTouch", license: "GPL-2.0 / LGPL-2.1", area: tr("Präzisions-Pitching (432 Hz)"), integration: tr("Eigenständige 64-Tap-Blackman-Harris-Sinc Vari-Speed & WSOLA Tempo-Lock Engine im Browser"), module: "tuning.ts" },
 ];
 
 const SHORTCUTS: [string, string][] = [
@@ -55,10 +55,10 @@ function SpeicherSektion() {
       r === "persisted"
         ? "Speicherung dauerhaft gesichert."
         : r === "prompt"
-          ? "Browser-Anfrage gesendet – bitte im Browser bestätigen, falls nachgefragt wird."
+          ? tr("Browser-Anfrage gesendet – bitte im Browser bestätigen, falls nachgefragt wird.")
           : r === "denied"
-            ? "Dauerhafte Speicherung wurde abgelehnt (Browser-Einstellung)."
-            : "Dieser Browser unterstützt keine dauerhafte Speicherung.",
+            ? tr("Dauerhafte Speicherung wurde abgelehnt (Browser-Einstellung).")
+            : tr("Dieser Browser unterstützt keine dauerhafte Speicherung."),
     );
   };
   const pct = info && info.quota > 0 ? Math.min(100, Math.round((info.usage / info.quota) * 1000) / 10) : null;
@@ -103,7 +103,7 @@ function FeatureStatus() {
       {rows.map(([label, ok]) => (
         <div key={label} className="flex items-center justify-between text-[10.5px] py-0.5">
           <span className="text-mut">{label}</span>
-          <span className={ok ? "text-teal" : "text-dim"}>{ok ? "✓ verfügbar" : "× nicht verfügbar"}</span>
+          <span className={ok ? "text-teal" : "text-dim"}>{ok ? tr("✓ verfügbar") : tr("× nicht verfügbar")}</span>
         </div>
       ))}
       {!f.midi && <p className="text-[10px] text-dim mt-1">{tr("Ohne MIDI bleiben alle anderen Funktionen uneingeschränkt nutzbar.")}</p>}
@@ -131,13 +131,13 @@ export default function Settings() {
   const [opfsIds, setOpfsIds] = useState<string[]>([]);
   const [opfsMsg, setOpfsMsg] = useState("");
   const refreshOpfs = async () => {
-    if (!opfsSupported()) { setOpfsMsg("OPFS ist in diesem Browser nicht verfügbar."); return; }
+    if (!opfsSupported()) { setOpfsMsg(tr("OPFS ist in diesem Browser nicht verfügbar.")); return; }
     const ids = await listOpfsAudio();
     setOpfsIds(ids);
     setOpfsMsg(`${ids.length} Datei(en) gefunden.`);
   };
   const wipeOpfs = async () => {
-    if (!opfsSupported()) { setOpfsMsg("OPFS ist in diesem Browser nicht verfügbar."); return; }
+    if (!opfsSupported()) { setOpfsMsg(tr("OPFS ist in diesem Browser nicht verfügbar.")); return; }
     const ok = await clearOpfsAudio();
     setOpfsIds([]);
     setOpfsMsg(ok ? "OPFS-Spiegel geleert (IndexedDB-Projekte bleiben erhalten)." : "Leeren nicht möglich.");
@@ -193,7 +193,7 @@ export default function Settings() {
     window.addEventListener("beforeinstallprompt", h);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.getRegistration().then((r) => {
-        setSwState(r ? "aktiv (App-Shell offline verfügbar)" : "nicht registriert");
+        setSwState(r ? tr("aktiv (App-Shell offline verfügbar)") : tr("nicht registriert"));
       }).catch(() => setSwState("nicht verfügbar"));
     } else setSwState("vom Browser nicht unterstützt");
     return () => window.removeEventListener("beforeinstallprompt", h);
@@ -250,9 +250,9 @@ export default function Settings() {
               <Btn kind="primary" onClick={() => {
                 void (async () => {
                   const v = await license.applyKey(licenseInput);
-                  if (v.status === "valid") toast("Pro aktiv – danke für deine Unterstützung!");
-                  else if (v.status === "expired") toast("Lizenz ist abgelaufen.", "warn");
-                  else toast("Ungültiger Lizenzcode.", "err");
+                  if (v.status === "valid") toast(tr("Pro aktiv – danke für deine Unterstützung!"));
+                  else if (v.status === "expired") toast(tr("Lizenz ist abgelaufen."), "warn");
+                  else toast(tr("Ungültiger Lizenzcode."), "err");
                 })();
               }}> {tr("Aktivieren")} </Btn>
             </div>
@@ -452,7 +452,7 @@ export default function Settings() {
               <Icon name="play" size={12} /> Testton A4 ({(app.masterTuningMode !== "original" ? app.masterTargetHz : 440).toFixed(1)} Hz)
             </Btn>
             <span className="num text-[10px] text-mut ml-auto">
-              setSinkId: {sinkSupported ? "unterstützt" : "System-Standard (Browser-Limit)"}
+              setSinkId: {sinkSupported ? tr("unterstützt") : tr("System-Standard (Browser-Limit)")}
             </span>
           </div>
           {sinkSupported && outputs.length > 0 && (
@@ -461,9 +461,9 @@ export default function Settings() {
               try {
                 await masterBus.setOutputDevice(getAudioContext(), id);
                 setSelectedSink(id);
-                toast("Audio-Ausgabegerät ohne Wiedergabeverlust gewechselt.");
+                toast(tr("Audio-Ausgabegerät ohne Wiedergabeverlust gewechselt."));
               } catch {
-                toast("Ausgabegerät konnte nicht gewechselt werden.", "warn");
+                toast(tr("Ausgabegerät konnte nicht gewechselt werden."), "warn");
               }
             }} className="bg-panel2 border border-line2 rounded px-2.5 h-8 text-[12px]">
               <option value="">{tr("System-Standardausgabe")}</option>
@@ -584,7 +584,7 @@ export default function Settings() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] text-mut">{tr("OPFS (Origin Private File System):")}</span>
             <span className={`num text-[11px] px-2 py-0.5 rounded border ${opfsSupported() ? "border-[#2c6b49] text-grn" : "border-line text-mut"}`}>
-              {opfsSupported() ? "unterstützt (Chrome/Edge)" : "nicht verfügbar (Browser-Limit)"}
+              {opfsSupported() ? tr("unterstützt (Chrome/Edge)") : tr("nicht verfügbar (Browser-Limit)")}
             </span>
             <Btn onClick={() => void refreshOpfs()}>{tr("Spiegel auflisten")}</Btn>
             <Btn kind="danger" onClick={() => void wipeOpfs()}>{tr("Spiegel leeren")}</Btn>

@@ -49,7 +49,7 @@ export default function Reference() {
         </Panel>
 
         <Panel title={tr("Referenztrack")} icon="disc" tone="text-blu"
-          right={<Btn kind="blue" onClick={() => fileRef.current?.click()}><Icon name="upload" size={13} /> {ref ? "Neue Referenz" : "Referenz laden"}</Btn>}>
+          right={<Btn kind="blue" onClick={() => fileRef.current?.click()}><Icon name="upload" size={13} /> {ref ? tr("Neue Referenz") : tr("Referenz laden")}</Btn>}>
           {ref ? (
             <>
               <WaveformCanvas peaks={ref.peaks} playhead={app.variant === "reference" && t?.duration ? time / t.duration : 0} height={90} color="#5aa7ff" onSeek={() => undefined} />

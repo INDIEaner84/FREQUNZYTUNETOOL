@@ -134,9 +134,9 @@ export default function Studio() {
   const expParams = resolveExportParams();
   const formatOptions: { id: FormatOption; label: string; hint?: string }[] = [
     { id: "flac", label: "FLAC (verlustfrei, klein)", hint: "Verlustfrei, ca. 30–60 % kleiner als WAV" },
-    { id: "wav", label: "WAV (unkomprimiert)", hint: "Maximale Kompatibilität, größte Datei" },
+    { id: "wav", label: "WAV (unkomprimiert)", hint: tr("Maximale Kompatibilität, größte Datei") },
     ...(mp3Available
-      ? [{ id: "mp3" as const, label: "MP3 (320 kbit/s)", hint: "Verlustbehaftet – für Hörproben/Uploads" }]
+      ? [{ id: "mp3" as const, label: "MP3 (320 kbit/s)", hint: tr("Verlustbehaftet – für Hörproben/Uploads") }]
       : []),
   ];
 
@@ -254,7 +254,7 @@ export default function Studio() {
               <Segmented small value={expMode} onChange={setExpMode} options={[
                 { id: "platform", label: `Plattform (${plat.short})` },
                 { id: "cd", label: "CD (44,1/16)" },
-                { id: "hires", label: "Hi-Res (24-bit)" },
+                { id: "hires", label: tr("Hi-Res (24-bit)") },
                 { id: "custom", label: "Custom" },
               ]} />
               {expMode === "custom" && (
@@ -495,7 +495,7 @@ export default function Studio() {
             </Btn>
             <p className="text-[10px] text-dim leading-relaxed">
               <Term id="rule_engine">{tr("Regel-Engine")}</Term> {app.masterTuningMode !== "original" ? `→ ${app.masterTargetHz.toFixed(1)} Hz ` : ""}→ DSP → Re-Analyse → <Term id="qa">{tr("QA")}</Term>.
-              Taste <span className="num text-mut">{tr("M")}</span> {tr("startet,")} <span className="num text-mut">{tr("B")}</span> {tr("schaltet A/B um.")} </p>
+              Taste <span className="num text-mut">{tr("M")}</span> {tr("startet,")} <span className="num text-mut">{"B"}</span> {tr("schaltet A/B um.")} </p>
           </div>
         </Panel>
 
@@ -536,7 +536,7 @@ export default function Studio() {
               )}
             </div>
           ) : (
-            <div className="p-4 text-[12px] text-mut">{app.analyzing ? "Analyse läuft …" : "–"}</div>
+            <div className="p-4 text-[12px] text-mut">{app.analyzing ? tr("Analyse läuft …") : "–"}</div>
           )}
         </Panel>
       </div>

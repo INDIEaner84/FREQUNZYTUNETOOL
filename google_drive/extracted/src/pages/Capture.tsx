@@ -80,7 +80,7 @@ export default function Capture() {
     setEaiRecording(null);
     setTrackName(`EAI_Capture_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.wav`);
     if (!taken.channels.length || !taken.channels[0].length) {
-      setError("Aufnahme enthielt keine Audiodaten.");
+      setError(tr("Aufnahme enthielt keine Audiodaten."));
     }
   }
 
@@ -154,7 +154,7 @@ export default function Capture() {
             {!recording ? (
               <Btn kind="primary" onClick={() => void start()} disabled={busy}>
                 <Icon name="play" size={13} className="inline mr-1.5 -mt-0.5" />
-                {busy ? "Freigabe wird angefordert…" : "Capture starten"}
+                {busy ? tr("Freigabe wird angefordert…") : tr("Capture starten")}
               </Btn>
             ) : (
               <Btn kind="danger" onClick={stop}>

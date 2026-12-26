@@ -47,7 +47,7 @@ function PartyDeck({ id, deck, active, accent }: {
               ? (accent === "amber" ? "bg-amber text-[#1a1206] shadow-[0_0_16px_rgba(255,180,84,0.4)]" : "bg-teal text-[#091f1d] shadow-[0_0_16px_rgba(59,214,198,0.4)]")
               : "bg-panel2 border border-line2 text-ink hover:border-amber"
           }`}
-          aria-label={`Deck ${id} ${deck.playing ? "Pause" : "Abspielen"}`}>
+          aria-label={`Deck ${id} ${deck.playing ? tr("Pause") : tr("Abspielen")}`}>
           <Icon name={deck.playing ? "pause" : "play"} size={17} />
         </button>
         <div className="min-w-0 flex-1">
@@ -149,7 +149,7 @@ function FrequencyPlaygroundPanel() {
       right={
         <div className="flex items-center gap-2">
           <Btn kind={running ? "danger" : "primary"} onClick={togglePlayground}>
-            <Icon name={running ? "stop" : "play"} size={12} /> {running ? "Synth stoppen" : "Synth starten"}
+            <Icon name={running ? "stop" : "play"} size={12} /> {running ? tr("Synth stoppen") : tr("Synth starten")}
           </Btn>
           <Btn kind="blue" onClick={triggerPlaygroundSweep}>
             <Icon name="zap" size={12} /> {tr("Filter-Sweep")} </Btn>
@@ -165,7 +165,7 @@ function FrequencyPlaygroundPanel() {
               <Segmented small value={p.wave} onChange={(v) => updatePlayground({ wave: v as PlaygroundWave })} options={[
                 { id: "sine", label: "Sinus" },
                 { id: "triangle", label: "Dreieck" },
-                { id: "sawtooth", label: "Sägezahn" },
+                { id: "sawtooth", label: tr("Sägezahn") },
                 { id: "square", label: "Rechteck" },
               ]} />
             </div>
@@ -285,9 +285,9 @@ export default function PartyMode() {
             <Term id="adaptive_levels">{tr("Ebene")}</Term>
           </span>
           <Segmented value={level} onChange={(v) => setPartyLevel(v as PartyLevel)} options={[
-            { id: "easy", label: "Easy", hint: "Play, Musik wählen, Lautstärke, Klang-Szenen" },
+            { id: "easy", label: "Easy", hint: tr("Play, Musik wählen, Lautstärke, Klang-Szenen") },
             { id: "dj", label: "DJ", hint: "2 Decks, Waveforms, Crossfader, EQ, Filter, Echo, Loops & Beat-Sync" },
-            { id: "creative", label: "Creative", hint: "Zusätzlich Frequency Playground, Obertöne, LFO & Resonanz" },
+            { id: "creative", label: "Creative", hint: tr("Zusätzlich Frequency Playground, Obertöne, LFO & Resonanz") },
           ]} />
         </div>
 
@@ -417,17 +417,17 @@ export default function PartyMode() {
           <div className="p-5 flex flex-wrap items-center gap-5">
             <button type="button" onClick={djTogglePlay} disabled={list.length === 0}
               className="w-16 h-16 rounded-full bg-amber text-[#1a1206] flex items-center justify-center hover:brightness-110 active:scale-95 transition disabled:opacity-30 shadow-[0_4px_24px_rgba(255,180,84,0.35)] shrink-0"
-              aria-label={djSnap.playing ? "Pause" : "Abspielen"}>
+              aria-label={djSnap.playing ? tr("Pause") : tr("Abspielen")}>
               <Icon name={djSnap.playing ? "pause" : "play"} size={28} />
             </button>
             <div className="flex-1 min-w-52">
               <div className="text-[11px] uppercase tracking-wider text-mut">
-                {djSnap.playing ? "Läuft im Party Mode" : list.length > 0 ? "Bereit zum Abspielen" : "Noch keine Musik geladen"}
+                {djSnap.playing ? tr("Läuft im Party Mode") : list.length > 0 ? tr("Bereit zum Abspielen") : tr("Noch keine Musik geladen")}
               </div>
               <div className="font-display text-[18px] font-bold text-ink truncate mt-0.5">
                 {(djSnap.activeDeck === "A" ? djSnap.deckA : djSnap.deckB).trackId
                   ? (djSnap.activeDeck === "A" ? djSnap.deckA : djSnap.deckB).name
-                  : list[0]?.name ?? "Musik-Ordner oder Demo-Set wählen"}
+                  : list[0]?.name ?? tr("Musik-Ordner oder Demo-Set wählen")}
               </div>
               <div className="flex flex-wrap gap-2 mt-3">
                 <Btn kind="primary" onClick={() => folderRef.current?.click()}><Icon name="folder" size={13} /> {tr("Musik-Ordner")}</Btn>
@@ -475,7 +475,7 @@ export default function PartyMode() {
               <div className="grid grid-cols-2 gap-1.5 mt-3">
                 <button type="button" onClick={() => djSetAutoDj(!djSnap.autoDj)}
                   className={`num text-[10px] h-7 rounded border font-semibold transition ${djSnap.autoDj ? "bg-[#142c2a] border-teal text-teal" : "bg-bg border-line text-dim"}`}>
-                  AUTO-DJ {djSnap.autoDj ? "AN" : "AUS"}
+                  AUTO-DJ {djSnap.autoDj ? tr("AN") : tr("AUS")}
                 </button>
                 <button type="button" disabled={list.length < 2 || djSnap.transitioning} onClick={djTriggerTransitionNow}
                   className="num text-[10px] h-7 rounded border border-amber2/70 bg-[#2a2010] text-amber font-semibold hover:brightness-110 disabled:opacity-35 transition">
@@ -574,10 +574,10 @@ export default function PartyMode() {
                             <>
                               <button type="button" onClick={() => djLoadToDeck("A", idx, true)}
                                 className={`num text-[9.5px] px-1.5 h-6 rounded border ${isA ? "border-amber bg-amber/20 text-amber font-bold" : "border-line bg-bg text-mut hover:text-amber"}`}
-                                title={tr("In Deck A laden & starten")}>{tr("A")}</button>
+                                title={tr("In Deck A laden & starten")}>{"A"}</button>
                               <button type="button" onClick={() => djLoadToDeck("B", idx, true)}
                                 className={`num text-[9.5px] px-1.5 h-6 rounded border ${isB ? "border-teal bg-teal/20 text-teal font-bold" : "border-line bg-bg text-mut hover:text-teal"}`}
-                                title={tr("In Deck B laden & starten")}>{tr("B")}</button>
+                                title={tr("In Deck B laden & starten")}>{"B"}</button>
                             </>
                           )}
                         </div>

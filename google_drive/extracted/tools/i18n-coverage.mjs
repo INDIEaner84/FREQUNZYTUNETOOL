@@ -52,6 +52,24 @@ const TECH_LABELS = new Set([
 ]);
 
 const TEXT_PROPS = /(label|title|sub|hint|desc|placeholder|aria-label|alt|empty|unit|text)=/;
+/**
+ * Erkennt deutschen Text in einem String. Ohne Umlaute bleibt die Erkennung
+ * ueber eine Wortliste haeufiger deutscher Worte (sonst wuerden "Play", "Master"
+ * oder "MIDI" faelschlich als deutsch gelten).
+ */
+const DE_WORDS = /\b(der|die|das|den|dem|des|und|oder|für|mit|kein|keine|nicht|wird|wurde|ist|sind|von|aus|auf|zu|über|nach|vor|beim|durch|hier|jetzt|noch|nur|auch|mehr|wenn|dann|weil|dass|man|kann|können|muss|müssen|soll|sollen|bitte|neue|neuer|neues|alte|alter|laden|speichern|löschen|suchen|öffnen|zurücksetzen|bearbeiten|einstellungen|hilfe|üben|fortschritt|versuch|stufe|abschnitt|abschnitte|cue|cues|notiz|notizen|übergang|übergänge|vorlage|vorlagen|bässe|mitten|höhen|tief|hoch|töne|wiedergabe|aufnahme|aufnahmen|signal|klänge|länge|lautstärke|werte|anzahl|dauer|pegel|frequenz|dynamik|ausgabe|eingang|kanal|kanäle|datei|ordner|wiederholung|wiederholungen|passage|übung|übungen|training|muster|version|versionen|entfernen|hinzufügen|starten|stoppen|anhalten|fortsetzen|abspielen|pausieren|kritisch|leer|läuft|erlaubt|verfügbar|unverändert|original|kopieren|kopie|zurücksetzen|anfrage|freigabe|erlaubnis|beispiel|hierarchie|übersicht|einstieg|ausgabe|einfach|erhöhen|senken|vergleichen|vergleich|auswählen|auswahl|bestätigen|abbrechen|schließen|öffnen|laden|sichern|teilen|drucken|ansehen|prüfen|prüfung|verständnis|erklärung|anleitung|beispiel|standard|vorlage|einstellung|ausstattung|gerät|geräte|kanal|format|auflösung|bit|khz|hz|db|prozent)\b/i;
+const TECH_VALUE = /^#|^[0-9a-fA-F]{3,8}$|^\d|^https?:|^[\w.-]+\.(md|txt|json|wav|flac|mp3|mid|midi|png|svg|webmanifest)$|^[a-z][a-zA-Z0-9]*_[A-Za-z0-9_]+$/;
+
+/** CSS-Klassen (className-Attribute) sind keine uebersetzbaren Texte. */
+const CSS_TOKEN = /^[a-z0-9][a-z0-9\-_./\[\]%:#()]*$/;
+const CSS_PREFIX = /^(text|bg|border|flex|grid|gap|p[xytrbl]?|m[xytrbl]?|w|h|rounded|font|opacity|hover|focus|active|disabled|absolute|relative|hidden|inline|min|max|items|justify|space|shrink|truncate|overflow|leading|tracking|uppercase|italic|underline|cursor|select|pointer|z|top|bottom|left|right|inset|translate|scale|rotate|shadow|transition|duration|ease|whitespace|list|animate|backdrop|object|aspect|col|row|order|group|peer|ring|outline|fill|stroke)-/;
+function isCssClass(text) {
+  const t = text.trim();
+  if (!/\s/.test(t)) return CSS_PREFIX.test(t);
+  // Klassennamen-Liste: alle Tokens muessen CSS-foermig sein
+  return t.split(/\s+/).every((tok) => CSS_TOKEN.test(tok));
+}
+
 const usedKeys = new Map(); // key -> files
 const missingKeys = new Map();
 const translated = []; // {file, text}
@@ -87,6 +105,25 @@ for (const file of files) {
       const text = m[2].trim();
       if (!isProse(text)) continue;
       (inTrCall(line, m.index) ? translated : untranslated).push({ file: rel, line: i + 1, text });
+    }
+    // Strings in JSX-Ausdrücken: {cond ? "Text" : "Text"} o. ä.
+    // (vom reinen Textknoten-Scan nicht erfasst – sonst bleibt die Lücke unsichtbar)
+    for (const m of line.matchAll(/\{([^{}]*)\}/g)) {
+      const expr = m[1];
+      if (expr.includes("tr(") || expr.includes("className")) continue;
+      for (const sm of expr.matchAll(/"([^"]{3,})"/g)) {
+        const text = sm[1].trim();
+        if (!isProse(text) || isCssClass(text)) continue;
+        if (TECH_VALUE.test(text)) continue;              // Hex, Zahlen, Dateinamen
+        if (enKeys.has(text)) continue;                   // dynamisch referenziert, bereits uebersetzt
+        if (!/[ÄÖÜäöüß]/.test(text) && !DE_WORDS.test(text)) continue; // nur deutscher Text
+        // Vergleichswerte (=== / !==) sind interne Werte, keine Anzeigetexte:
+        // z. B. app.master.clipping.level === "KRITISCH"
+        const before = expr.slice(Math.max(0, sm.index - 8), sm.index);
+        const after = expr.slice(sm.index + sm[0].length, sm.index + sm[0].length + 8);
+        if (/[=!]==\s*$/.test(before) || /^\s*[=!]==/.test(after)) continue;
+        (inTrCall(line, m.index) ? translated : untranslated).push({ file: rel, line: i + 1, text });
+      }
     }
   });
 }

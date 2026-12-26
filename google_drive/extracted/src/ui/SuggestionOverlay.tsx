@@ -65,7 +65,7 @@ export function SuggestionOverlay({ open, onClose, analysis }: Props) {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12.5px] text-ink font-medium">{suggestion.match.intent.label}</span>
                 <span className={`text-[9.5px] px-1.5 py-0.5 rounded ${suggestion.requiresApproval ? "bg-amber/20 text-amber" : "bg-teal/15 text-teal"}`}>
-                  {suggestion.requiresApproval ? "Schreibaktion – Freigabe nötig" : "nur Anzeige"}
+                  {suggestion.requiresApproval ? tr("Schreibaktion – Freigabe nötig") : tr("nur Anzeige")}
                 </span>
               </div>
               <Btn kind={suggestion.requiresApproval && !approved ? "danger" : "primary"} className="h-8 text-[11.5px]"

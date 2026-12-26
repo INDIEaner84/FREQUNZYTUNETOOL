@@ -111,7 +111,7 @@ export function Oscilloscope({ samples, label = "OSC" }: { samples: Float32Array
     }
   }
   return (
-    <div className="flex flex-col gap-1" role="img" aria-label={samples ? "Oszilloskop: aktuelle Wellenform" : "Oszilloskop: keine Daten"}>
+    <div className="flex flex-col gap-1" role="img" aria-label={samples ? "Oszilloskop: aktuelle Wellenform" : tr("Oszilloskop: keine Daten")}>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-md border border-line" style={{ background: "var(--vst-lcd-bg)" }}>
         {/* Raster + Mittellinie */}
         <line x1="0" y1={MID} x2={W} y2={MID} stroke="var(--vst-lcd-dim)" strokeWidth="1" strokeDasharray="4 5" />

@@ -172,7 +172,7 @@ export default function PracticeRoom() {
           </label>
           <span className="num text-[10.5px] text-dim pb-1.5">
             {deck.trackId
-              ? `${deckHasSong ? "Song liegt auf " : "Spielt: "}${deck.name || "…"}`
+              ? `${deckHasSong ? tr("Song liegt auf ") : "Spielt: "}${deck.name || "…"}`
               : "Deck leer – Song wird beim Start geladen"}
           </span>
         </div>

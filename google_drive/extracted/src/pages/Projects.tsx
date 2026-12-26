@@ -60,7 +60,7 @@ export default function Projects() {
                   <td className="px-3 py-2 num text-mut hidden md:table-cell">{p.profile} · {p.intensity} %</td>
                   <td className="px-3 py-2 hidden md:table-cell">
                     <span className={`text-[10px] num px-1.5 py-px rounded border ${p.hasAudio ? "border-[#2c6b49] text-grn" : "border-line text-dim"}`}>
-                      {p.hasAudio ? "inkl. Audio" : "nur Metadaten"}
+                      {p.hasAudio ? tr("inkl. Audio") : tr("nur Metadaten")}
                     </span>
                   </td>
                   <td className="px-3 py-2 num text-mut">{new Date(p.updatedAt).toLocaleDateString("de-DE")} {new Date(p.updatedAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</td>
