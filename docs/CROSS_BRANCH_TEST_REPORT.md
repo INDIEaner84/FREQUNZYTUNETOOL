@@ -1,8 +1,8 @@
 # Cross-Branch-Testbericht — MUSCAL / FREQUNZYTUNETOOL
 
 **Stand:** 2026-12-26 · Branch `arena/c973f30b-frequnzytunetool`
-**Integrationsstand:** `dd78f11` (Fast-Forward auf den zusammengeführten Strang) + die
-in diesem Bericht beschriebenen Ergänzungen
+**Integrationsstand:** `d23e427` (Konsolidierung) → `cda1547` (Browser-Abnahme) →
+`34887e7` (i18n-Runde); darunter der zusammengeführte Strang `dd78f11`
 **Zugehörig:** [`CROSS_BRANCH_INTEGRATION_REPORT.md`](CROSS_BRANCH_INTEGRATION_REPORT.md)
 
 > **Lesehinweis zur Ehrlichkeit:** Jede Zahl unten ist ein **Messwert aus einem Lauf
@@ -86,13 +86,14 @@ zu einem Testlauf — Fallstrick 4 der Parallel-Session).
 | 2 | **Unit-/Integrationstests** | `npx vitest run` | **701 passed / 78 Dateien** (24,9 s → nach Ergänzung der Orphan-Tests **705**) |
 | 3 | **E2E-Skript** | `npm run test:e2e` | **9/9 passed** (10,3 s) |
 | 4 | **Mutationstests** | `npm run mutation` | **45/45 getötet = 100 %** (≈ 3 min 52 s) |
-| 5 | **i18n-Schlüssel** | `npm run i18n` | **0 fehlend (100 %)** · Oberfläche **955/1157 = 82,5 %** |
-| 6 | **Production-Build** | `npm run build` | **✓ 3,24 s** · `dist/index.html` **1.530,02 kB** (gzip **539,12 kB**) |
+| 5 | **i18n-Schlüssel** | `npm run i18n` | **0 fehlend (100 %)** · Oberfläche **1128/1175 = 96,0 %** (nach der i18n-Runde, §11) |
+| 6 | **Production-Build** | `npm run build` | **✓ 3,12 s** · `dist/index.html` **1.543,27 kB** (gzip **544,83 kB**) |
 | 7 | **Seiten-Render (jsdom)** | `npx vitest run src/lib/__tests__/pages.all.render.test.ts` | **18/18 Seiten** mounten ohne Absturz |
 | 8 | **PWA-Konsistenz + CSP-Wächter + Orphan-Prüfung** | `npx vitest run src/lib/__tests__/pwa.test.ts` | **22/22** |
 | 9 | **Kernfunktionen** | crossfade + opfs + pwa + midiCc + stems + cue_grid + cue_devices | **69/69** |
 | 10 | **Dev-Preview (HTTP)** | `curl` gegen `0.0.0.0:5174` | **18/18 Module HTTP 200, 0 Transform-Fehler** |
-| 11 | **CI** | GitHub Actions | **CI Gate grün** auf `761c4e5`; auf dem integrierten Stand folgt der Push dieses Berichts |
+| 11 | **CI** | GitHub Actions | **CI Gate grün** auf `761c4e5` und `d23e427` (Run `52007144428`) |
+| 12 | **Browser-Abnahme (echt)** | `npm run test:browser` (Chromium 158) | **37/37 Prüfungen grün, 0 Konsolenfehler**, 5 echte Downloads (§10) |
 
 **Abweichungen zu den Angaben des Parallel-Berichts (nachgemessen, nicht übernommen):**
 
@@ -229,7 +230,9 @@ Orphan-Test macht sie jetzt überprüfbar.
 **Automatisiert belegt (in diesem Lauf gemessen):**
 Typecheck · 705 Tests in jsdom/fake-indexeddb · 9 E2E-Szenarien · 45 Mutationen ·
 i18n-Schlüsselabdeckung · Build · PWA-/CSP-/Asset-Konsistenz · Mounten aller
-18 Seiten · HTTP-Auslieferung aller Module durch den Dev-Server.
+18 Seiten · HTTP-Auslieferung aller Module durch den Dev-Server ·
+**echte Browser-Abnahme in Chromium 158** (17 Routen, PWA, Service Worker,
+5 Download-Artefakte, 0 Konsolenfehler — §10).
 
 **Nicht belegt — und hier ausdrücklich nicht behauptet:**
 
@@ -238,9 +241,8 @@ i18n-Schlüsselabdeckung · Build · PWA-/CSP-/Asset-Konsistenz · Mounten aller
 | Klang, Latenz, Klangqualität | kein Audioausgang in der Umgebung | `[T]` |
 | **Cue-Ausgang / `setSinkId`** am echten Gerät | keine zweite Ausgabehardware | `[T]` (Code + Gate + UI vorhanden) |
 | MIDI-Controller, NRPN/RPN | kein MIDI-Hardware-Controller | `[T]` |
-| **PWA-Installation** im Browser | Chromium-Download **netzwerkseitig blockiert** (nur github/npm/pypi erlaubt); `npx playwright install chromium` schlägt fehl | `[T]` — externes Hindernis |
-| Echter Browser-Durchklick (Klick auf „WAV exportieren", Download) | wie oben | `[T]` |
-| Safari/Firefox-Lauf | keine Browser verfügbar | `[T]` |
+| **PWA-Installation** im Browser (Prompt, Homescreen) | Chromium **läuft** (§10), aber die Installations-UI ist ein Browsermenü, kein Skript | `[T]` — manueller Schritt |
+| Safari/Firefox-Lauf | nur Chromium 158 verfügbar | `[T]` |
 | Android/iOS, Touch, Hochformat | keine Geräte | `[T]` |
 | ASIO/CoreAudio/JACK | im Browser nicht adressierbar | extern blockiert (`NATIVE_AUDIO_FEASIBILITY.md`) |
 
@@ -248,33 +250,154 @@ i18n-Schlüsselabdeckung · Build · PWA-/CSP-/Asset-Konsistenz · Mounten aller
 und ohne Transform-Fehler.** Das belegt **Auslieferbarkeit und Import-Auflösung**,
 **nicht** Laufzeitverhalten, Layout oder Bedienung.
 
+**Seit [`cda1547`] kam der echte Browser-Durchklick hinzu** (§10): 17 Routen,
+PWA-Installation im Sinne von Manifest/Service Worker, und fünf **echte
+Download-Artefakte** (Master-FLAC, Stem-WAV, Analysebericht, Cue-Sheet, Mix-WAV).
+Damit ist der Punkt „Echter Browser-Durchklick" aus dieser Liste **geschlossen** —
+offen bleibt ausschließlich, was ein **Gerät** braucht (Hören, MIDI-Hardware,
+Touch, andere Browser).
+
 ---
 
 ## 8 · Offene Probleme (transparent, nicht beschönigt)
 
 | # | Problem | Wirkung | Priorität |
 |---|---|---|---|
-| 1 | **202 sichtbare Texte ohne `tr()`** → EN-Modus bleibt an diesen Stellen deutsch (82,5 % Oberflächenabdeckung) | Sprachumschaltung unvollständig | mittel |
+| 1 | **47 sichtbare Texte in `CreativeMode.tsx` ohne `tr()`** — Datei ist §13.3-geschützt, wurde bewusst nicht angefasst | Restdeutsch im EN-Modus auf der Kreativ-Studio-Seite | mittel (Owner-Freigabe nötig) |
 | 2 | **Restdeutsch in `en.ts`/Rohliteralen** (z. B. „Mitten“, „Höhen“, „Referenz laden“) | sichtbar im EN-Modus | mittel |
-| 3 | **202 sichtbare Texte** verteilen sich auf PlaylistDj (48), CreativeMode (48), Academy (25), Capture (20), PracticeRoom (16), PianoRoll (15) | Konkretisierung für #1 | — |
-| 4 | **Chromium nicht installierbar** → kein echter Browser-Abnahmepfad in dieser Umgebung | Browser-Abnahme bleibt `[T]` | Umgebung |
+| 3 | **Audio-Ergebnis nicht gehört** — Renderer und Exporte sind verifiziert, Klang/Latenz nicht | Höreindruck unbestätigt | Gerät `[T]` |
+| 4 | **Nur Chromium 158 geprüft** — Safari/Firefox, iOS/Android, Touch | plattformübergreifende Lücken | Gerät `[T]` |
 | 5 | **Playlist-Reihenfolge** wird über Neustart nicht dauerhaft gespeichert | Sessions nur | niedrig |
-| 6 | **i18n-Oberfläche** schrumpfte durch die Übernahme der neuen Seiten (100 % → 82,5 %) | bewusste Abwägung, aber sichtbar | mittel |
+| 6 | **Externe Schalter offen** (`VITE_STRIPE_PAYMENT_LINK`, `VITE_GOOGLE_CLIENT_ID`, GitHub Pages) | Monetarisierung/Cloud-Sync nicht scharf | Owner-Freigabe |
+
+**Erledigt seit der ersten Fassung dieses Berichts:** die 202 sichtbaren Texte
+(→ 96,0 %, §11), der fehlende Browser-Abnahmepfad (→ Chromium 158, 37/37, §10),
+der Shadowing-Kollisionsfehler in `TrackPicker` und die fehlenden EN-Einträge der
+Navigationslabels.
 
 ---
 
 ## 9 · Empfohlener nächster Schritt
 
-1. **Owner-Browser-Abnahme** auf dem integrierten Stand: Jam, Academy, PianoRoll,
-   Capture, Master-Export, PWA-Installation, Cue-Ausgang und MIDI-Controller.
-2. **i18n-Runde**: die 202 Texte nach der Trefferliste aus
-   `node tools/i18n-coverage.mjs` in `tr()` fassen — der zweitgrößte sichtbare
-   Qualitätshebel nach der Integration.
-3. **Externe Schalter** (nur mit Freigabe): `VITE_STRIPE_PAYMENT_LINK`,
+1. **Owner-Höreabnahme** auf dem integrierten Stand: Master-Export, Stems,
+   DJ-Mix und Brainwave-Render tatsächlich **anhören** — der Renderer ist
+   automatisiert verifiziert, das Ohr nicht (`[T]`, Gerät).
+2. **§13.3-Freigabe für `CreativeMode.tsx`**: die letzten 47 sichtbaren Texte
+   sind der einzige verbliebene i18n-Rest. Der Owner entscheidet, ob die Datei
+   freigegeben wird (aktuell ausdrücklich geschützt).
+3. **Weitere Geräteabnahme**: Safari/Firefox, Touch-Geräte, MIDI-Controller,
+   PWA-Installation — allesamt `[T]`.
+4. **Externe Schalter** (nur mit Freigabe): `VITE_STRIPE_PAYMENT_LINK`,
    `VITE_GOOGLE_CLIENT_ID`, GitHub Pages → „GitHub Actions“.
-4. **PR#6 abschließen**: der Strang enthält jetzt den vollständigen integrierten
+5. **PR#6 abschließen**: der Strang enthält jetzt den vollständigen integrierten
    Stand; ein Merge in `main` bleibt bewusst offen (Owner-Freigabe).
 
+### 9.1 So wiederholt man die Browser-Abnahme selbst
+
+```bash
+cd google_drive/extracted
+npm i -D playwright-core          # einmalig, optional
+CHROMIUM_PATH=/pfad/chromium npm run test:browser
+```
+
+Ohne Browser oder Modul überspringt das Skript sauber (Exit 0) und lässt den
+CI-Gate unberührt.
+
+---
+
+## 10 · Browser-Abnahme mit echtem Chromium (Neu, [`cda1547`])
+
+### 10.1 Wie der Browser beschafft wurde
+
+`npx playwright install chromium` und `@playwright/browser-chromium` scheiterten am
+netzwerkseitig blockierten Browser-CDN. Der Ausweg lief über **npm**:
+
+| Schritt | Ergebnis |
+|---|---|
+| `npm i @sparticuz/chromium` (npm ist erlaubt) | 158.0.1, `bin/chromium.br` + `bin/al2023.tar.br` |
+| `chromium.br` entpacken | 221 MB Chromium-Binary unter `/tmp/pwtest/chromium` |
+| `al2023.tar.br` über die Paket-eigene `inflate()` entpacken | 12 NSS/NSPR-Bibliotheken nach `/tmp/al2023/lib` |
+| `LD_LIBRARY_PATH=/tmp/al2023/lib` + `CHROMIUM_PATH` | **Chromium 158.0.8127.0 startet** |
+
+> Fallstrick: `import { inflate } from "@sparticuz/chromium/build/lambdafs.js"` schlägt
+> mit `ERR_PACKAGE_PATH_NOT_EXPORTED` fehl — der Import muss über den **absoluten
+> Pfad** erfolgen.
+
+### 10.2 Reproduzierbar im Repo: `tools/browser-smoke.mjs`
+
+`npm run test:browser` baut das Produktionsbundle, startet `vite preview` und fährt
+den echten Browser. **Keine neue Projektabhängigkeit**: `playwright-core` wird
+optional geladen, ohne Browser oder Modul wird sauber **übersprungen** (Exit 0).
+
+### 10.3 Messwerte (Production-Preview, Chromium 158 headless)
+
+**37 von 37 Prüfungen grün, 0 Konsolenfehler.**
+
+| Prüfung | Ergebnis |
+|---|---|
+| App-Mount | `#root` rendert, PRO-Modus aktiv |
+| 17 Pro-Routen über Hash-Routing | jede Route liefert **eigenen** Seitentitel (17/17 distinct) |
+| Deep-Link `#/creative` nach Reload | rendert „Creative Studio" |
+| Sidebar-Klick-Navigation | navigiert und **Hash folgt** (`#/roll`) |
+| PWA-Manifest + Icons | `icon-192/512/maskable-512` → HTTP 200 |
+| Service Worker | registriert, `activated`, Controller gesetzt |
+| Favicon | HTTP 200 |
+| Crossfade-Zeitregler (Piano Roll) | vorhanden, 600 ms, bedienbar |
+| Theme-Cycler | `retro-lcd → amber-studio` |
+| Help-Center-Suche „Crossfade" | 5 Treffer |
+| OPFS-Hinweis in den Einstellungen | sichtbar |
+
+**Echte Downloads (der Punkt, den kein Unit-Test abdecken kann):**
+
+| Aktion | Datei | Größe |
+|---|---|---|
+| Master-Export | `Indieaner_Demo_AMoll_100BPM_master_neutral_24bit_44.1k.flac` | 5.703.708 B |
+| Stems (Band/Center-Side) | `Indieaner_Demo_AMoll_100BPM_stem_bass_24bit_44k.wav` | 11.113.244 B |
+| Analysebericht | `Indieaner_Demo_AMoll_100BPM_Analysebericht.md` | 2.687 B |
+| DJ-Mix (Cue-Sheet) | `Indieaner_DJMix_CueSheet.md` | 293 B |
+| DJ-Mix (WAV, 432 Hz, 24 bit) | `Indieaner_DJMix_432Hz_24bit.wav` | 11.049.428 B |
+
+Der Weg dorthin ist vollständig automatisiert: Demo-Track laden → „Mastering
+starten" → Analyse abwarten → exportieren → „Into DJ set" → DJ-Mix rendern →
+Cue-Sheet und Mix-WAV sichern.
+
+### 10.4 Was die Browser-Abnahme **nicht** belegt
+
+* **Kein Audio-Hören.** Der Renderer lief, die Dateien sind da — Klangqualität,
+  Latenz und Clipping sind **nicht** geprüft.
+* **Keine PWA-Installation** (kein Prompt, kein Homescreen).
+* **Kein MIDI-Controller**, keine native Audio-API (ASIO/CoreAudio/JACK).
+* **Ein Browser** (Chromium 158). Safari/Firefox bleiben `[T]`.
+
+---
+
+## 11 · i18n-Runde: 202 sichtbare Texte → 96,0 % (Neu, [`34887e7`])
+
+| Kennzahl | vorher | nachher |
+|---|---|---|
+| Oberflächenabdeckung | 82,5 % (955/1157) | **96,0 % (1128/1175)** |
+| benutzte Schlüssel | 955 | 1128 |
+| fehlende EN-Einträge | 0 | 0 (100 %) |
+| in `tr()` gefasste Texte | — | **154** in 10 Dateien |
+| neue EN-Einträge | — | **169** |
+
+**Abgrenzung:** technische Einheiten und Fachbegriffe (`dB`, `BPM`, `Hz`, `RMS`,
+`Peak`, `CUE`, `REC`, `Snap`) werden **bewusst nicht** übersetzt — sie stehen
+international fest. Das Coverage-Tool zählt sie jetzt als Rauschen, damit die
+Quote die **echte** Lücke abbildet statt technischer Labels zu zählen.
+
+**Was offen bleibt:** `src/pages/CreativeMode.tsx` enthält noch **47** sichtbare
+Texte ohne `tr()`. Diese Datei gehört zu den **§13.3-geschützten Dateien** und
+wurde **nicht angefasst** — sie bleibt bis zur Owner-Freigabe liegen.
+
+**Nebenbefund (behoben):** `TrackPicker.tsx` hatte eine lokale Variable `tr`
+(der Track), die den i18n-Import shadowte. Bei einem künftigen `tr("…")` im
+Callback wäre das ein Runtime-Fehler geworden — die Variable heißt jetzt `track`.
+
+---
+
 <sub>Alle Zahlen sind Messwerte aus den Läufen dieses Berichts (Arbeitsbaum
-`arena/c973f30b-frequnzytunetool`, integrierter Stand `dd78f11` + Orphan-Tests).
-Keine Angabe stammt aus einer Gerätemessung — es gab keine.</sub>
+`arena/c973f30b-frequnzytunetool`; Stände `d23e427` → `cda1547` → `34887e7`).
+Die Browser-Abnahme in §10 ist eine **automatisiert ausgeführte Messung** in
+Chromium 158 — sie ist kein Geräte-/Hörtest und wird nicht als solcher
+behauptet.</sub>

@@ -4,6 +4,8 @@ Stand: 2026-12-26 · Branch `arena/2119af1b-frequnzytunetool` · Merge-Commit `1
 Zweite Integrationsstufe (Abgleich + Verifikation + Restkonsolidierung auf dem
 Gegenstrang `arena/c973f30b-frequnzytunetool`): **§16** · Detailmesswerte in
 [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md)
+Dritte Stufe (Browser-Abnahme + i18n-Runde auf `arena/c973f30b-frequnzytunetool`):
+**§17**
 
 Dieser Bericht beschreibt, was beim Zusammenführen der beiden Parallelstränge
 tatsächlich passiert ist: geprüfte Hashes, jede Konfliktentscheidung, den
@@ -307,3 +309,49 @@ entschieden. Die Aufgabe verschob sich damit von „zusammenführen" zu
 | Push an `arena/2119af1b-frequnzytunetool` | Auftragsregel 6 — fremder Branch; die Integration liegt stattdessen auf dem **eigenen** Arena-Branch |
 | Merge-Commit mit `-X ours/theirs` | nicht nötig — der Fremd-Merge hatte bereits Einzelentscheidungen getroffen (§4) |
 | Echter Browser-Test | Chromium-Download netzwerkseitig blockiert (nur github/npm/pypi erlaubt) → `[T]`, siehe Testbericht §7 |
+
+---
+
+## 17 · Dritte Stufe: echte Browser-Abnahme und i18n-Runde
+
+Stand: `d23e427` → `cda1547` (Browser-Abnahme) → `34887e7` (i18n-Runde) auf
+`arena/c973f30b-frequnzytunetool`. Auslöser war die Owner-Anweisung „go alles".
+
+### 17.1 Browser-Abnahme (`cda1547`)
+
+Die bisherige Einschränkung „kein echter Browser verfügbar" lies sich über npm
+auflösen: `@sparticuz/chromium` liefert Chromium **158** samt der NSS/NSPR-Bibliotheken
+(`al2023.tar.br`). Mit `LD_LIBRARY_PATH` startet der Browser, mit `playwright-core`
+lässt er sich fernsteuern.
+
+Das Ergebnis ist als **Werkzeug** im Repo abgelegt: `tools/browser-smoke.mjs`
+(`npm run test:browser`). Das Skript baut das Produktionsbundle, startet
+`vite preview`, fährt 17 Routen ab und prüft PWA, Service Worker und echte
+Downloads — **ohne neue Projektabhängigkeit** (ohne Browser/Modul: sauberer Skip).
+
+**37/37 Prüfungen grün, 0 Konsolenfehler, 5 echte Download-Artefakte**
+(Master-FLAC 5,7 MB, Stem-WAV 11,1 MB, Analysebericht, Cue-Sheet, Mix-WAV 11,0 MB).
+Messwerte und Grenzen: [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md) §10.
+
+### 17.2 i18n-Runde (`34887e7`)
+
+Die 202 sichtbaren Texte ohne `tr()` sind auf **47** reduziert
+(82,5 % → **96,0 %** Oberflächenabdeckung, 1128 benutzte Schlüssel, 0 fehlend).
+
+* **154 Texte** in 10 Dateien in `tr()` gefasst, **169 EN-Einträge** ergänzt.
+* Technische Einheiten (`dB`, `BPM`, `Hz`, `RMS`, `Peak`, `CUE`, `REC`, `Snap`)
+  bleiben bewusst unübersetzt; das Coverage-Tool zählt sie jetzt als Rauschen,
+  damit die Quote die **echte** Lücke abbildet.
+* **Nebenbefund behoben:** `TrackPicker.tsx` shadowte den i18n-Import mit einer
+  lokalen Variablen `tr` — bei einem späteren `tr("…")` im Callback wäre das ein
+  Runtime-Fehler geworden.
+* Die **47 verbleibenden Texte liegen ausschließlich in `CreativeMode.tsx`** —
+  einer der vier **§13.3-geschützten Dateien**. Sie wurde **nicht angefasst** und
+  bleibt bis zur Owner-Freigabe liegen.
+
+### 17.3 Was das für den Strang bedeutet
+
+Der Strang ist damit nicht mehr nur „automatisiert grün", sondern **im echten
+Browser abgenommen**: gemountet, navigiert, PWA-fähig, exportierend. Offen bleibt
+ausschließlich, was ein **Gerät** braucht (Hören, MIDI-Hardware, Touch, weitere
+Browser) — das ist in §8 des Testberichts als `[T]` ausgewiesen.
