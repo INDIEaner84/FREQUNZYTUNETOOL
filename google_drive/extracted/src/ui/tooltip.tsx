@@ -17,6 +17,7 @@ import {
 } from "@/lib/helpRegistry";
 import { setHelpLevel, useApp } from "@/lib/store";
 import type { HelpLevel } from "./theme";
+import { tr } from "@/i18n";
 
 interface Pos { x: number; y: number; above: boolean }
 
@@ -159,6 +160,10 @@ export function Tip({
           }
         }}
         onKeyDown={(e) => {
+          /* Nur reagieren, wenn der Term selbst fokussiert ist. Diese Hülle
+           * umschließt teils echte Knöpfe (Workspace-Tabs): deren Leertaste
+           * wurde vorher abgefangen und öffnete statt des Knopfes das Glossar. */
+          if (e.target !== e.currentTarget) return;
           if (!open && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             openNow();
@@ -193,12 +198,12 @@ export function Tip({
           <div className="flex items-start justify-between gap-2 mb-1.5">
             <div className="min-w-0">
               {title && <div className="font-display font-bold text-[12px] text-amber leading-snug">{title}</div>}
-              {category && <div className="text-[9px] uppercase tracking-[0.14em] text-dim mt-0.5">{category}</div>}
+              {category && <div className="text-[9px] uppercase tracking-[0.14em] text-dim mt-0.5">{tr(category)}</div>}
             </div>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); forceClose(); }}
-              aria-label="Tooltip schließen"
+              aria-label={tr("Tooltip schließen")}
               className="text-dim hover:text-ink text-[12px] leading-none px-1 py-0.5 rounded hover:bg-panel2 shrink-0"
             >
               ×
@@ -217,7 +222,7 @@ export function Tip({
                     level === lv ? "bg-panel3 text-amber font-semibold shadow-xs" : "text-mut hover:text-ink"
                   }`}
                 >
-                  {HELP_LEVEL_LABELS[lv].short}
+                  {tr(HELP_LEVEL_LABELS[lv].short)}
                 </button>
               ))}
             </div>
@@ -229,16 +234,16 @@ export function Tip({
           {/* Progressive Vertiefung nach längerem Hover: zusätzliche Praxis-/DSP-Ebene */}
           {deep && level === "beginner" && detail && detail !== short && (
             <p className="text-[11px] leading-relaxed text-mut mt-1.5 border-l-2 border-teal/50 pl-2">
-              <span className="text-teal font-medium">Mehr Kontext:</span> {detail}
+              <span className="text-teal font-medium">{tr("Mehr Kontext:")}</span> {detail}
             </p>
           )}
           {deep && level === "advanced" && engineering && engineering !== detail && (
             <p className="text-[10.5px] leading-relaxed text-mut mt-1.5 border-l-2 border-amber/50 pl-2 num">
-              <span className="text-amber font-medium">DSP-Detail:</span> {engineering}
+              <span className="text-amber font-medium">{tr("DSP-Detail:")}</span> {engineering}
             </p>
           )}
           {!deep && hasLevelVariants && (
-            <div className="text-[9.5px] text-dim mt-1">Kurz weiter verweilen für vertiefte Erklärung · Taste <span className="num">i</span> für Parameterdetails</div>
+            <div className="text-[9.5px] text-dim mt-1">{tr("Kurz weiter verweilen für vertiefte Erklärung · Taste")} <span className="num">i</span> {tr("für Parameterdetails")}</div>
           )}
 
           {/* Unsicherheits-Erklärung bei unsicheren MKA/Tuning-Schätzwerten */}
@@ -273,13 +278,13 @@ export function Tip({
               {expanded && (
                 <dl className="mt-2 grid gap-1 text-[10px] leading-snug bg-bg/80 rounded-md p-2 border border-line">
                   <div className="flex justify-between gap-2">
-                    <dt className="text-dim">Einheit / Bereich:</dt>
+                    <dt className="text-dim">{tr("Einheit / Bereich:")}</dt>
                     <dd className="num text-ink font-medium text-right">{meta.unit} · {meta.range}</dd>
                   </div>
-                  <div><span className="text-dim">Wirkung:</span> <span className="text-ink/90">{meta.impact}</span></div>
-                  <div><span className="text-dim">Praxis:</span> <span className="text-teal">{meta.useCase}</span></div>
-                  <div><span className="text-dim">Risiken:</span> <span className="text-amber">{meta.risks}</span></div>
-                  <div><span className="text-dim">Kette:</span> <span className="text-mut">{meta.relations}</span></div>
+                  <div><span className="text-dim">{tr("Wirkung:")}</span> <span className="text-ink/90">{meta.impact}</span></div>
+                  <div><span className="text-dim">{tr("Praxis:")}</span> <span className="text-teal">{meta.useCase}</span></div>
+                  <div><span className="text-dim">{tr("Risiken:")}</span> <span className="text-amber">{meta.risks}</span></div>
+                  <div><span className="text-dim">{tr("Kette:")}</span> <span className="text-mut">{meta.relations}</span></div>
                 </dl>
               )}
             </div>

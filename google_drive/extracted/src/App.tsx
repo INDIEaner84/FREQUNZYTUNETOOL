@@ -16,6 +16,7 @@ import {
   importFile, loadDemoTrack, player, setExperienceMode, setGlobalMono,
   setHelpLevel, setLearningTourStep, setPage, setProfile, setShowWelcomeAssistant,
   startMastering, stopPlayback, togglePlay, useApp, type ExperienceMode, type PageId,
+  liveDj,
 } from "./lib/store";
 import { AmbientBackdrop, AudioHorizon, EqBars } from "./ui/Ambient";
 import { Icon, Led, Toasts } from "./ui/components";
@@ -24,17 +25,24 @@ import { MasterControlBar } from "./ui/MasterControlBar";
 import { MusicPlayerBar } from "./ui/MusicPlayerBar";
 import { OneClickImproveModal } from "./ui/OneClickImprove";
 import { StudioMonitor } from "./ui/StudioMonitor";
+import { UpdateNotice } from "./ui/UpdateNotice";
 import { Term } from "./ui/tooltip";
 import { invalidateTheme, isReducedMotionPreferred, THEMES, type HelpLevel } from "./ui/theme";
 import { WelcomeAssistantModal } from "./ui/WelcomeAssistant";
 import Analysis from "./pages/Analysis";
+import Capture from "./pages/Capture";
 import CreativeMode from "./pages/CreativeMode";
+import PianoRoll from "./pages/PianoRoll";
+import { SuggestionOverlay } from "./ui/SuggestionOverlay";
+import { acquireWakeLock, releaseWakeLock } from "./lib/wakeLock";
 import HelpCenter from "./pages/HelpCenter";
 import Mastering from "./pages/Mastering";
 import MusicPage from "./pages/MusicPage";
 import Home from "./pages/Home";
 import PartyMode from "./pages/PartyMode";
 import PlaylistDj from "./pages/PlaylistDj";
+import PracticeRoom from "./pages/PracticeRoom";
+import Academy from "./pages/Academy";
 import Presets from "./pages/Presets";
 import Projects from "./pages/Projects";
 import Reference from "./pages/Reference";
@@ -42,6 +50,7 @@ import Settings from "./pages/Settings";
 import Studio from "./pages/Studio";
 import TuningBrainwave from "./pages/TuningBrainwave";
 import JamMachine from "@/ui/JamMachine";
+import { tr } from "@/i18n";
 
 const WORKSPACES: {
   id: ExperienceMode;
@@ -53,10 +62,8 @@ const WORKSPACES: {
   textCls: string;
 }[] = [
   { id: "party", label: "MUSIK", sub: "Home · Play", icon: "headphones", term: "party_mode", activeCls: "bg-amber/14 border-amber/70 shadow-[0_0_16px_-5px_var(--color-amber)]", textCls: "text-amber" },
-  { id: "creative", label: "CREATIVE", sub: "Loops · Keys", icon: "note", term: "creative_mode", activeCls: "bg-teal/14 border-teal/70 shadow-[0_0_16px_-5px_var(--color-teal)]", textCls: "text-teal" },
   { id: "dj", label: "DJ MIX", sub: "Decks · Arc", icon: "shuffle", term: "mix_personality", activeCls: "bg-amber/14 border-amber/70 shadow-[0_0_16px_-5px_var(--color-amber)]", textCls: "text-amber" },
-  { id: "pro", label: "PRO", sub: "Master · QA", icon: "sliders", term: "pro_extension", activeCls: "bg-blu/14 border-blu/65 shadow-[0_0_16px_-5px_var(--color-blu)]", textCls: "text-blu" },
-  { id: "jam", label: "JAM", sub: "Chords · Git", icon: "note", term: "creative_mode", activeCls: "bg-teal/14 border-teal/70 shadow-[0_0_16px_-5px_var(--color-teal)]", textCls: "text-teal" },
+  { id: "pro", label: "PRO", sub: "Master · QA · Kreativ · Jam", icon: "sliders", term: "pro_extension", activeCls: "bg-blu/14 border-blu/65 shadow-[0_0_16px_-5px_var(--color-blu)]", textCls: "text-blu" },
 ];
 
 export interface NavItemDef { id: PageId; label: string; icon: string; tone: string }
@@ -73,8 +80,17 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
     ],
   },
   {
+    group: "Kreativ & Jam",
+    items: [
+      { id: "creative", label: "Kreativ Studio", icon: "note", tone: "text-teal" },
+      { id: "roll", label: "Piano Roll", icon: "note", tone: "text-teal" },
+      { id: "jam", label: "Jam Machine", icon: "play", tone: "text-teal" },
+    ],
+  },
+  {
     group: "Spezial-Engines",
     items: [
+      { id: "capture", label: "External Audio", icon: "wave", tone: "text-rd" },
       { id: "tuning", label: "Tuning & Hemi-Sync", icon: "tune", tone: "text-teal" },
       { id: "playlist", label: "DJ-Mixdown", icon: "headphones", tone: "text-amber" },
     ],
@@ -98,9 +114,15 @@ export const PRO_NAV_GROUPS: { group: string; items: NavItemDef[] }[] = [
 const ALL_PRO_NAV: NavItemDef[] = PRO_NAV_GROUPS.flatMap((g) => g.items);
 
 const TITLES: Record<PageId, [string, string]> = {
+  roll: ["Piano Roll", "Notenraster über deine Patterns – neue Version pro Klick, nie überschrieben"],
+  academy: ["Academy", "Übungskatalog · Beat-Timing · Tonhöhe · Sequenz – bestehende Engine, Fortschritt im Song"],
+  ueben: ["Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI"],
   studio: ["Mastering Studio", "Interaktiver Signalfluss · Plattform-Profile · 432 Hz · Master-Versionen · QA"],
   analyse: ["Audio Intelligence & Stereo Lab", "BS.1770 Loudness · Spektrum · STFT-Wasserfall · Goniometer & Phasenanalyse"],
   musik: ["Music Intelligence (MICA)", "Tempo · Tonart · Struktur · Klangcharakter – algorithmisch, ohne KI"],
+  capture: ["External Audio Capture (EAI)", "Digitaler Tab-Loopback · Live-Intelligence · Track-Registry & WAV-Export (16/24/32)"],
+  creative: ["Kreativ Studio", "Loops · Keyboard · Rhythmustrainer · Frequency Playground – jetzt als PRO-Tab"],
+  jam: ["Jam Machine", "Akkord-Engine, Progressionen & Instrumente – eigene PRO-Ansicht"],
   tuning: ["Präzisions-Tuning & Brainwave Studio", "Kammerton-Analyse · 64-Tap Sinc / WSOLA · Isochron, Binaural & Hemi-Sync"],
   mastering: ["Mastering Desk", "Vollständige DSP-Kette · Spektrum Vorher/Nachher · Gain Reduction · Regelprotokoll"],
   referenz: ["Reference Matching", "Kontrollierte Annäherung an einen Referenztrack – begrenzt & dokumentiert"],
@@ -168,6 +190,11 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const tgt = e.target as HTMLElement;
       if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "SELECT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
+      /* Leertaste ist die Standard-Aktivierung eines fokussierten Knopfes.
+       * Vorher hat der globale Shortcut sie abgefangen (`preventDefault`), sodass
+       * Tastaturbedienung auf Buttons/Tabs stattdessen die Wiedergabe schaltete. */
+      if ((e.key === " " || e.key === "Spacebar")
+        && tgt?.closest?.("button, a[href], summary, [role='button'], [role='tab'], [role='switch'], [role='slider']")) return;
 
       if (e.key === "Escape") {
         stopPlayback();
@@ -210,6 +237,21 @@ export default function App() {
   }, [app.master, app.dj.playing, app.playing, app.playlist.length, app.page, app.track, app.monoMonitor, isPro, mode]);
 
   const qa = app.master ? qaOverall(app.master.qa) : null;
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  // P2.6: WakeLock-Haltung solange Studio- oder DJ-Wiedergabe läuft (2-s-Abtastung).
+  useEffect(() => {
+    const check = () => {
+      const djPlaying = liveDj.getSnapshot().playing;
+      const on = app.playing || djPlaying;
+      void (on ? acquireWakeLock() : Promise.resolve()).then(() => {
+        if (!on) releaseWakeLock();
+      });
+    };
+    check();
+    const iv = window.setInterval(check, 2000);
+    return () => { window.clearInterval(iv); releaseWakeLock(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.playing]);
   const [title, subtitle] = TITLES[app.page];
   const anyLoopPlaying = app.loopSlots.some((s) => s.playing || s.recording);
   const somethingPlaying = app.playing || app.dj.playing || app.playgroundRunning || anyLoopPlaying;
@@ -224,6 +266,7 @@ export default function App() {
       : id === "musik" && app.track?.music ? app.track.music.sections.length
       : id === "playlist" ? app.playlist.length
       : id === "presets" ? app.presets.length
+      : id === "capture" && app.eaiRecording ? 1
       : 0;
 
   return (
@@ -237,14 +280,14 @@ export default function App() {
             <Icon name="wave" size={17} />
           </div>
           <div className="leading-none hidden md:block">
-            <div className="font-display font-bold tracking-[0.14em] text-[12px]">MUSCAL</div>
-            <div className="text-[7.5px] tracking-[0.28em] text-mut uppercase mt-1">Indieaner Studio 3</div>
+            <div className="font-display font-bold tracking-[0.14em] text-[12px]">{tr("MUSCAL")}</div>
+            <div className="text-[7.5px] tracking-[0.28em] text-mut uppercase mt-1">{tr("Indieaner Studio 3")}</div>
           </div>
           <EqBars playing={somethingPlaying} className="hidden sm:flex ml-0.5" />
         </div>
 
         {/* 4 Workspaces */}
-        <div className="flex items-center rounded-lg border border-line2 bg-bg/75 p-0.5 gap-0.5 shrink-0" role="tablist" aria-label="Music Workspace">
+        <div className="flex items-center rounded-lg border border-line2 bg-bg/75 p-0.5 gap-0.5 shrink-0" role="tablist" aria-label={tr("Music Workspace")}>
           {WORKSPACES.map((ws) => {
             const active = mode === ws.id;
             return (
@@ -277,7 +320,7 @@ export default function App() {
         {app.contextBanner && (
           <div role="status" className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-teal/50 bg-teal/14 text-teal num text-[10px] toast-in shrink-0">
             <Icon name="check" size={11} />
-            <span>{app.contextBanner}</span>
+            <span>{tr(app.contextBanner)}</span>
           </div>
         )}
 
@@ -285,7 +328,10 @@ export default function App() {
         <div className="hidden xl:flex items-center gap-1.5 ml-1 pl-2.5 border-l border-line shrink-0">
           <button type="button" onClick={() => setShowWelcomeAssistant(true)}
             className="text-[11px] text-teal hover:bg-panel2 px-2 h-7 rounded border border-teal/35 flex items-center gap-1 transition">
-            <Icon name="info" size={12} /> Assistent
+            <Icon name="info" size={12} /> {tr("Assistent")} </button>
+          <button type="button" onClick={() => setSuggestionsOpen(true)}
+            className="text-[11px] text-amber hover:bg-panel2 px-2 h-7 rounded border border-amber/35 flex items-center gap-1 transition">
+            <Icon name="spark" size={12} /> {tr("Vorschlag")}
           </button>
           <button type="button" onClick={() => {
             if (app.learningTourStep !== null) setLearningTourStep(null);
@@ -294,12 +340,10 @@ export default function App() {
             className={`text-[11px] px-2 h-7 rounded border flex items-center gap-1 transition ${
               app.learningTourStep !== null ? "border-amber bg-amber/16 text-amber font-semibold" : "border-line text-mut hover:text-ink hover:bg-panel2"
             }`}>
-            <Icon name="compass" size={12} /> Lernmodus
-          </button>
+            <Icon name="compass" size={12} /> {tr("Lernmodus")} </button>
           {isPro && !app.track && (
             <button type="button" onClick={loadDemoTrack} className="text-[11px] text-mut hover:text-ink px-2 h-7 rounded hover:bg-panel2 flex items-center gap-1 transition">
-              <Icon name="zap" size={12} className="text-amber" /> Demo-Track
-            </button>
+              <Icon name="zap" size={12} className="text-amber" /> {tr("Demo-Track")} </button>
           )}
         </div>
 
@@ -311,16 +355,16 @@ export default function App() {
               onClick={cycleHelpLevel}
               className="hidden xl:inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber text-[10px] num text-mut hover:text-ink transition"
             >
-              <span className="text-amber font-semibold">Hilfe:</span>
-              <span>{HELP_LEVEL_LABELS[helpLevel].short}</span>
+              <span className="text-amber font-semibold">{tr("Hilfe:")}</span>
+              <span>{tr(HELP_LEVEL_LABELS[helpLevel].short)}</span>
             </button>
           </Term>
 
           <button
             type="button"
             onClick={() => { setExperienceMode("pro"); setPage("hilfe"); }}
-            title="Zentrales Help Center & Parameter-Suche öffnen (Taste ?)"
-            aria-label="Help Center öffnen"
+            title={tr("Zentrales Help Center & Parameter-Suche öffnen (Taste ?)")}
+            aria-label={tr("Help Center öffnen")}
             className={`w-7 h-7 rounded-md border flex items-center justify-center transition ${
               isPro && app.page === "hilfe" ? "border-amber bg-amber/16 text-amber" : "border-line bg-panel2 text-mut hover:text-amber"
             }`}
@@ -329,7 +373,7 @@ export default function App() {
           </button>
 
           {/* 6-Theme-Cycler */}
-          <button type="button" onClick={cycleTheme} title={`Theme wechseln – aktiv: ${themeMeta.name}`}
+          <button type="button" onClick={cycleTheme} title={tr("Theme wechseln – aktiv: {name}", { name: themeMeta.name })}
             className="group flex items-center gap-1.5 h-7 px-2 rounded-md border border-line bg-panel2 hover:border-amber2/70 transition">
             <span className="flex -space-x-1">
               {THEMES.slice(0, 4).map((t) => (
@@ -340,7 +384,7 @@ export default function App() {
             <span className="hidden 2xl:inline text-[9.5px] num text-mut group-hover:text-ink transition">{themeMeta.name}</span>
           </button>
 
-          <div className="hidden md:flex items-center gap-1.5 pl-1" title="Status: Signal · Aktiv/Master · QA">
+          <div className="hidden md:flex items-center gap-1.5 pl-1" title={tr("Status: Signal · Aktiv/Master · QA")}>
             <Led on={!!app.track || app.playlist.length > 0} color="amber" />
             <Led on={!!app.master || somethingPlaying} />
             <span className={`led ${qa === "PASS" ? "on" : qa === "WARNUNG" ? "on amber" : qa === "FAIL" ? "on red" : ""}`} />
@@ -352,7 +396,7 @@ export default function App() {
               type="button"
               onClick={() => setMoreOpen((o) => !o)}
               aria-expanded={moreOpen}
-              aria-label="Weitere Optionen ausklappen"
+              aria-label={tr("Weitere Optionen ausklappen")}
               className={`w-7 h-7 rounded-md border flex items-center justify-center transition ${
                 moreOpen ? "border-amber bg-amber/16 text-amber" : "border-line bg-panel2 text-mut hover:text-ink"
               }`}
@@ -365,8 +409,7 @@ export default function App() {
                 <div className="absolute right-0 top-full mt-1 z-30 w-52 grid gap-1 p-1.5 rounded-lg border border-line2 bg-panel shadow-xl shadow-black/40 toast-in">
                   <button type="button" onClick={() => { setShowWelcomeAssistant(true); setMoreOpen(false); }}
                     className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-teal hover:bg-panel2 transition text-left">
-                    <Icon name="info" size={13} /> Assistent
-                  </button>
+                    <Icon name="info" size={13} /> {tr("Assistent")} </button>
                   <button type="button" onClick={() => {
                       if (app.learningTourStep !== null) setLearningTourStep(null);
                       else { setLearningTourStep(0); setExperienceMode("pro"); setPage("studio"); }
@@ -375,17 +418,15 @@ export default function App() {
                     className={`flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] transition text-left ${
                       app.learningTourStep !== null ? "bg-amber/16 text-amber font-semibold" : "text-mut hover:text-ink hover:bg-panel2"
                     }`}>
-                    <Icon name="compass" size={13} /> Lernmodus
-                  </button>
+                    <Icon name="compass" size={13} /> {tr("Lernmodus")} </button>
                   {isPro && !app.track && (
                     <button type="button" onClick={() => { loadDemoTrack(); setMoreOpen(false); }}
                       className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left">
-                      <Icon name="zap" size={13} className="text-amber" /> Demo-Track
-                    </button>
+                      <Icon name="zap" size={13} className="text-amber" /> {tr("Demo-Track")} </button>
                   )}
                   <button type="button" onClick={() => { cycleHelpLevel(); }}
                     className="flex items-center gap-2 px-2 h-8 rounded-md text-[11.5px] text-mut hover:text-ink hover:bg-panel2 transition text-left num">
-                    <span className="text-amber font-semibold">Hilfe:</span> {HELP_LEVEL_LABELS[helpLevel].short}
+                    <span className="text-amber font-semibold">{tr("Hilfe:")}</span> {tr(HELP_LEVEL_LABELS[helpLevel].short)}
                   </button>
                 </div>
               </>
@@ -402,7 +443,7 @@ export default function App() {
       <div className="flex flex-1 min-h-0 relative z-10">
         {/* Desktop / Tablet-Landscape Gegliederte Pro-Sidebar (ab md) */}
         {isPro && (
-          <nav className="hidden md:flex md:w-52 shrink-0 border-r border-line bg-panel/75 backdrop-blur-sm flex-col py-2.5 gap-3 overflow-y-auto" aria-label="Pro Navigation">
+          <nav className="hidden md:flex md:w-52 shrink-0 border-r border-line bg-panel/75 backdrop-blur-sm flex-col py-2.5 gap-3 overflow-y-auto" aria-label={tr("Pro Navigation")}>
             {PRO_NAV_GROUPS.map((grp) => (
               <div key={grp.group} className="grid gap-0.5">
                 <div className="px-4 pb-1 text-[9px] uppercase tracking-[0.18em] text-dim font-display font-semibold">
@@ -414,9 +455,7 @@ export default function App() {
               </div>
             ))}
             <div className="mt-auto px-3.5 pt-2.5 border-t border-line/60">
-              <div className="text-[9px] uppercase tracking-[0.18em] text-dim leading-relaxed">
-                Studio Gen 3 · 100 % Lokal<br />Keine KI · Offline-PWA
-              </div>
+              <div className="text-[9px] uppercase tracking-[0.18em] text-dim leading-relaxed"> {tr("Studio Gen 3 · 100 % Lokal")}<br />{tr("Keine KI · Offline-PWA")} </div>
             </div>
           </nav>
         )}
@@ -424,7 +463,7 @@ export default function App() {
         <main className="flex-1 min-w-0 overflow-y-auto">
           {/* Eigene Mobile-Navigation für Pro-Ansichten auf Smartphones (< md) */}
           {isPro && (
-            <div className="md:hidden sticky top-0 z-20 px-3 py-2 bg-panel/95 backdrop-blur-md border-b border-line" role="navigation" aria-label="Mobile Pro Navigation">
+            <div className="md:hidden sticky top-0 z-20 px-3 py-2 bg-panel/95 backdrop-blur-md border-b border-line" role="navigation" aria-label={tr("Mobile Pro Navigation")}>
               {/* Aktuelle Seite sichtbar, Rest erst aufklappen – keine wandernde Leiste */}
               <div className="relative">
                 <button
@@ -437,7 +476,7 @@ export default function App() {
                 >
                   <Icon name={ALL_PRO_NAV.find((n) => n.id === app.page)?.icon ?? "list"} size={13}
                     className={ALL_PRO_NAV.find((n) => n.id === app.page)?.tone ?? ""} />
-                  <span className="truncate max-w-[170px]">{ALL_PRO_NAV.find((n) => n.id === app.page)?.label ?? "Navigation"}</span>
+                  <span className="truncate max-w-[170px]">{ALL_PRO_NAV.find((n) => n.id === app.page) ? tr(ALL_PRO_NAV.find((n) => n.id === app.page)!.label) : tr("Navigation")}</span>
                   <Icon name="chevron" size={11} className={`transition-transform ${mobileNavOpen ? "-rotate-90" : "rotate-90"}`} />
                 </button>
                 {mobileNavOpen && (
@@ -479,17 +518,6 @@ export default function App() {
               )}
             </div>
           )}
-          {mode === "creative" && (
-            <div key="creative" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8">
-              <CreativeMode />
-            </div>
-          )}
-          {mode === "jam" && (
-            <div key="jam" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8 grid gap-4">
-              <MasterControlBar />
-              <JamMachine />
-            </div>
-          )}
           {mode === "dj" && (
             <div key="dj" className="page-enter max-w-[1460px] mx-auto px-3 sm:px-5 lg:px-6 pt-3.5 pb-8 grid gap-4">
               <MasterControlBar />
@@ -502,9 +530,9 @@ export default function App() {
                 <div>
                   <div className="flex items-baseline gap-3 flex-wrap">
                     <h1 className={`font-display text-[19px] sm:text-[21px] font-bold tracking-tight ${ALL_PRO_NAV.find((n) => n.id === app.page)?.tone ?? "text-ink"}`}>
-                      {title}
+                      {tr(title)}
                     </h1>
-                    <p className="text-[11.5px] text-mut max-w-xl">{subtitle}</p>
+                    <p className="text-[11.5px] text-mut max-w-xl">{tr(subtitle)}</p>
                   </div>
                   <div className="mt-1.5 h-[2.5px] w-14 rounded-full bg-gradient-to-r from-amber to-teal" />
                 </div>
@@ -513,11 +541,21 @@ export default function App() {
                 <MasterControlBar proDetails />
                 {app.page === "studio" && <Studio />}
                 {app.page === "analyse" && <Analysis />}
+                {app.page === "capture" && <Capture />}
+                {app.page === "creative" && <CreativeMode />}
+                {app.page === "roll" && <PianoRoll />}
+                {app.page === "jam" && (
+                  <div className="grid gap-4">
+                    <JamMachine />
+                  </div>
+                )}
                 {app.page === "musik" && <MusicPage />}
                 {app.page === "tuning" && <TuningBrainwave />}
                 {app.page === "mastering" && <Mastering />}
                 {app.page === "referenz" && <Reference />}
                 {app.page === "playlist" && <PlaylistDj />}
+                {app.page === "ueben" && <PracticeRoom />}
+                {app.page === "academy" && <Academy />}
                 {app.page === "presets" && <Presets />}
                 {app.page === "projekte" && <Projects />}
                 {app.page === "einstellungen" && <Settings />}
@@ -536,11 +574,11 @@ export default function App() {
             <span className="inline-block w-16 h-1.5 bg-panel3 rounded overflow-hidden">
               <span className="block h-full busy-stripes" style={{ width: `${Math.round(app.busy.fraction * 100)}%` }} />
             </span>
-            {app.busy.label} {Math.round(app.busy.fraction * 100)} %
+            {tr(app.busy.label)} {Math.round(app.busy.fraction * 100)} %
           </span>
         ) : (
           <span className="num">
-            {mode.toUpperCase()}{isPro ? ` · ${app.page}` : mode === "party" ? ` · ${app.partyLevel}` : ""} · Hilfe: {HELP_LEVEL_LABELS[helpLevel].short}
+            {mode.toUpperCase()}{isPro ? ` · ${app.page}` : mode === "party" ? ` · ${app.partyLevel}` : ""} · {tr("Hilfe:")} {tr(HELP_LEVEL_LABELS[helpLevel].short)}
           </span>
         )}
         {app.track?.analysis && (
@@ -548,7 +586,7 @@ export default function App() {
             {app.track.analysis.integratedLufs.toFixed(1)} LUFS · {app.track.analysis.truePeakDb.toFixed(1)} dBTP
           </span>
         )}
-        <span className="ml-auto num hidden 2xl:inline">Leertaste: Play · P: Party/Pro · ?: Hilfe · B: A/B · M: Mastern · T: Übergang</span>
+        <span className="ml-auto num hidden 2xl:inline">{tr("Leertaste: Play · P: Party/Pro · ?: Hilfe · B: A/B · M: Mastern · T: Übergang")}</span>
         <div className="ml-auto 2xl:ml-3"><StudioMonitor /></div>
       </footer>
 
@@ -556,6 +594,9 @@ export default function App() {
       <WelcomeAssistantModal />
       <OneClickImproveModal />
       <Toasts />
+      <UpdateNotice />
+      <SuggestionOverlay open={suggestionsOpen} onClose={() => setSuggestionsOpen(false)}
+        analysis={app.track?.analysis ? { spectralCentroid: app.track.analysis.spectralCentroid, spectralFlatnessDb: app.track.analysis.spectralFlatnessDb } : null} />
     </div>
   );
 }

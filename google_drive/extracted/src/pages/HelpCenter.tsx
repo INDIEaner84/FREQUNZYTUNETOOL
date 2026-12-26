@@ -15,6 +15,7 @@ import { setExperienceMode, setHelpLevel, setLearningTourStep, setPage, useApp }
 import { Btn, Hint, Icon, Metric, Panel, Segmented } from "@/ui/components";
 import { LEARNING_LESSONS } from "@/ui/LearningMode";
 import type { HelpLevel } from "@/ui/theme";
+import { tr } from "@/i18n";
 
 export default function HelpCenter() {
   const app = useApp();
@@ -51,15 +52,15 @@ export default function HelpCenter() {
     <div className="grid gap-4 max-w-6xl">
       {/* Kopf-Kennzahlen & Globaler Ebenen-Umschalter */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
-        <Metric label="Erklärte Begriffe" value={`${allEntries.length}`} unit="Einträge" tone="text-amber" sub="100 % mit 3 Tiefenebenen" />
-        <Metric label="Parameter-Coverage" value={`${STUDIO_PARAMETER_COVERAGE.length}`} unit="geprüft" tone="text-teal" sub={`${registeredCount} Hilfe · ${exemptCount} dokumentiert frei`} />
-        <Metric label="Aktive Tiefe" value={HELP_LEVEL_LABELS[level].short} tone="text-blu" sub={HELP_LEVEL_LABELS[level].desc} />
-        <Metric label="Geführte Lektionen" value={`${LEARNING_LESSONS.length}`} unit="Touren" sub="Nicht-destruktiver Lernmodus" />
+        <Metric label={tr("Erklärte Begriffe")} value={`${allEntries.length}`} unit={tr("Einträge")} tone="text-amber" sub={tr("100 % mit 3 Tiefenebenen")} />
+        <Metric label={tr("Parameter-Coverage")} value={`${STUDIO_PARAMETER_COVERAGE.length}`} unit={tr("geprüft")} tone="text-teal" sub={`${registeredCount} Hilfe · ${exemptCount} dokumentiert frei`} />
+        <Metric label={tr("Aktive Tiefe")} value={tr(HELP_LEVEL_LABELS[level].short)} tone="text-blu" sub={tr(HELP_LEVEL_LABELS[level].desc)} />
+        <Metric label={tr("Geführte Lektionen")} value={`${LEARNING_LESSONS.length}`} unit={tr("Touren")} sub={tr("Nicht-destruktiver Lernmodus")} />
       </div>
 
       {/* Interaktiver Lernmodus – Lektionen direkt starten */}
       <Panel
-        title="Interaktiver Lernmodus – Geführte Studio-Lektionen"
+        title={tr("Interaktiver Lernmodus – Geführte Studio-Lektionen")}
         icon="compass"
         tone="text-teal"
         term="learning_mode"
@@ -69,8 +70,7 @@ export default function HelpCenter() {
             setExperienceMode("pro");
             setPage(LEARNING_LESSONS[0].targetPage);
           }}>
-            <Icon name="play" size={12} /> Komplette Tour starten
-          </Btn>
+            <Icon name="play" size={12} /> {tr("Komplette Tour starten")} </Btn>
         }
       >
         <div className="p-3.5 grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -87,7 +87,7 @@ export default function HelpCenter() {
             >
               <div className="flex items-center justify-between text-[10px] text-teal num mb-1">
                 <span>Lektion {idx + 1}</span>
-                <span className="group-hover:translate-x-0.5 transition-transform">Starten →</span>
+                <span className="group-hover:translate-x-0.5 transition-transform">{tr("Starten →")}</span>
               </div>
               <div className="font-display font-bold text-[12px] text-ink">{les.title}</div>
               <div className="text-[11px] text-mut mt-0.5">{les.question}</div>
@@ -107,11 +107,10 @@ export default function HelpCenter() {
             <button
               type="button"
               onClick={() => { downloadText("MUSCAL_Handbuch_Parameterreferenz.md", generateHandbookMarkdown()); }}
-              title="Vollständiges Handbuch & Parameterreferenz automatisch aus der zentralen Registry erzeugen"
+              title={tr("Vollständiges Handbuch & Parameterreferenz automatisch aus der zentralen Registry erzeugen")}
               className="text-[10.5px] px-2.5 h-6 rounded border border-teal/50 bg-teal/12 text-teal hover:brightness-110 transition inline-flex items-center gap-1"
             >
-              <Icon name="download" size={11} /> Handbuch (.md)
-            </button>
+              <Icon name="download" size={11} /> {tr("Handbuch (.md)")} </button>
             <Segmented
               small
               value={level}
@@ -131,17 +130,17 @@ export default function HelpCenter() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Suche nach Einstellung, Einheit, Formel oder Risiko (z. B. True Peak, Q-Faktor, BS.1770, WSOLA, Knee) …"
-              aria-label="Hilfe durchsuchen"
+              placeholder={tr("Suche nach Einstellung, Einheit, Formel oder Risiko (z. B. True Peak, Q-Faktor, BS.1770, WSOLA, Knee) …")}
+              aria-label={tr("Hilfe durchsuchen")}
               className="flex-1 min-w-60 bg-panel2 border border-line2 rounded-md px-3 h-9 text-[12.5px] placeholder:text-dim"
             />
             <select
               value={cat}
               onChange={(e) => setCat(e.target.value as GlossaryCategory | "Alle")}
-              aria-label="Kategorie filtern"
+              aria-label={tr("Kategorie filtern")}
               className="bg-panel2 border border-line2 rounded-md px-3 h-9 text-[12px]"
             >
-              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              {categories.map((c) => <option key={c} value={c}>{tr(c)}</option>)}
             </select>
           </div>
 
@@ -153,7 +152,7 @@ export default function HelpCenter() {
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="font-display font-bold text-[12.5px] text-amber leading-snug">{entry.term}</h3>
                     <span className="text-[9.5px] uppercase tracking-wider text-dim shrink-0 px-1.5 py-0.5 rounded bg-bg border border-line">
-                      {entry.category}
+                      {tr(entry.category)}
                     </span>
                   </div>
 
@@ -166,11 +165,11 @@ export default function HelpCenter() {
                   )}
 
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] pt-2 border-t border-line/70">
-                    <div><span className="text-dim">Einheit:</span> <span className="num text-ink font-medium">{entry.meta.unit}</span></div>
-                    <div><span className="text-dim">Bereich:</span> <span className="num text-ink font-medium">{entry.meta.range}</span></div>
-                    <div className="col-span-2"><span className="text-dim">Wirkung:</span> <span className="text-mut">{entry.meta.impact}</span></div>
-                    <div className="col-span-2"><span className="text-dim">Praxis:</span> <span className="text-teal">{entry.meta.useCase}</span></div>
-                    <div className="col-span-2"><span className="text-dim">Risiken:</span> <span className="text-amber">{entry.meta.risks}</span></div>
+                    <div><span className="text-dim">{tr("Einheit:")}</span> <span className="num text-ink font-medium">{entry.meta.unit}</span></div>
+                    <div><span className="text-dim">{tr("Bereich:")}</span> <span className="num text-ink font-medium">{entry.meta.range}</span></div>
+                    <div className="col-span-2"><span className="text-dim">{tr("Wirkung:")}</span> <span className="text-mut">{entry.meta.impact}</span></div>
+                    <div className="col-span-2"><span className="text-dim">{tr("Praxis:")}</span> <span className="text-teal">{entry.meta.useCase}</span></div>
+                    <div className="col-span-2"><span className="text-dim">{tr("Risiken:")}</span> <span className="text-amber">{entry.meta.risks}</span></div>
                   </div>
                 </article>
               );
@@ -185,20 +184,17 @@ export default function HelpCenter() {
         tone="text-blu"
       >
         <div className="p-3.5 grid gap-2">
-          <p className="text-[11px] text-mut">
-            Jeder reale Regler ist hier mit technischem Schlüssel, Einheit, Min/Max, Standardwert, Abhängigkeiten und Warnungen definiert.
-            Tooltips, Help Center, Lernmodus und das exportierbare Handbuch werden aus derselben Registry gespeist – keine widersprüchlichen Texte.
-          </p>
+          <p className="text-[11px] text-mut"> {tr("Jeder reale Regler ist hier mit technischem Schlüssel, Einheit, Min/Max, Standardwert, Abhängigkeiten und Warnungen definiert. Tooltips, Help Center, Lernmodus und das exportierbare Handbuch werden aus derselben Registry gespeist – keine widersprüchlichen Texte.")} </p>
           <div className="overflow-x-auto max-h-80 overflow-y-auto border border-line rounded-md">
             <table className="w-full text-[10.5px]">
               <thead className="sticky top-0 bg-panel2">
                 <tr className="text-mut text-[9.5px] uppercase tracking-[0.1em]">
-                  <th className="text-left px-2.5 py-1.5">Schlüssel</th>
-                  <th className="text-left px-2 py-1.5">Name / Modul</th>
-                  <th className="text-left px-2 py-1.5">Einheit</th>
-                  <th className="text-right px-2 py-1.5">Min – Max (Std.)</th>
-                  <th className="text-left px-2 py-1.5">Abhängigkeiten</th>
-                  <th className="text-left px-2.5 py-1.5">Warnungen</th>
+                  <th className="text-left px-2.5 py-1.5">{tr("Schlüssel")}</th>
+                  <th className="text-left px-2 py-1.5">{tr("Name / Modul")}</th>
+                  <th className="text-left px-2 py-1.5">{tr("Einheit")}</th>
+                  <th className="text-right px-2 py-1.5">{tr("Min – Max (Std.)")}</th>
+                  <th className="text-left px-2 py-1.5">{tr("Abhängigkeiten")}</th>
+                  <th className="text-left px-2.5 py-1.5">{tr("Warnungen")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -223,8 +219,7 @@ export default function HelpCenter() {
         </div>
       </Panel>
 
-      <Hint>
-        Überall in der Anwendung kannst du jeden gepunktet unterstrichenen Parameter oder jedes <strong>?</strong>-Symbol mit der Maus überfahren, per <strong>Tab</strong> fokussieren oder auf Touch-Geräten antippen – die gewählte Erklärungsebene (<em>{HELP_LEVEL_LABELS[level].label}</em>) gilt sofort studio-weit.
+      <Hint> {tr("Überall in der Anwendung kannst du jeden gepunktet unterstrichenen Parameter oder jedes")} <strong>?</strong>{tr("-Symbol mit der Maus überfahren, per")} <strong>{tr("Tab")}</strong> {tr("fokussieren oder auf Touch-Geräten antippen – die gewählte Erklärungsebene (")}<em>{tr(HELP_LEVEL_LABELS[level].label)}</em>) gilt sofort studio-weit.
       </Hint>
     </div>
   );

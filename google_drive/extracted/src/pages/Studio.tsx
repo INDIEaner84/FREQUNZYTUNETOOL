@@ -1,20 +1,25 @@
 /** Studio – Hauptansicht: Import, Wellenform, Plattform- & 432-Hz-Mastering, A/B-Vergleich, Export. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { estimatePlatformPlayback, getPlatformPreset, PLATFORM_PRESETS, type PlatformId } from "@/lib/audio/platforms";
 import { PROFILE_LIST, qaOverall } from "@/lib/audio/rules";
 import type { PitchMode } from "@/lib/audio/tuning";
 import type { GlossaryId } from "@/lib/glossary";
 import {
   activateMasterVersion, addCurrentTrackToPlaylist, addDemoSetToPlaylist, addFilesToPlaylist,
-  exportMaster, exportMusicReport, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
-  setLearningTourStep, setMasterTrimSilence, setMasterTuning, setPage, setPlatform, setProfile,
-  startMastering, useApp, type MasterTuningMode,
+  exportMaster, exportMusicReport, exportStemMixAction, exportStemsAction, fmtTime, importFile, loadDemoTrack, seekTo, setIntensity,
+  setLearningTourStep, setMasterTrimSilence, setMasterTuning, setPage, setPlatform, setProfile, setStemMixGain,
+  setStemMixMode, startMastering, toggleStemMute, resetStemMix, applyStemMixAsVersion, useApp, type MasterTuningMode,
 } from "@/lib/store";
+import { STEM_DEFS, type StemId } from "@/lib/audio/stems";
 import { Btn, Hint, Icon, Metric, Panel, ProgressBar, Segmented, StatusBadge, Toggle } from "@/ui/components";
+import { detectMp3Encoder } from "@/lib/audio/mp3";
 import { WaveformCanvas } from "@/ui/canvas";
 import { SignalFlowChain } from "@/ui/SignalFlowChain";
 import { Term } from "@/ui/tooltip";
 import { Transport, usePlayhead } from "@/ui/transport";
+import { tr } from "@/i18n";
+
+type FormatOption = "wav" | "flac" | "mp3";
 
 function EmptyState({ onPickSingle, onPickLibrary }: { onPickSingle: () => void; onPickLibrary: () => void }) {
   return (
@@ -35,49 +40,42 @@ function EmptyState({ onPickSingle, onPickLibrary }: { onPickSingle: () => void;
           <div className="mx-auto w-14 h-14 rounded-full border border-line2 bg-panel2 flex items-center justify-center text-amber mb-4 pulse-ring">
             <Icon name="disc" size={26} />
           </div>
-          <h2 className="font-display text-[22px] font-bold tracking-tight">Mastering Studio & Live-DJ-Musikplayer</h2>
-          <p className="text-mut text-[13px] mt-1 max-w-lg mx-auto">
-            Ziehe einen einzelnen Song zum Mastern (Spotify, SoundCloud, 432 Hz …) oder direkt mehrere Songs / einen ganzen Musikordner für den Live-DJ-Player hierher – 100 % lokal ohne Upload.
-          </p>
+          <h2 className="font-display text-[22px] font-bold tracking-tight">{tr("Mastering Studio & Live-DJ-Musikplayer")}</h2>
+          <p className="text-mut text-[13px] mt-1 max-w-lg mx-auto"> {tr("Ziehe einen einzelnen Song zum Mastern (Spotify, SoundCloud, 432 Hz …) oder direkt mehrere Songs / einen ganzen Musikordner für den Live-DJ-Player hierher – 100 % lokal ohne Upload.")} </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 mt-5">
-            <Btn kind="primary" onClick={onPickSingle}><Icon name="upload" size={14} /> Song mastern</Btn>
-            <Btn kind="blue" onClick={onPickLibrary}><Icon name="headphones" size={14} /> Musikbibliothek / DJ-Mix laden</Btn>
-            <Btn onClick={loadDemoTrack}><Icon name="zap" size={14} /> Demo-Track</Btn>
+            <Btn kind="primary" onClick={onPickSingle}><Icon name="upload" size={14} /> {tr("Song mastern")}</Btn>
+            <Btn kind="blue" onClick={onPickLibrary}><Icon name="headphones" size={14} /> {tr("Musikbibliothek / DJ-Mix laden")}</Btn>
+            <Btn onClick={loadDemoTrack}><Icon name="zap" size={14} /> {tr("Demo-Track")}</Btn>
             <Btn kind="ghost" onClick={() => void addDemoSetToPlaylist().then(() => setPage("playlist"))}>
-              <Icon name="shuffle" size={13} /> 3-Track DJ-Demo starten
-            </Btn>
+              <Icon name="shuffle" size={13} /> {tr("3-Track DJ-Demo starten")} </Btn>
             <Btn kind="ghost" onClick={() => setLearningTourStep(0)}>
-              <Icon name="compass" size={13} /> Interaktiver Rundgang
-            </Btn>
+              <Icon name="compass" size={13} /> {tr("Interaktiver Rundgang")} </Btn>
           </div>
-          <p className="num text-[10.5px] text-dim mt-4">
-            WAV · FLAC · MP3 · OGG · Alle Fachbegriffe im Studio werden beim Überfahren mit der Maus erklärt.
-          </p>
+          <p className="num text-[10.5px] text-dim mt-4"> {tr("WAV · FLAC · MP3 · OGG · Alle Fachbegriffe im Studio werden beim Überfahren mit der Maus erklärt.")} </p>
         </div>
       </div>
 
       {/* 3-Schritt-Kurzanleitung */}
       <div className="grid sm:grid-cols-3 gap-2.5">
         <div className="bg-panel border border-line rounded-lg p-3">
-          <div className="num text-[10px] text-amber uppercase tracking-[0.14em] font-semibold">Schritt 1 · Laden</div>
-          <div className="text-[12px] text-ink font-medium mt-0.5">Einzeltrack oder ganze Bibliothek</div>
-          <p className="text-[11px] text-mut mt-1 leading-snug">Automatische Messung von <Term id="lufs">LUFS</Term>, <Term id="bpm">BPM</Term>, <Term id="camelot">Camelot</Term> & <Term id="concert_pitch">Kammerton A4</Term>.</p>
+          <div className="num text-[10px] text-amber uppercase tracking-[0.14em] font-semibold">{tr("Schritt 1 · Laden")}</div>
+          <div className="text-[12px] text-ink font-medium mt-0.5">{tr("Einzeltrack oder ganze Bibliothek")}</div>
+          <p className="text-[11px] text-mut mt-1 leading-snug">{tr("Automatische Messung von")} <Term id="lufs">{tr("LUFS")}</Term>, <Term id="bpm">{tr("BPM")}</Term>, <Term id="camelot">{tr("Camelot")}</Term> & <Term id="concert_pitch">{tr("Kammerton A4")}</Term>.</p>
         </div>
         <div className="bg-panel border border-line rounded-lg p-3">
-          <div className="num text-[10px] text-teal uppercase tracking-[0.14em] font-semibold">Schritt 2 · Ziel wählen</div>
-          <div className="text-[12px] text-ink font-medium mt-0.5">Plattform & Stimmung (z. B. 432 Hz)</div>
-          <p className="text-[11px] text-mut mt-1 leading-snug">Spotify, SoundCloud, Apple Music, Club + optionale <Term id="tuning_432">432-Hz-Stimmung</Term> oder <Term id="isochronic">Isochrone Beats</Term>.</p>
+          <div className="num text-[10px] text-teal uppercase tracking-[0.14em] font-semibold">{tr("Schritt 2 · Ziel wählen")}</div>
+          <div className="text-[12px] text-ink font-medium mt-0.5">{tr("Plattform & Stimmung (z. B. 432 Hz)")}</div>
+          <p className="text-[11px] text-mut mt-1 leading-snug">{tr("Spotify, SoundCloud, Apple Music, Club + optionale")} <Term id="tuning_432">{tr("432-Hz-Stimmung")}</Term> oder <Term id="isochronic">{tr("Isochrone Beats")}</Term>.</p>
         </div>
         <div className="bg-panel border border-line rounded-lg p-3">
-          <div className="num text-[10px] text-blu uppercase tracking-[0.14em] font-semibold">Schritt 3 · Hören & Export</div>
-          <div className="text-[12px] text-ink font-medium mt-0.5">Live-DJ-Set oder Master-WAV</div>
-          <p className="text-[11px] text-mut mt-1 leading-snug"><Term id="loudness_match">Lautheitsabgeglichener A/B-Check</Term>, <Term id="live_auto_dj">Live Auto-DJ</Term> oder 24-bit WAV mit <Term id="qa">Post-Render-QA</Term>.</p>
+          <div className="num text-[10px] text-blu uppercase tracking-[0.14em] font-semibold">{tr("Schritt 3 · Hören & Export")}</div>
+          <div className="text-[12px] text-ink font-medium mt-0.5">{tr("Live-DJ-Set oder Master-WAV")}</div>
+          <p className="text-[11px] text-mut mt-1 leading-snug"><Term id="loudness_match">{tr("Lautheitsabgeglichener A/B-Check")}</Term>, <Term id="live_auto_dj">{tr("Live Auto-DJ")}</Term> {tr("oder 24-bit WAV mit")} <Term id="qa">{tr("Post-Render-QA")}</Term>.</p>
         </div>
       </div>
 
       <SignalFlowChain />
-      <Hint>
-        Indieaner arbeitet ohne KI: Deterministische Messanalyse (<Term id="lufs">ITU-R BS.1770</Term>, <Term id="fft">FFT</Term>, <Term id="true_peak">True-Peak-Oversampling</Term>)
+      <Hint> {tr("Indieaner arbeitet ohne KI: Deterministische Messanalyse (")}<Term id="lufs">{tr("ITU-R BS.1770")}</Term>, <Term id="fft">{tr("FFT")}</Term>, <Term id="true_peak">{tr("True-Peak-Oversampling")}</Term>)
         trifft auf eine dokumentierte, regelbasierte Mastering-Engine. Jede Entscheidung ist nachvollziehbar.
       </Hint>
     </div>
@@ -92,6 +90,14 @@ export default function Studio() {
   const [expMode, setExpMode] = useState<"platform" | "cd" | "hires" | "custom">("platform");
   const [expSr, setExpSr] = useState<number | "original">("original");
   const [expBits, setExpBits] = useState<16 | 24 | 32>(24);
+  const [expFormat, setExpFormat] = useState<FormatOption>("flac");
+  // MP3 nur anbieten, wenn der optionale LAME-Encoder lokal liegt (LGPL-Opt-in).
+  const [mp3Available, setMp3Available] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void detectMp3Encoder().then((r) => { if (alive) setMp3Available(r.available); });
+    return () => { alive = false; };
+  }, []);
 
   if (!app.track) {
     return (
@@ -126,6 +132,13 @@ export default function Studio() {
     return { sampleRate: expSr === "original" ? srcSr : expSr, bitDepth: expBits };
   };
   const expParams = resolveExportParams();
+  const formatOptions: { id: FormatOption; label: string; hint?: string }[] = [
+    { id: "flac", label: "FLAC (verlustfrei, klein)", hint: "Verlustfrei, ca. 30–60 % kleiner als WAV" },
+    { id: "wav", label: "WAV (unkomprimiert)", hint: "Maximale Kompatibilität, größte Datei" },
+    ...(mp3Available
+      ? [{ id: "mp3" as const, label: "MP3 (320 kbit/s)", hint: "Verlustbehaftet – für Hörproben/Uploads" }]
+      : []),
+  ];
 
   return (
     <div className="grid gap-4">
@@ -143,12 +156,13 @@ export default function Studio() {
               <span className="num text-[10px] text-mut hidden sm:inline">
                 {app.track.container} · {app.track.sampleRate / 1000} kHz · {a?.channelCount === 1 ? "Mono" : "Stereo"}
               </span>
-              <Btn kind="ghost" onClick={addCurrentTrackToPlaylist} title="Track zur Musikbibliothek / DJ-Playlist hinzufügen">
-                <Icon name="plus" size={12} /> In DJ-Set
-              </Btn>
-              <Btn kind="ghost" onClick={() => fileRef.current?.click()} title="Andere Datei laden">
-                <Icon name="upload" size={13} /> Neu laden
-              </Btn>
+              <span className="text-[10px] text-dim hidden md:inline" title={tr("Herkunft des Materials – das Original wird nie verändert")}>
+                {app.track.sourceLabel}{app.track.assetId ? ` · ${app.track.assetId}` : ""} · {tr("Original unverändert")}
+              </span>
+              <Btn kind="ghost" onClick={addCurrentTrackToPlaylist} title={tr("Track zur Musikbibliothek / DJ-Playlist hinzufügen")}>
+                <Icon name="plus" size={12} /> {tr("In DJ-Set")} </Btn>
+              <Btn kind="ghost" onClick={() => fileRef.current?.click()} title={tr("Andere Datei laden")}>
+                <Icon name="upload" size={13} /> {tr("Neu laden")} </Btn>
             </div>
           }>
           <WaveformCanvas
@@ -171,15 +185,15 @@ export default function Studio() {
         )}
 
         {/* Vorher/Nachher + Plattform-Prognose */}
-        <Panel title="Vorher / Nachher" icon="ab"
-          right={app.master ? <StatusBadge status={qa!} /> : <span className="text-[10px] text-dim">noch kein Master</span>}>
+        <Panel title={tr("Vorher / Nachher")} icon="ab"
+          right={app.master ? <StatusBadge status={qa!} /> : <span className="text-[10px] text-dim">{tr("noch kein Master")}</span>}>
           <div className="overflow-x-auto">
             <table className="w-full text-[12px]">
               <thead>
                 <tr className="text-mut text-[10px] uppercase tracking-[0.12em]">
-                  <th className="text-left font-medium px-3.5 py-2">Messwert</th>
-                  <th className="text-right font-medium px-3 py-2">Original</th>
-                  <th className="text-right font-medium px-3 py-2">Master</th>
+                  <th className="text-left font-medium px-3.5 py-2">{tr("Messwert")}</th>
+                  <th className="text-right font-medium px-3 py-2">{tr("Original")}</th>
+                  <th className="text-right font-medium px-3 py-2">{tr("Master")}</th>
                   <th className="text-right font-medium px-3.5 py-2">Δ</th>
                 </tr>
               </thead>
@@ -212,7 +226,7 @@ export default function Studio() {
               playbackCheck.truePeakOk ? "bg-[#12291e]/60 border-[#2c6b49] text-grn" : "bg-[#321a1e]/60 border-[#77303a] text-rd"
             }`}>
               <Icon name={playbackCheck.truePeakOk ? "check" : "warn"} size={13} className="shrink-0" />
-              <span><Term id="playback_penalty">Plattform-Prognose</Term>: {playbackCheck.message}</span>
+              <span><Term id="playback_penalty">{tr("Plattform-Prognose")}</Term>: {playbackCheck.message}</span>
             </div>
           )}
           {app.master && (
@@ -227,8 +241,15 @@ export default function Studio() {
         </Panel>
 
         {/* Export */}
-        <Panel title="Export" icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
+        <Panel title={tr("Export")} icon="download" right={<span className="num text-[10px] text-teal">{expParams.sampleRate / 1000} kHz · {expFormat === "flac" ? `${expParams.bitDepth === 32 ? 24 : expParams.bitDepth}-bit FLAC` : expFormat === "mp3" ? "MP3 320 kbit/s" : expParams.bitDepth === 32 ? "32-bit Float" : `${expParams.bitDepth}-bit PCM`}</span>}>
           <div className="p-3.5 grid gap-3">
+            <div className="flex flex-wrap gap-2 items-center">
+              <Segmented<FormatOption> small value={expFormat} onChange={setExpFormat} options={formatOptions} />
+              {!mp3Available && (
+                <span className="text-[10px] text-dim"> {tr("MP3 optional:")} <span className="num">node tools/fetch-lame.mjs</span> (LAME, LGPL – nicht im Repo)
+                </span>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2 items-center">
               <Segmented small value={expMode} onChange={setExpMode} options={[
                 { id: "platform", label: `Plattform (${plat.short})` },
@@ -240,16 +261,16 @@ export default function Studio() {
                 <span className="flex items-center gap-1.5">
                   <select value={String(expSr)} onChange={(e) => setExpSr(e.target.value === "original" ? "original" : parseInt(e.target.value))}
                     className="bg-panel2 border border-line2 rounded px-2 h-7 text-[12px] num">
-                    <option value="original">Original-Rate</option>
-                    <option value="44100">44,1 kHz</option>
-                    <option value="48000">48 kHz</option>
-                    <option value="96000">96 kHz</option>
+                    <option value="original">{tr("Original-Rate")}</option>
+                    <option value="44100">{tr("44,1 kHz")}</option>
+                    <option value="48000">{tr("48 kHz")}</option>
+                    <option value="96000">{tr("96 kHz")}</option>
                   </select>
                   <select value={expBits} onChange={(e) => setExpBits(parseInt(e.target.value) as 16 | 24 | 32)}
                     className="bg-panel2 border border-line2 rounded px-2 h-7 text-[12px] num">
-                    <option value={16}>16-bit PCM</option>
-                    <option value={24}>24-bit PCM</option>
-                    <option value={32}>32-bit Float</option>
+                    <option value={16}>{tr("16-bit PCM")}</option>
+                    <option value={24}>{tr("24-bit PCM")}</option>
+                    <option value={32}>{tr("32-bit Float")}</option>
                   </select>
                 </span>
               )}
@@ -262,20 +283,77 @@ export default function Studio() {
             <div className="flex flex-wrap items-center gap-2">
               <Btn kind="primary" disabled={!app.master || app.busy.active} onClick={() => {
                 void exportMaster({
+                  format: expFormat,
                   bitDepth: expParams.bitDepth,
                   sampleRate: expParams.sampleRate,
                   targetLufs: null,
                   ceilingDb: app.settings.ceilingDb,
                 });
               }}>
-                <Icon name="download" size={14} /> WAV exportieren ({plat.short})
+                <Icon name="download" size={14} /> {expFormat === "flac" ? "FLAC" : expFormat === "mp3" ? "MP3" : "WAV"} exportieren ({plat.short})
               </Btn>
-              <Btn onClick={exportMusicReport}><Icon name="save" size={13} /> Analysebericht (.md)</Btn>
-              {!app.master && <span className="text-[11px] text-dim">Zuerst rechts „Mastering starten“ klicken.</span>}
+              <Btn onClick={exportMusicReport}><Icon name="save" size={13} /> {tr("Analysebericht (.md)")}</Btn>
+              <Btn disabled={!app.master || app.busy.active} onClick={() => exportStemsAction()}
+                title={tr("Bänder (Bass/Mitten/Höhen) und Phantommitte/Seiten als einzelne WAV-Dateien – keine neuronale Trennung")}>
+                <Icon name="layers" size={13} /> {tr("Stems (Band/Center-Side)")}
+              </Btn>
+              {!app.master && <span className="text-[11px] text-dim">{tr("Zuerst rechts „Mastering starten“ klicken.")}</span>}
             </div>
-            <p className="text-[10.5px] text-dim leading-relaxed">
-              Profil <span className="num text-mut">v{plat.version} ({plat.updatedAt})</span> · Ziel {app.settings.targetLufs} <Term id="lufs">LUFS</Term> · <Term id="ceiling">Ceiling</Term> {app.settings.ceilingDb} <Term id="true_peak">dBTP</Term> ·{" "}
-              <Term id="resampling">Anti-Alias-Resampling</Term> · <Term id="dither">TPDF-Dither</Term> nur bei PCM-Reduktion · finale <Term id="qa">QA</Term>.
+            {app.master && (
+              <details className="mt-2 rounded-md border border-line/60 bg-panel-2/40 px-2.5 py-2">
+                <summary className="cursor-pointer text-[11.5px] text-mut">
+                  {tr("Stem-Mixer – Kanalzüge pro Band bzw. Mitte/Seite")}
+                </summary>
+                <p className="mt-1 text-[10.5px] text-dim leading-relaxed">
+                  {tr("Ehrliche Einordnung: Das ist eine Frequenzband- bzw. Mitte/Seite-Zerlegung, keine Quellentrennung. Instrumente im selben Band bleiben zusammen. Die beiden Zerlegungen werden nie gleichzeitig summiert.")}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Segmented
+                    value={app.stemMix.mode}
+                    options={[{ id: "bands", label: tr("Frequenzbänder") }, { id: "ms", label: tr("Mitte/Seite") }]}
+                    onChange={(v) => setStemMixMode(v as "bands" | "ms")}
+                  />
+                  <Btn onClick={() => resetStemMix()}><Icon name="reset" size={12} /> {tr("Zurücksetzen")}</Btn>
+                </div>
+                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                  {STEM_DEFS.map((def) => {
+                    const dim = def.id === "center" || def.id === "side" ? app.stemMix.mode !== "ms" : app.stemMix.mode !== "bands";
+                    return (
+                      <div key={def.id} className={`flex items-center gap-2 rounded border border-line/50 px-2 py-1 ${dim ? "opacity-40" : ""}`}>
+                        <button
+                          type="button"
+                          disabled={dim}
+                          onClick={() => toggleStemMute(def.id as StemId)}
+                          title={def.description}
+                          className={`w-10 shrink-0 rounded px-1 py-0.5 text-[10.5px] ${app.stemMix.mute[def.id as StemId] ? "bg-red-500/30 text-red-200" : "bg-panel-2 text-mut"}`}>
+                          {app.stemMix.mute[def.id as StemId] ? tr("stumm") : tr("an")}
+                        </button>
+                        <span className="min-w-0 flex-1 truncate text-[11px]" title={def.description}>{tr(def.label)}</span>
+                        <input
+                          type="range" min={-24} max={12} step={0.5}
+                          value={app.stemMix.gainDb[def.id as StemId]}
+                          disabled={dim}
+                          aria-label={`${tr(def.label)} ${tr("Gain")}`}
+                          onChange={(e) => setStemMixGain(def.id as StemId, Number(e.target.value))}
+                          className="w-24 accent-amber"
+                        />
+                        <span className="num w-12 shrink-0 text-right text-[10.5px] text-mut">{app.stemMix.gainDb[def.id as StemId].toFixed(1)} dB</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Btn disabled={app.busy.active} onClick={() => applyStemMixAsVersion()}>
+                    <Icon name="save" size={12} /> {tr("Als neue Master-Version")}
+                  </Btn>
+                  <Btn disabled={app.busy.active} onClick={() => exportStemMixAction()}>
+                    <Icon name="download" size={12} /> {tr("Stem-Mix als WAV (24-bit)")}
+                  </Btn>
+                </div>
+              </details>
+            )}
+            <p className="text-[10.5px] text-dim leading-relaxed"> {tr("Profil")} <span className="num text-mut">v{plat.version} ({plat.updatedAt})</span> · Ziel {app.settings.targetLufs} <Term id="lufs">{tr("LUFS")}</Term> · <Term id="ceiling">{tr("Ceiling")}</Term> {app.settings.ceilingDb} <Term id="true_peak">{tr("dBTP")}</Term> ·{" "}
+              <Term id="resampling">{tr("Anti-Alias-Resampling")}</Term> · <Term id="dither">{tr("TPDF-Dither")}</Term> {tr("nur bei PCM-Reduktion · finale")} <Term id="qa">{tr("QA")}</Term>.
             </p>
           </div>
         </Panel>
@@ -305,19 +383,19 @@ export default function Studio() {
 
       {/* rechte Spalte: Direktes Mastering mit Plattform + Frequenz (432 Hz) */}
       <div className="grid gap-4 content-start">
-        <Panel title="Mastering starten" icon="sliders" tone="text-amber" term="platform_target">
+        <Panel title={tr("Mastering starten")} icon="sliders" tone="text-amber" term="platform_target">
           <div className="p-3.5 grid gap-3.5">
             {/* 1. Ziel-Plattform */}
             <div className="grid gap-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-mut font-medium"><Term id="platform_target">1. Ziel-Plattform</Term></span>
+                <span className="text-mut font-medium"><Term id="platform_target">{tr("1. Ziel-Plattform")}</Term></span>
                 <span className="num text-[10px] text-amber">{app.settings.targetLufs.toFixed(1)} LUFS · {app.settings.ceilingDb.toFixed(1)} dBTP</span>
               </div>
               <select
                 value={app.platformId}
                 onChange={(e) => setPlatform(e.target.value as PlatformId)}
                 className="bg-panel2 border border-line2 rounded-md px-2.5 h-8 text-[12px] text-ink font-medium"
-                aria-label="Ziel-Plattform auswählen"
+                aria-label={tr("Ziel-Plattform auswählen")}
               >
                 {PLATFORM_PRESETS.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -344,7 +422,7 @@ export default function Studio() {
             {/* 2. Ziel-Frequenz / Stimmung (z. B. 432 Hz) */}
             <div className="grid gap-1.5 pt-2.5 border-t border-line/70">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-mut font-medium"><Term id="tuning_432">2. Ziel-Frequenz (Kammerton A4)</Term></span>
+                <span className="text-mut font-medium"><Term id="tuning_432">{tr("2. Ziel-Frequenz (Kammerton A4)")}</Term></span>
                 {app.track.tuning && (
                   <span className="num text-[10px] text-teal">Ist: {app.track.tuning.detectedA4Hz.toFixed(2)} Hz</span>
                 )}
@@ -370,12 +448,12 @@ export default function Studio() {
               {app.masterTuningMode !== "original" && (
                 <div className="grid gap-1.5 bg-panel2/80 border border-line rounded-md p-2 mt-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10.5px] text-mut">A4 Ziel:</span>
+                    <span className="text-[10.5px] text-mut">{tr("A4 Ziel:")}</span>
                     <input type="number" step={0.01} min={380} max={480}
                       value={Number(app.masterTargetHz.toFixed(2))}
                       onChange={(e) => setMasterTuning("custom", parseFloat(e.target.value) || 432)}
                       className="num bg-bg border border-teal/60 rounded px-2 h-7 w-24 text-[12px] text-teal font-semibold" />
-                    <span className="text-[10.5px] text-mut">Hz</span>
+                    <span className="text-[10.5px] text-mut">{tr("Hz")}</span>
                   </div>
                   <Segmented small value={app.masterPitchMode}
                     onChange={(pm) => setMasterTuning(app.masterTuningMode, app.masterTargetHz, pm as PitchMode)}
@@ -389,7 +467,7 @@ export default function Studio() {
 
             {/* 3. Klang-Profil (6 dokumentierte Charaktere) & Intensität */}
             <div className="grid gap-2 pt-2.5 border-t border-line/70">
-              <span className="text-[11px] text-mut font-medium">3. Klangcharakter & Intensität</span>
+              <span className="text-[11px] text-mut font-medium">{tr("3. Klangcharakter & Intensität")}</span>
               <div className="grid grid-cols-2 gap-1">
                 {PROFILE_LIST.map((pm) => (
                   <button key={pm.id} type="button" title={pm.hint} onClick={() => setProfile(pm.id)}
@@ -400,15 +478,15 @@ export default function Studio() {
                   </button>
                 ))}
               </div>
-              {app.profile === "custom" && <p className="text-[10.5px] text-amber -mt-1">Manuelle Kette aktiv – Regel-Engine umgangen.</p>}
+              {app.profile === "custom" && <p className="text-[10.5px] text-amber -mt-1">{tr("Manuelle Kette aktiv – Regel-Engine umgangen.")}</p>}
               <label className="block">
-                <span className="flex justify-between text-[11px] text-mut mb-0.5"><span><Term id="master_intensity">Intensität</Term></span><span className="num text-ink">{app.intensity} %</span></span>
+                <span className="flex justify-between text-[11px] text-mut mb-0.5"><span><Term id="master_intensity">{tr("Intensität")}</Term></span><span className="num text-ink">{app.intensity} %</span></span>
                 <input type="range" className="fader amber" min={0} max={100} step={1} value={app.intensity}
-                  onChange={(e) => setIntensity(parseInt(e.target.value))} aria-label="Intensität" />
+                  onChange={(e) => setIntensity(parseInt(e.target.value))} aria-label={tr("Intensität")} />
               </label>
               <div className="flex items-center justify-between text-[11px] text-mut">
-                <Term id="silence_trim">Tote Intro-/Outro-Stille trimmen</Term>
-                <Toggle on={app.masterTrimSilence} onChange={setMasterTrimSilence} label="Stille automatisch trimmen" />
+                <Term id="silence_trim">{tr("Tote Intro-/Outro-Stille trimmen")}</Term>
+                <Toggle on={app.masterTrimSilence} onChange={setMasterTrimSilence} label={tr("Stille automatisch trimmen")} />
               </div>
             </div>
 
@@ -416,35 +494,34 @@ export default function Studio() {
               <Icon name="zap" size={15} /> {app.master ? `Neu mastern (${plat.short})` : `Mastering starten (${plat.short})`}
             </Btn>
             <p className="text-[10px] text-dim leading-relaxed">
-              <Term id="rule_engine">Regel-Engine</Term> {app.masterTuningMode !== "original" ? `→ ${app.masterTargetHz.toFixed(1)} Hz ` : ""}→ DSP → Re-Analyse → <Term id="qa">QA</Term>.
-              Taste <span className="num text-mut">M</span> startet, <span className="num text-mut">B</span> schaltet A/B um.
-            </p>
+              <Term id="rule_engine">{tr("Regel-Engine")}</Term> {app.masterTuningMode !== "original" ? `→ ${app.masterTargetHz.toFixed(1)} Hz ` : ""}→ DSP → Re-Analyse → <Term id="qa">{tr("QA")}</Term>.
+              Taste <span className="num text-mut">{tr("M")}</span> {tr("startet,")} <span className="num text-mut">{tr("B")}</span> {tr("schaltet A/B um.")} </p>
           </div>
         </Panel>
 
-        <Panel title="Track-Info" icon="info">
+        <Panel title={tr("Track-Info")} icon="info">
           <div className="grid grid-cols-2 gap-1.5 p-3">
-            <Metric label="Dauer" value={fmtTime(app.track.duration)} />
-            <Metric label="Sample-Rate" term="sample_rate" value={`${app.track.sampleRate}`} unit="Hz" />
-            <Metric label="Bit-Tiefe" term="bit_depth" value={app.track.bitDepth ? `${app.track.bitDepth}` : "–"} unit={app.track.bitDepth ? "bit" : "(Container)"} />
-            <Metric label="Kammerton A4" term="concert_pitch" value={app.track.tuning ? app.track.tuning.detectedA4Hz.toFixed(2) : "…"} unit="Hz" tone="text-teal" />
-            <Metric label="Sample Peak" term="sample_peak" value={a ? a.samplePeakDb.toFixed(2) : "…"} unit="dBFS" />
-            <Metric label="True Peak" term="true_peak" value={a ? a.truePeakDb.toFixed(2) : "…"} unit="dBTP" tone="text-amber" />
-            <Metric label="RMS" term="rms" value={a ? a.rmsDb.toFixed(2) : "…"} unit="dBFS" />
-            <Metric label="Clipping" term="clipping" value={a ? `${a.clippingSamples}` : "…"} tone={a && a.clippingSamples > 0 ? "text-rd" : "text-grn"} />
+            <Metric label={tr("Dauer")} value={fmtTime(app.track.duration)} />
+            <Metric label={tr("Sample-Rate")} term="sample_rate" value={`${app.track.sampleRate}`} unit={tr("Hz")} />
+            <Metric label={tr("Bit-Tiefe")} term="bit_depth" value={app.track.bitDepth ? `${app.track.bitDepth}` : "–"} unit={app.track.bitDepth ? "bit" : "(Container)"} />
+            <Metric label={tr("Kammerton A4")} term="concert_pitch" value={app.track.tuning ? app.track.tuning.detectedA4Hz.toFixed(2) : "…"} unit={tr("Hz")} tone="text-teal" />
+            <Metric label={tr("Sample Peak")} term="sample_peak" value={a ? a.samplePeakDb.toFixed(2) : "…"} unit={tr("dBFS")} />
+            <Metric label={tr("True Peak")} term="true_peak" value={a ? a.truePeakDb.toFixed(2) : "…"} unit={tr("dBTP")} tone="text-amber" />
+            <Metric label={tr("RMS")} term="rms" value={a ? a.rmsDb.toFixed(2) : "…"} unit={tr("dBFS")} />
+            <Metric label={tr("Clipping")} term="clipping" value={a ? `${a.clippingSamples}` : "…"} tone={a && a.clippingSamples > 0 ? "text-rd" : "text-grn"} />
           </div>
         </Panel>
 
-        <Panel title="Analyse-Kurzbefund" icon="activity" right={
-          <Btn kind="ghost" onClick={() => setPage("analyse")}>Details <Icon name="chevron" size={11} /></Btn>
+        <Panel title={tr("Analyse-Kurzbefund")} icon="activity" right={
+          <Btn kind="ghost" onClick={() => setPage("analyse")}>{tr("Details")} <Icon name="chevron" size={11} /></Btn>
         }>
           {a ? (
             <div className="p-3 grid gap-1.5">
               <div className="grid grid-cols-2 gap-1.5">
-                <Metric label="Integrated" term="integrated_lufs" value={a.integratedLufs.toFixed(1)} unit="LUFS" />
-                <Metric label="LRA" term="lra" value={a.lra.toFixed(1)} unit="LU" />
-                <Metric label="Korrelation Ø" term="correlation" value={a.channelCount > 1 ? a.corrMean.toFixed(2) : "Mono"} tone={a.channelCount > 1 && a.corrMean < 0.2 ? "text-rd" : ""} />
-                <Metric label="Crest" term="crest" value={a.crestDb.toFixed(1)} unit="dB" />
+                <Metric label={tr("Integrated")} term="integrated_lufs" value={a.integratedLufs.toFixed(1)} unit={tr("LUFS")} />
+                <Metric label={tr("LRA")} term="lra" value={a.lra.toFixed(1)} unit={tr("LU")} />
+                <Metric label={tr("Korrelation Ø")} term="correlation" value={a.channelCount > 1 ? a.corrMean.toFixed(2) : "Mono"} tone={a.channelCount > 1 && a.corrMean < 0.2 ? "text-rd" : ""} />
+                <Metric label={tr("Crest")} term="crest" value={a.crestDb.toFixed(1)} unit={tr("dB")} />
               </div>
               <div className={`text-[11.5px] rounded-md border px-2.5 py-2 ${app.track.findings.some((f) => f.severity === "kritisch") ? "border-[#77303a] bg-[#321a1e]/50 text-rd" : app.track.findings.length ? "border-[#6e5a24] bg-[#2e2512]/50 text-amber" : "border-[#2c6b49] bg-[#12291e]/50 text-grn"}`}>
                 {app.track.findings.length === 0

@@ -1,8 +1,9 @@
 {
-  "name": "Indieaner Mastering Studio",
-  "short_name": "Indieaner",
+  "name": "MUSCAL Music",
+  "short_name": "MUSCAL",
   "description": "Lokale, KI-freie Audio-Mastering- und Analyse-PWA. Deterministische Messanalyse, regelbasiertes Mastering, 100 % offline.",
   "lang": "de",
+  "id": "./",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
@@ -11,7 +12,8 @@
   "theme_color": "#0e1116",
   "categories": ["music", "productivity", "utilities"],
   "icons": [
-    { "src": "icon-512.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "1254x1254", "type": "image/png", "purpose": "maskable" }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

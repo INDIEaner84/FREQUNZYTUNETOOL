@@ -3,6 +3,16 @@
  * (16/24-bit PCM mit TPDF-Dither, 32-bit Float). Kein Upload – alles lokal.
  */
 
+import { hashSeed, mulberry32 } from "./dsp";
+
+/** Fester Basis-Seed: gleiche Einstellungen ergeben immer dasselbe Dither-Rauschen. */
+export const DITHER_SEED = 0x4d555343; // "MUSC"
+
+/** Dither-RNG aus stabilen Parametern (Format, Bittiefe, Rate, Ziel, Ceiling …). */
+export function ditherRngFor(params: Array<string | number | boolean | null | undefined>): () => number {
+  return mulberry32(hashSeed(params));
+}
+
 export interface DecodedWav {
   channels: Float32Array[];
   sampleRate: number;
@@ -69,7 +79,14 @@ export function applyDither(x: Float32Array, lsb: number, rng: () => number): vo
   for (let i = 0; i < x.length; i++) x[i] += (rng() + rng() - 1) * lsb;
 }
 
-export function encodeWav(channels: Float32Array[], sampleRate: number, bitDepth: 16 | 24 | 32, dither: boolean, rng: () => number = Math.random): Blob {
+/**
+ * Encoder. Der Dither-RNG ist per Default deterministisch (aus den Parametern),
+ * nicht Math.random() – dadurch sind wiederholte Exporte bitgleich.
+ */
+export function encodeWav(
+  channels: Float32Array[], sampleRate: number, bitDepth: 16 | 24 | 32, dither: boolean,
+  rng: () => number = ditherRngFor([DITHER_SEED, sampleRate, bitDepth, channels.length]),
+): Blob {
   const n = channels[0].length;
   const chCount = channels.length;
   const bytesPerSample = bitDepth === 32 ? 4 : bitDepth / 8;

@@ -177,7 +177,7 @@
   --hw-focus: rgba(79, 240, 255, 0.6);
   --hw-transition: 120ms;
 
-  --font-display: "JetBrains Mono", "Unbounded", ui-monospace, monospace;
+  --font-display: "JetBrains Mono Variable", "JetBrains Mono", "Unbounded Variable", "Unbounded", ui-monospace, monospace;
 }
 
 /* --------------------------------------------------------------------------
@@ -341,7 +341,359 @@
   --hw-focus: rgba(255, 255, 255, 0.6);
   --hw-transition: 90ms;
 
-  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-display: "Instrument Sans Variable", "Instrument Sans", system-ui, sans-serif;
+}
+
+/* ==========================================================================
+   7 · DUSTY ANALOG – dunkle Metallfronten, vergilbte Skalen, Staub & Kratzer
+   ========================================================================== */
+[data-theme="dusty-analog"] {
+  --color-bg: #16130e;
+  --color-panel: #1f1a13;
+  --color-panel2: #272117;
+  --color-panel3: #302a1e;
+  --color-line: #3a3226;
+  --color-line2: #4a4132;
+  --color-ink: #f2ead6;
+  --color-mut: #b5a788;
+  --color-dim: #736854;
+  --color-amber: #ff9d45;
+  --color-amber2: #e0823a;
+  --color-grn: #a9c46b;
+  --color-rd: #e8694b;
+  --color-blu: #8fb8d8;
+  --color-teal: #7fc4b8;
+
+  --vst-panel-a: #2a241b;
+  --vst-panel-b: #171310;
+  --vst-edge: #3a3226;
+  --vst-edge-hi: rgba(255, 214, 150, 0.08);
+  --vst-screw-a: #7a6f5a;
+  --vst-screw-b: #24201a;
+  --vst-lcd-bg: #171005;
+  --vst-lcd-fg: #ffb066;
+  --vst-lcd-dim: #8f6a33;
+  --vst-led-on: #ff9d45;
+  --vst-amber: #ff9d45;
+  /* Dezente Staubfleck- & Kratzertextur (Overlay hinter Inhalt) */
+  --vst-wear:
+    radial-gradient(90% 70% at 28% 18%, rgba(255, 214, 150, 0.05), transparent 62%),
+    repeating-linear-gradient(114deg, transparent 0 38px, rgba(255, 255, 255, 0.014) 38px 39px, transparent 39px 74px);
+
+  --hw-btn-a: #322b21;
+  --hw-btn-b: #1b1712;
+  --hw-btn-fg: #e8ddc8;
+  --hw-btn-primary-a: #ffb46a;
+  --hw-btn-primary-b: #e08a3c;
+  --hw-btn-primary-fg: #1d1206;
+  --hw-btn-hover-glow: rgba(255, 157, 69, 0.4);
+  --hw-fader-track: #14110d;
+  --hw-fader-thumb-a: #d9cdb4;
+  --hw-fader-thumb-b: #5f5647;
+  --hw-led-on: #ff9d45;
+  --hw-led-off: #2b251c;
+  --hw-radius-panel: 10px;
+  --hw-radius-sm: 5px;
+  --hw-shadow-panel: 0 18px 36px -22px rgba(0, 0, 0, 1);
+  --hw-disabled-bg: #241f18;
+  --hw-disabled-fg: #6b6152;
+  --hw-disabled-border: #302a20;
+  --hw-focus: rgba(255, 157, 69, 0.55);
+  --hw-transition: 120ms;
+}
+
+/* ==========================================================================
+   8 · VINTAGE BROADCAST – gebürstetes Alu, dunkles Holz, cremefarbene Skalen
+   ========================================================================== */
+[data-theme="vintage-broadcast"] {
+  --color-bg: #1b1a16;
+  --color-panel: #24231e;
+  --color-panel2: #2b2a24;
+  --color-panel3: #34332b;
+  --color-line: #3c3a31;
+  --color-line2: #4d4b40;
+  --color-ink: #efe6d2;
+  --color-mut: #b8ae97;
+  --color-dim: #736c5c;
+  --color-amber: #e8b34e;
+  --color-amber2: #cf9a3a;
+  --color-grn: #a8c99a;
+  --color-rd: #e06a52;
+  --color-blu: #86aed4;
+  --color-teal: #6fc0b2;
+
+  --vst-panel-a: #33322c;
+  --vst-panel-b: #201f1a;
+  --vst-edge: #4a4840;
+  --vst-edge-hi: rgba(255, 245, 220, 0.1);
+  --vst-screw-a: #8f8c80;
+  --vst-screw-b: #26251f;
+  --vst-lcd-bg: #10140f;
+  --vst-lcd-fg: #cfe3b8;
+  --vst-lcd-dim: #6f8a5e;
+  --vst-led-on: #d8e8c0;
+  --vst-amber: #e8b34e;
+  /* Gebürstetes Aluminium: feine Bürstlinien + weicher Lichtsaum */
+  --vst-wear:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 42%);
+
+  --hw-btn-a: #3b3a33;
+  --hw-btn-b: #232219;
+  --hw-btn-fg: #eae2cd;
+  --hw-btn-primary-a: #f2d089;
+  --hw-btn-primary-b: #d9a844;
+  --hw-btn-primary-fg: #221a08;
+  --hw-btn-hover-glow: rgba(232, 179, 78, 0.4);
+  --hw-fader-track: #171611;
+  --hw-fader-thumb-a: #dcd6c4;
+  --hw-fader-thumb-b: #645e50;
+  --hw-led-on: #d8e8c0;
+  --hw-led-off: #2c2b24;
+  --hw-radius-panel: 9px;
+  --hw-radius-sm: 4px;
+  --hw-shadow-panel: 0 18px 34px -22px rgba(0, 0, 0, 0.95);
+  --hw-disabled-bg: #26251f;
+  --hw-disabled-fg: #6a6558;
+  --hw-disabled-border: #35342c;
+  --hw-focus: rgba(232, 179, 78, 0.55);
+  --hw-transition: 120ms;
+}
+
+/* ==========================================================================
+   9 · TAPE DECAY – Braun/Anthrazit, Bernstein-Licht, Band-Verwitterung
+   ========================================================================== */
+[data-theme="tape-decay"] {
+  --color-bg: #171310;
+  --color-panel: #211b17;
+  --color-panel2: #29221d;
+  --color-panel3: #332b24;
+  --color-line: #3d332c;
+  --color-line2: #50443a;
+  --color-ink: #e9ddcc;
+  --color-mut: #aa9a86;
+  --color-dim: #74685a;
+  --color-amber: #d9a05b;
+  --color-amber2: #bd8547;
+  --color-grn: #b3c487;
+  --color-rd: #dd6a55;
+  --color-blu: #8aa8c4;
+  --color-teal: #79b3a8;
+
+  --vst-panel-a: #2b241e;
+  --vst-panel-b: #191411;
+  --vst-edge: #3d332c;
+  --vst-edge-hi: rgba(255, 206, 148, 0.08);
+  --vst-screw-a: #7d7062;
+  --vst-screw-b: #211b17;
+  --vst-lcd-bg: #120d09;
+  --vst-lcd-fg: #ffcf8a;
+  --vst-lcd-dim: #94703c;
+  --vst-led-on: #ffc477;
+  --vst-amber: #d9a05b;
+  /* Band-Verwitterung: Staubwolke + feine Längskratzer */
+  --vst-wear:
+    radial-gradient(110% 85% at 70% 24%, rgba(217, 160, 91, 0.05), transparent 60%),
+    repeating-linear-gradient(97deg, transparent 0 46px, rgba(255, 255, 255, 0.012) 46px 47px, transparent 47px 88px);
+
+  --hw-btn-a: #352d25;
+  --hw-btn-b: #1d1814;
+  --hw-btn-fg: #e6d9c6;
+  --hw-btn-primary-a: #eab877;
+  --hw-btn-primary-b: #c98f4a;
+  --hw-btn-primary-fg: #1e1408;
+  --hw-btn-hover-glow: rgba(217, 160, 91, 0.4);
+  --hw-fader-track: #151110;
+  --hw-fader-thumb-a: #d8cbb8;
+  --hw-fader-thumb-b: #5a5044;
+  --hw-led-on: #ffc477;
+  --hw-led-off: #2a231d;
+  --hw-radius-panel: 11px;
+  --hw-radius-sm: 5px;
+  --hw-shadow-panel: 0 18px 36px -22px rgba(0, 0, 0, 1);
+  --hw-disabled-bg: #272019;
+  --hw-disabled-fg: #6b6053;
+  --hw-disabled-border: #342c25;
+  --hw-focus: rgba(217, 160, 91, 0.55);
+  --hw-transition: 130ms;
+}
+
+/* ==========================================================================
+   10 · ANALOG LABOR – Oszilloskop-Anmutung, grüne Phosphoranzeigen,
+        technische Skalen (feines Millimeter-Raster)
+   ========================================================================== */
+[data-theme="analog-labor"] {
+  --color-bg: #0d1210;
+  --color-panel: #131a17;
+  --color-panel2: #18211d;
+  --color-panel3: #1e2a25;
+  --color-line: #27342e;
+  --color-line2: #364740;
+  --color-ink: #e2f0e4;
+  --color-mut: #96b39e;
+  --color-dim: #52665a;
+  --color-amber: #e0c34a;
+  --color-amber2: #c4a93a;
+  --color-grn: #7dff9a;
+  --color-rd: #ff6a5a;
+  --color-blu: #7fc0ff;
+  --color-teal: #5fe0c0;
+
+  --vst-panel-a: #1b2420;
+  --vst-panel-b: #0f1512;
+  --vst-edge: #2c3a33;
+  --vst-edge-hi: rgba(160, 255, 200, 0.07);
+  --vst-screw-a: #5f7269;
+  --vst-screw-b: #131a17;
+  --vst-lcd-bg: #06110a;
+  --vst-lcd-fg: #7dff9a;
+  --vst-lcd-dim: #3f8a55;
+  --vst-led-on: #7dff9a;
+  --vst-amber: #e0c34a;
+  /* Technisches Millimeter-Raster + matter Staubfleck */
+  --vst-wear:
+    repeating-linear-gradient(0deg, rgba(125, 255, 154, 0.022) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, rgba(125, 255, 154, 0.022) 0 1px, transparent 1px 24px),
+    radial-gradient(80% 60% at 76% 78%, rgba(200, 255, 220, 0.035), transparent 65%);
+
+  --hw-btn-a: #26302b;
+  --hw-btn-b: #131a17;
+  --hw-btn-fg: #dcebe1;
+  --hw-btn-primary-a: #9dffc0;
+  --hw-btn-primary-b: #5fe08c;
+  --hw-btn-primary-fg: #06130a;
+  --hw-btn-hover-glow: rgba(125, 255, 154, 0.38);
+  --hw-fader-track: #0b100e;
+  --hw-fader-thumb-a: #cfe3d6;
+  --hw-fader-thumb-b: #52665a;
+  --hw-led-on: #7dff9a;
+  --hw-led-off: #1c2621;
+  --hw-radius-panel: 8px;
+  --hw-radius-sm: 4px;
+  --hw-shadow-panel: 0 16px 34px -22px rgba(0, 0, 0, 1);
+  --hw-disabled-bg: #18201c;
+  --hw-disabled-fg: #556b5e;
+  --hw-disabled-border: #232f29;
+  --hw-focus: rgba(125, 255, 154, 0.55);
+  --hw-transition: 110ms;
+}
+
+/* ==========================================================================
+   11 · INDUSTRIAL AUDIO – schwarze Rackfronten, rote LEDs, schwere Schalter
+   ========================================================================== */
+[data-theme="industrial-audio"] {
+  --color-bg: #101113;
+  --color-panel: #17181b;
+  --color-panel2: #1d1e22;
+  --color-panel3: #24262b;
+  --color-line: #2e3036;
+  --color-line2: #3d4046;
+  --color-ink: #eceef1;
+  --color-mut: #a0a5ab;
+  --color-dim: #656a72;
+  --color-amber: #ff6b4a;
+  --color-amber2: #e05535;
+  --color-grn: #7dd66f;
+  --color-rd: #ff4433;
+  --color-blu: #6fa8d8;
+  --color-teal: #58b8ae;
+
+  --vst-panel-a: #202226;
+  --vst-panel-b: #121316;
+  --vst-edge: #33363c;
+  --vst-edge-hi: rgba(255, 255, 255, 0.06);
+  --vst-screw-a: #6d7178;
+  --vst-screw-b: #17181b;
+  --vst-lcd-bg: #0c0d0f;
+  --vst-lcd-fg: #e8ecef;
+  --vst-lcd-dim: #6a6f76;
+  --vst-led-on: #ff5a3c;
+  --vst-amber: #ff6b4a;
+  /* Schwere Rackfront: Kantenlichtsaum + tiefe Scharrkratzer */
+  --vst-wear:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 12%),
+    repeating-linear-gradient(122deg, transparent 0 52px, rgba(255, 255, 255, 0.012) 52px 53px, transparent 53px 96px);
+
+  --hw-btn-a: #2c2f35;
+  --hw-btn-b: #141519;
+  --hw-btn-fg: #e4e7eb;
+  --hw-btn-primary-a: #ff8a6e;
+  --hw-btn-primary-b: #e05031;
+  --hw-btn-primary-fg: #1c0905;
+  --hw-btn-hover-glow: rgba(255, 107, 74, 0.42);
+  --hw-fader-track: #0d0e10;
+  --hw-fader-thumb-a: #d6d9de;
+  --hw-fader-thumb-b: #474b52;
+  --hw-led-on: #ff5a3c;
+  --hw-led-off: #26282d;
+  --hw-radius-panel: 6px;
+  --hw-radius-sm: 3px;
+  --hw-shadow-panel: 0 20px 38px -22px rgba(0, 0, 0, 1);
+  --hw-disabled-bg: #1c1e22;
+  --hw-disabled-fg: #565a61;
+  --hw-disabled-border: #282a2f;
+  --hw-focus: rgba(255, 107, 74, 0.55);
+  --hw-transition: 90ms;
+}
+
+/* ==========================================================================
+   12 · FORGOTTEN 90s STUDIO – kleine LCDs, Pixel-/Rasterästhetik,
+        vergilbter Kunststoff
+   ========================================================================== */
+[data-theme="forgotten-90s"] {
+  --color-bg: #1e1e1a;
+  --color-panel: #262720;
+  --color-panel2: #2d2e26;
+  --color-panel3: #36372e;
+  --color-line: #41423a;
+  --color-line2: #52534a;
+  --color-ink: #edece0;
+  --color-mut: #adac97;
+  --color-dim: #75746a;
+  --color-amber: #d8c352;
+  --color-amber2: #bbaa42;
+  --color-grn: #9fd68a;
+  --color-rd: #e8705f;
+  --color-blu: #86aede;
+  --color-teal: #6fc9bb;
+
+  --vst-panel-a: #33342b;
+  --vst-panel-b: #21221c;
+  --vst-edge: #4a4b41;
+  --vst-edge-hi: rgba(255, 250, 200, 0.08);
+  --vst-screw-a: #84847a;
+  --vst-screw-b: #262720;
+  --vst-lcd-bg: #1a211d;
+  --vst-lcd-fg: #c8e6d0;
+  --vst-lcd-dim: #6f8a78;
+  --vst-led-on: #b8f0a0;
+  --vst-amber: #d8c352;
+  /* Pixel-/Rasterästhetik: feines LCD-Gitter + leichter Kunststoff-Gelbstich */
+  --vst-wear:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.06) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 3px),
+    radial-gradient(100% 70% at 20% 82%, rgba(255, 236, 160, 0.045), transparent 62%);
+
+  --hw-btn-a: #3c3d33;
+  --hw-btn-b: #23241e;
+  --hw-btn-fg: #e9e8da;
+  --hw-btn-primary-a: #e8d97a;
+  --hw-btn-primary-b: #c4b24a;
+  --hw-btn-primary-fg: #1d1c08;
+  --hw-btn-hover-glow: rgba(216, 195, 82, 0.4);
+  --hw-fader-track: #191a15;
+  --hw-fader-thumb-a: #dbdac9;
+  --hw-fader-thumb-b: #65645a;
+  --hw-led-on: #b8f0a0;
+  --hw-led-off: #2d2e27;
+  --hw-radius-panel: 7px;
+  --hw-radius-sm: 3px;
+  --hw-shadow-panel: 0 16px 32px -22px rgba(0, 0, 0, 0.95);
+  --hw-disabled-bg: #2b2c25;
+  --hw-disabled-fg: #6b6a5f;
+  --hw-disabled-border: #3a3b33;
+  --hw-focus: rgba(216, 195, 82, 0.55);
+  --hw-transition: 110ms;
 }
 
 /* --------------------------------------------------------------------------
@@ -377,4 +729,121 @@
   --hw-disabled-fg: #8b93a1;
   --hw-disabled-border: #c3c9d4;
   --hw-focus: rgba(201, 106, 8, 0.55);
+}
+
+
+/* ==========================================================================
+   LONG-RUN · VALVE GLOW – Vakuumröhren-Glühen: dunkles Mahagoni,
+   kupferne Fronten, orangerotes Röhrenlicht (analoge Endstufe)
+   ========================================================================== */
+[data-theme="valve-glow"] {
+  --color-bg: #171009;
+  --color-panel: #211710;
+  --color-panel2: #2a1e14;
+  --color-panel3: #34261a;
+  --color-line: #42301f;
+  --color-line2: #57412c;
+  --color-ink: #f2e3cd;
+  --color-mut: #c0a888;
+  --color-dim: #8a7458;
+  --color-amber: #ff9a4d;
+  --color-amber2: #e07f35;
+  --color-grn: #b8c487;
+  --color-rd: #e2604a;
+  --color-blu: #8fa8c0;
+  --color-teal: #7fb3a2;
+
+  --vst-panel-a: #2e2116;
+  --vst-panel-b: #1b1209;
+  --vst-edge: #4a3521;
+  --vst-edge-hi: rgba(255, 154, 77, 0.10);
+  --vst-screw-a: #9a7a4e;
+  --vst-screw-b: #241a10;
+  --vst-lcd-bg: #140c05;
+  --vst-lcd-fg: #ffb066;
+  --vst-lcd-dim: #a06a34;
+  --vst-led-on: #ff8c42;
+  --vst-amber: #ff9a4d;
+  --vst-wear:
+    radial-gradient(120% 90% at 50% 8%, rgba(255, 140, 66, 0.07), transparent 55%),
+    repeating-linear-gradient(90deg, transparent 0 60px, rgba(255, 255, 255, 0.008) 60px 61px, transparent 61px 120px);
+
+  --hw-btn-a: #3a2a1a;
+  --hw-btn-b: #20150c;
+  --hw-btn-fg: #efdcc4;
+  --hw-btn-primary-a: #ffa05c;
+  --hw-btn-primary-b: #d97430;
+  --hw-btn-primary-fg: #201004;
+  --hw-btn-hover-glow: rgba(255, 154, 77, 0.42);
+  --hw-fader-track: #150e07;
+  --hw-fader-thumb-a: #e8d4b8;
+  --hw-fader-thumb-b: #6a5138;
+  --hw-led-on: #ff8c42;
+  --hw-led-off: #2e2013;
+  --hw-radius-panel: 12px;
+  --hw-radius-sm: 6px;
+  --hw-shadow-panel: 0 20px 40px -24px rgba(0, 0, 0, 1);
+  --hw-disabled-bg: #2b2015;
+  --hw-disabled-fg: #7a6549;
+  --hw-disabled-border: #3c2d1c;
+  --hw-focus: rgba(255, 154, 77, 0.55);
+  --hw-transition: 140ms;
+}
+
+/* ==========================================================================
+   LONG-RUN · FLIP CLOCK – mechanische Zifferblätter: Creme-Papier,
+   tiefschwarze Flip-Felder, rote Sekundenmarke (helles Retro-Theme)
+   ========================================================================== */
+[data-theme="flip-clock"] {
+  --color-bg: #efe9dc;
+  --color-panel: #f6f1e6;
+  --color-panel2: #eae3d3;
+  --color-panel3: #e0d8c5;
+  --color-line: #cfc6b0;
+  --color-line2: #b8ad93;
+  --color-ink: #1a1a1a;
+  --color-mut: #5c5648;
+  --color-dim: #8b8371;
+  --color-amber: #c8503c;
+  --color-amber2: #a83e2c;
+  --color-grn: #5c7a4a;
+  --color-rd: #c8503c;
+  --color-blu: #3f5f7a;
+  --color-teal: #3f7a6e;
+
+  --vst-panel-a: #f8f4ea;
+  --vst-panel-b: #ddd4c0;
+  --vst-edge: #b8ad93;
+  --vst-edge-hi: rgba(255, 255, 255, 0.7);
+  --vst-screw-a: #9a917c;
+  --vst-screw-b: #6a6353;
+  --vst-lcd-bg: #161512;
+  --vst-lcd-fg: #f4efe2;
+  --vst-lcd-dim: #8d8778;
+  --vst-led-on: #c8503c;
+  --vst-amber: #c8503c;
+  --vst-wear:
+    repeating-linear-gradient(0deg, transparent 0 22px, rgba(26, 26, 26, 0.03) 22px 23px),
+    radial-gradient(90% 60% at 50% 0%, rgba(255, 255, 255, 0.5), transparent 70%);
+
+  --hw-btn-a: #fbf8f0;
+  --hw-btn-b: #d9d0bb;
+  --hw-btn-fg: #1f1d18;
+  --hw-btn-primary-a: #d8624c;
+  --hw-btn-primary-b: #a83e2c;
+  --hw-btn-primary-fg: #fdf7ee;
+  --hw-btn-hover-glow: rgba(200, 80, 60, 0.35);
+  --hw-fader-track: #d4cab4;
+  --hw-fader-thumb-a: #ffffff;
+  --hw-fader-thumb-b: #9a917c;
+  --hw-led-on: #c8503c;
+  --hw-led-off: #cfc6b0;
+  --hw-radius-panel: 10px;
+  --hw-radius-sm: 5px;
+  --hw-shadow-panel: 0 16px 30px -20px rgba(60, 50, 30, 0.6);
+  --hw-disabled-bg: #e4ddcb;
+  --hw-disabled-fg: #9a917c;
+  --hw-disabled-border: #cfc6b0;
+  --hw-focus: rgba(200, 80, 60, 0.5);
+  --hw-transition: 120ms;
 }

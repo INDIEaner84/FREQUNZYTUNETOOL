@@ -4,6 +4,11 @@
  * mit der Maus (oder Tastaturfokus) sofort erklärt werden.
  */
 
+import { getLang } from "@/i18n";
+import { GLOSSARY_EN } from "@/i18n/glossary.en";
+
+const GLOSSARY_EN_TABLE = () => GLOSSARY_EN;
+
 export type GlossaryCategory =
   | "Pegel & Loudness"
   | "Frequenz & EQ"
@@ -839,6 +844,27 @@ export const GLOSSARY = {
 
 export type GlossaryId = keyof typeof GLOSSARY;
 
-export const GLOSSARY_LIST: (GlossaryEntry & { id: GlossaryId })[] = (
+/**
+ * Liefert den Glossareintrag in der aktiven Sprache. Englische Felder kommen aus
+ * `src/i18n/glossary.en.ts`; fehlt eine Übersetzung, bleibt der deutsche Text
+ * stehen (nie leere Tooltips).
+ */
+export function getGlossaryEntry(id: GlossaryId): GlossaryEntry {
+  const base = GLOSSARY[id];
+  // Bewusst lazy importfrei: die Tabelle ist klein und wird gebündelt.
+  const table = GLOSSARY_EN_TABLE();
+  if (getLang() !== "en") return base;
+  const over = table[id];
+  return over ? { ...base, ...over } : base;
+}
+
+export const GLOSSARY_LIST: (GlossaryListEntry)[] = (
   Object.entries(GLOSSARY) as [GlossaryId, GlossaryEntry][]
 ).map(([id, entry]) => ({ id, ...entry }));
+
+/** Wie `GLOSSARY_LIST`, aber in der aktiven Sprache. */
+export function getGlossaryList(): GlossaryListEntry[] {
+  return (Object.keys(GLOSSARY) as GlossaryId[]).map((id) => ({ id, ...getGlossaryEntry(id) }));
+}
+
+export type GlossaryListEntry = GlossaryEntry & { id: GlossaryId };

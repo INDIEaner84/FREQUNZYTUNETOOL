@@ -84,6 +84,24 @@ export function evaluateRhythmTap(offsetMs: number): {
 
 interface ActiveVoice {
   stop: () => void;
+  oscs: OscillatorNode[];
+  baseDetune: number[];
+}
+
+/**
+ * P6.4: Equal-Power-Crossfade-Gains für den Stimmen-A/B-Vergleich.
+ * t=0 → nur A, t=1 → nur B, t=0.5 → beide mit 1/√2 (≈ −3 dB, konstante Gesamtleistung).
+ */
+export function crossfadeGains(t: number): { a: number; b: number } {
+  const x = Math.min(1, Math.max(0, t));
+  return { a: Math.cos((x * Math.PI) / 2), b: Math.sin((x * Math.PI) / 2) };
+}
+
+interface VoiceLayer {
+  oscs: OscillatorNode[];
+  flt: BiquadFilterNode;
+  env: GainNode;
+  rel: number;
 }
 
 class CreativeSynthEngine {
@@ -91,12 +109,109 @@ class CreativeSynthEngine {
   private voiceId: SynthVoiceId = "keys";
   private a4Hz = 440.0;
   private gain = 0.28;
+  /** Filter-Cutoff-Skalierung (0..1 aus MIDI-CC → 0,15..4,0). */
+  private cutoff = 0.55;
+  /** Resonanz (0..1 → Q 0,4..14). */
+  private resonance = 0.1;
+  /** Pitch-Bend in Halbtönen (−2 .. +2). */
+  private bendSemis = 0;
+  /** P6.4: Stimmen-Paar für A/B-Crossfade (null = Einzelstimme, Legacy). */
+  private voicePair: [SynthVoiceId, SynthVoiceId] | null = null;
+  /** P6.4: Crossfade-Position 0 = nur A, 1 = nur B (Equal-Power). */
+  private crossfadePos = 0;
 
-  setVoice(v: SynthVoiceId): void { this.voiceId = v; }
+  setVoice(v: SynthVoiceId): void { this.voiceId = v; this.voicePair = null; }
   getVoice(): SynthVoiceId { return this.voiceId; }
+  setVoicePair(a: SynthVoiceId, b: SynthVoiceId): void { this.voicePair = [a, b]; }
+  getVoicePair(): [SynthVoiceId, SynthVoiceId] | null { return this.voicePair; }
+  clearVoicePair(): void { this.voicePair = null; }
+  setCrossfadePosition(t: number): void { this.crossfadePos = Math.min(1, Math.max(0, t)); }
+  getCrossfadePosition(): number { return this.crossfadePos; }
   setA4(hz: number): void { this.a4Hz = Math.min(480, Math.max(380, hz)); }
   getA4(): number { return this.a4Hz; }
   setGain(g: number): void { this.gain = Math.min(0.6, Math.max(0.05, g)); }
+  getGain(): number { return this.gain; }
+
+  /** Filter-Cutoff als 0..1 (MIDI-CC-fähig). */
+  setCutoff(v: number): void { this.cutoff = Math.min(1, Math.max(0, v)); }
+  getCutoff(): number { return this.cutoff; }
+
+  /** Filter-Resonanz als 0..1 (MIDI-CC-fähig). */
+  setResonance(v: number): void { this.resonance = Math.min(1, Math.max(0, v)); }
+  getResonance(): number { return this.resonance; }
+
+  /** Pitch-Bend in Halbtönen (typisch −2 .. +2) – wirkt auf klingende Stimmen. */
+  setPitchBend(semitones: number): void {
+    this.bendSemis = Math.max(-12, Math.min(12, semitones));
+    for (const v of this.voices.values()) {
+      v.oscs.forEach((o, i) => {
+        try { o.detune.setTargetAtTime((v.baseDetune[i] ?? 0) + this.bendSemis * 100, 0, 0.01); }
+        catch { /* Oscillator bereits gestoppt */ }
+      });
+    }
+  }
+  getPitchBend(): number { return this.bendSemis; }
+
+  private cutoffScale(): number { return 0.15 + this.cutoff * 3.85; }
+  private resoQ(): number { return 0.4 + this.resonance * 13.6; }
+  /** Wendet die Cutoff-Skalierung auf eine Filterfrequenz an (geklemmt). */
+  private fc(base: number): number { return Math.min(18000, Math.max(40, base * this.cutoffScale())); }
+
+  /** Baut einen Stimmen-Layer (Oszillatoren + Filter + Hüllkurve) mit Pegel-Skalierung. */
+  private buildLayer(voiceId: SynthVoiceId, ctx: AudioContext, freq: number, now: number, peak: number): VoiceLayer {
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+
+    const oscs: OscillatorNode[] = [];
+    const flt = ctx.createBiquadFilter();
+    flt.type = "lowpass";
+
+    if (voiceId === "keys") {
+      const o1 = ctx.createOscillator(); o1.type = "triangle"; o1.frequency.setValueAtTime(freq, now);
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 2, now);
+      const g2 = ctx.createGain(); g2.gain.value = 0.25;
+      o1.connect(flt); o2.connect(g2); g2.connect(flt);
+      flt.Q.value = this.resoQ();
+      flt.frequency.setValueAtTime(this.fc(Math.min(9000, freq * 6)), now);
+      flt.frequency.exponentialRampToValueAtTime(this.fc(Math.max(300, freq * 2.2)), now + 0.45);
+      env.gain.linearRampToValueAtTime(peak, now + 0.01);
+      env.gain.exponentialRampToValueAtTime(peak * 0.42, now + 0.35);
+      oscs.push(o1, o2);
+    } else if (voiceId === "pad") {
+      const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq, now); o1.detune.value = -6;
+      const o2 = ctx.createOscillator(); o2.type = "sawtooth"; o2.frequency.setValueAtTime(freq, now); o2.detune.value = 6;
+      o1.connect(flt); o2.connect(flt);
+      flt.frequency.setValueAtTime(this.fc(Math.min(5000, freq * 3.5)), now);
+      flt.Q.value = this.resoQ() * 1.2;
+      env.gain.linearRampToValueAtTime(peak * 0.65, now + 0.22);
+      oscs.push(o1, o2);
+    } else if (voiceId === "bass") {
+      const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq * 0.5, now);
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 0.5, now);
+      o1.connect(flt); o2.connect(flt);
+      flt.Q.value = this.resoQ();
+      flt.frequency.setValueAtTime(this.fc(Math.min(2800, freq * 5)), now);
+      flt.frequency.exponentialRampToValueAtTime(this.fc(Math.max(120, freq * 1.4)), now + 0.2);
+      env.gain.linearRampToValueAtTime(peak * 0.9, now + 0.008);
+      env.gain.exponentialRampToValueAtTime(peak * 0.35, now + 0.28);
+      oscs.push(o1, o2);
+    } else {
+      // bell
+      const o1 = ctx.createOscillator(); o1.type = "sine"; o1.frequency.setValueAtTime(freq, now);
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 3, now);
+      const g2 = ctx.createGain(); g2.gain.value = 0.22;
+      o1.connect(flt); o2.connect(g2); g2.connect(flt);
+      flt.Q.value = this.resoQ();
+      flt.frequency.setValueAtTime(this.fc(10000), now);
+      env.gain.linearRampToValueAtTime(peak * 0.85, now + 0.006);
+      env.gain.exponentialRampToValueAtTime(peak * 0.08, now + 1.1);
+      oscs.push(o1, o2);
+    }
+
+    flt.connect(env);
+    const rel = voiceId === "pad" ? 0.55 : voiceId === "bell" ? 0.8 : 0.22;
+    return { oscs, flt, env, rel };
+  }
 
   noteOn(midi: number, velocity = 0.85, autoReleaseSec?: number): void {
     this.noteOff(midi);
@@ -107,71 +222,43 @@ class CreativeSynthEngine {
     const now = ctx.currentTime;
     const peak = this.gain * Math.max(0.15, Math.min(1, velocity));
 
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, now);
-
-    const oscs: OscillatorNode[] = [];
-    const flt = ctx.createBiquadFilter();
-    flt.type = "lowpass";
-
-    if (this.voiceId === "keys") {
-      const o1 = ctx.createOscillator(); o1.type = "triangle"; o1.frequency.setValueAtTime(freq, now);
-      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 2, now);
-      const g2 = ctx.createGain(); g2.gain.value = 0.25;
-      o1.connect(flt); o2.connect(g2); g2.connect(flt);
-      flt.frequency.setValueAtTime(Math.min(9000, freq * 6), now);
-      flt.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 2.2), now + 0.45);
-      env.gain.linearRampToValueAtTime(peak, now + 0.01);
-      env.gain.exponentialRampToValueAtTime(peak * 0.42, now + 0.35);
-      oscs.push(o1, o2);
-    } else if (this.voiceId === "pad") {
-      const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq, now); o1.detune.value = -6;
-      const o2 = ctx.createOscillator(); o2.type = "sawtooth"; o2.frequency.setValueAtTime(freq, now); o2.detune.value = 6;
-      o1.connect(flt); o2.connect(flt);
-      flt.frequency.setValueAtTime(Math.min(5000, freq * 3.5), now);
-      flt.Q.value = 1.4;
-      env.gain.linearRampToValueAtTime(peak * 0.65, now + 0.22);
-      oscs.push(o1, o2);
-    } else if (this.voiceId === "bass") {
-      const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.frequency.setValueAtTime(freq * 0.5, now);
-      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 0.5, now);
-      o1.connect(flt); o2.connect(flt);
-      flt.frequency.setValueAtTime(Math.min(2800, freq * 5), now);
-      flt.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 1.4), now + 0.2);
-      env.gain.linearRampToValueAtTime(peak * 0.9, now + 0.008);
-      env.gain.exponentialRampToValueAtTime(peak * 0.35, now + 0.28);
-      oscs.push(o1, o2);
+    const layers: VoiceLayer[] = [];
+    if (this.voicePair) {
+      // P6.4-Crossfade: beide Stimmen gleichzeitig, Equal-Power-Pegel.
+      const { a, b } = crossfadeGains(this.crossfadePos);
+      if (a > 0.001) layers.push(this.buildLayer(this.voicePair[0], ctx, freq, now, peak * a));
+      if (b > 0.001) layers.push(this.buildLayer(this.voicePair[1], ctx, freq, now, peak * b));
+      if (layers.length === 0) layers.push(this.buildLayer(this.voicePair[0], ctx, freq, now, peak));
     } else {
-      // bell
-      const o1 = ctx.createOscillator(); o1.type = "sine"; o1.frequency.setValueAtTime(freq, now);
-      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.setValueAtTime(freq * 3, now);
-      const g2 = ctx.createGain(); g2.gain.value = 0.22;
-      o1.connect(flt); o2.connect(g2); g2.connect(flt);
-      flt.frequency.setValueAtTime(10000, now);
-      env.gain.linearRampToValueAtTime(peak * 0.85, now + 0.006);
-      env.gain.exponentialRampToValueAtTime(peak * 0.08, now + 1.1);
-      oscs.push(o1, o2);
+      layers.push(this.buildLayer(this.voiceId, ctx, freq, now, peak));
     }
 
-    flt.connect(env);
-    env.connect(bus);
-    for (const o of oscs) o.start(now);
+    for (const l of layers) {
+      l.env.connect(bus);
+      for (const o of l.oscs) o.start(now);
+    }
 
-    const rel = this.voiceId === "pad" ? 0.55 : this.voiceId === "bell" ? 0.8 : 0.22;
+    const rel = Math.max(...layers.map((l) => l.rel));
     let stopped = false;
     const stop = () => {
       if (stopped) return;
       stopped = true;
       const t = ctx.currentTime;
-      env.gain.cancelScheduledValues(t);
-      env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + rel);
+      for (const l of layers) {
+        l.env.gain.cancelScheduledValues(t);
+        l.env.gain.setValueAtTime(Math.max(0.0001, l.env.gain.value), t);
+        l.env.gain.exponentialRampToValueAtTime(0.0001, t + l.rel);
+      }
       setTimeout(() => {
-        for (const o of oscs) { try { o.stop(); o.disconnect(); } catch { /* ignore */ } }
-        try { flt.disconnect(); env.disconnect(); } catch { /* ignore */ }
+        for (const l of layers) {
+          for (const o of l.oscs) { try { o.stop(); o.disconnect(); } catch { /* ignore */ } }
+          try { l.flt.disconnect(); l.env.disconnect(); } catch { /* ignore */ }
+        }
       }, Math.ceil((rel + 0.08) * 1000));
     };
-    this.voices.set(midi, { stop });
+    // Alle Oszillatoren beider Layer (Crossfade-Paar) für Pitch-Bend/Release.
+    const oscs = layers.flatMap((l) => l.oscs);
+    this.voices.set(midi, { stop, oscs, baseDetune: oscs.map((o) => o.detune.value) });
     if (autoReleaseSec) {
       setTimeout(() => this.noteOff(midi), Math.round(autoReleaseSec * 1000));
     }
@@ -197,7 +284,7 @@ export const creativeSynth = new CreativeSynthEngine();
 /* ---------------- Metronom ---------------- */
 
 class MetronomeEngine {
-  private handle: number | null = null;
+  private handle: ReturnType<typeof setInterval> | null = null;
   private bpm = 100;
   private beat = 0;
   private running = false;
@@ -243,13 +330,13 @@ class MetronomeEngine {
       this.beat++;
     };
     fire();
-    this.handle = window.setInterval(fire, (60 / this.bpm) * 1000);
+    this.handle = globalThis.setInterval(fire, (60 / this.bpm) * 1000);
   }
 
   stop(): void {
     this.running = false;
     if (this.handle !== null) {
-      window.clearInterval(this.handle);
+      globalThis.clearInterval(this.handle);
       this.handle = null;
     }
   }

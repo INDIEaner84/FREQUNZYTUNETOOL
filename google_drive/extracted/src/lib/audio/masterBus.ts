@@ -143,6 +143,9 @@ class UnifiedMasterBus {
   private recSamples = 0;
   private recStartedAt = 0;
   private sinkId = "";
+  /** Split-Cue: Master nur links, Cue nur rechts (ein Stereo-Ausgang, mono je Seite). */
+  private splitCueNodes: { merger: ChannelMergerNode; cueGain: GainNode } | null = null;
+  private cueLevel = 0.8;
 
   /** Optionale Audio-Ausgabegerät-Wahl (nur in Browsern mit AudioContext.setSinkId). */
   supportsSinkSelection(): boolean {
@@ -160,6 +163,50 @@ class UnifiedMasterBus {
     this.onChange?.();
     return true;
   }
+
+  /** Ist der Split-Cue-Modus aktiv (Master links, Cue rechts)? */
+  isSplitCueActive(): boolean { return this.splitCueNodes !== null; }
+
+  /**
+   * Split-Cue auf EINEM Stereo-Ausgang: Master landet ausschließlich auf dem linken,
+   * der Cue-Bus ausschließlich auf dem rechten Kanal (jeweils Mono-Summe).
+   * Notbehelf ohne zweites Gerät – dafür funktioniert es überall.
+   */
+  setSplitCue(ctx: AudioContext, enabled: boolean, cueSource?: AudioNode | null): boolean {
+    this.ensure(ctx);
+    if (!this.outputTap) return false;
+    if (enabled === this.isSplitCueActive()) return true;
+
+    if (!enabled) {
+      const nodes = this.splitCueNodes;
+      this.splitCueNodes = null;
+      try { nodes?.cueGain.disconnect(); } catch { /* egal */ }
+      try { nodes?.merger.disconnect(); } catch { /* egal */ }
+      try { this.outputTap.disconnect(nodes!.merger); } catch { /* egal */ }
+      try { this.outputTap.connect(ctx.destination); } catch { /* egal */ }
+      return true;
+    }
+
+    if (!cueSource) return false;
+    const merger = ctx.createChannelMerger(2);
+    const cueGain = ctx.createGain();
+    cueGain.gain.value = this.cueLevel;
+    // ChannelMerger-Eingänge sind mono: ein Stereo-Signal wird summiert (0,5·(L+R)).
+    try { this.outputTap.disconnect(ctx.destination); } catch { /* war nicht verbunden */ }
+    this.outputTap.connect(merger, 0, 0);
+    cueSource.connect(cueGain);
+    cueGain.connect(merger, 0, 1);
+    merger.connect(ctx.destination);
+    this.splitCueNodes = { merger, cueGain };
+    return true;
+  }
+
+  /** Cue-Pegel im Kopfhörer (gilt für Split-Cue); 0..1. */
+  setCueLevel(level: number): void {
+    this.cueLevel = Math.max(0, Math.min(1, level));
+    if (this.splitCueNodes) this.splitCueNodes.cueGain.gain.value = this.cueLevel;
+  }
+  getCueLevel(): number { return this.cueLevel; }
 
   /** Gibt den Master-Ausgangsknoten für lokale PCM-Aufnahmen (z. B. Loop Station) frei. */
   getOutputTap(ctx: AudioContext): AudioNode {

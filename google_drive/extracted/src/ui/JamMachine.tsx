@@ -13,7 +13,7 @@ import {
   type ScaleId,
 } from "@/lib/audio/creative";
 import { getAudioContext } from "@/lib/audio/render";
-import { toast, useApp } from "@/lib/store";
+import { toast, useApp , setSongContext, upsertSongsForTracks} from "@/lib/store";
 import { idb, type StoredJam } from "@/lib/storage";
 import {
   connect as driveConnect, deleteRemote, downloadJam, exportJamJson, getClientId, isConfigured as driveIsConfigured,
@@ -22,6 +22,8 @@ import {
 import { PRO_MAX_FREE_PROJECTS } from "@/lib/licensing";
 import { useLicense } from "@/lib/useLicense";
 import { Btn, Hint, Icon, Panel, ProGate, Segmented } from "@/ui/components";
+import { tr } from "@/i18n";
+import { TrackPicker } from "@/ui/TrackPicker";
 
 /* ------------------------------------------------------------------ */
 /* Musiktheorie-Helfer                                                 */
@@ -141,6 +143,8 @@ const noteName = (midi: number) => `${NOTE_LABELS[((midi % 12) + 12) % 12]}${Mat
 export default function JamMachine() {
   const app = useApp();
   const activeA4 = app.masterTuningMode !== "original" ? app.masterTargetHz : 440.0;
+
+  const [begleitOpen, setBegleitOpen] = useState(false);
 
   const [rootPc, setRootPc] = useState(9); // A
   const [scale, setScale] = useState<ScaleId>("minor");
@@ -378,13 +382,19 @@ export default function JamMachine() {
     finally { setDriveBusy(false); }
   };
   const driveUpload = async () => {
+    const jam = buildJam();
     try {
       setDriveBusy(true);
-      const result = await uploadJam(buildJam());
+      const result = await uploadJam(jam);
       toast(result === "updated" ? "Jam im Drive aktualisiert (kein Doppel-Eintrag)." : "Jam zu Google Drive hochgeladen.", "ok");
       await refreshRemote();
     }
-    catch (e) { toast(`Upload fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err"); }
+    catch (e) {
+      // P7.1: statt Datenverlust in die Sync-Queue (Retry bei „online“)
+      const { enqueueUpload, queueSize } = await import("@/lib/syncQueue");
+      enqueueUpload(jam.id, jam.name);
+      toast(`Upload fehlgeschlagen (${e instanceof Error ? e.message : "Fehler"}) – wartet in Sync-Queue (#${queueSize()}).`, "err");
+    }
     finally { setDriveBusy(false); }
   };
   const driveDownload = async (fileId: string) => {
@@ -411,7 +421,7 @@ export default function JamMachine() {
 
   const keyControls = (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[10px] uppercase tracking-wider text-dim mr-1">Tonart:</span>
+      <span className="text-[10px] uppercase tracking-wider text-dim mr-1">{tr("Tonart:")}</span>
       <select value={rootPc} onChange={(e) => setRootPc(parseInt(e.target.value, 10))}
         className="num bg-bg border border-line2 rounded px-2 h-7 text-[11.5px]">
         {NOTE_LABELS.map((n, i) => <option key={n} value={i}>{n}</option>)}
@@ -423,17 +433,17 @@ export default function JamMachine() {
         ))}
       </select>
       <div className="flex items-center gap-1.5 text-[11px]">
-        <span className="text-mut">Okt:</span>
+        <span className="text-mut">{tr("Okt:")}</span>
         <Btn kind="ghost" onClick={() => setOctave(Math.max(2, octave - 1))}>−</Btn>
         <span className="num text-ink w-6 text-center">C{octave}</span>
         <Btn kind="ghost" onClick={() => setOctave(Math.min(5, octave + 1))}>+</Btn>
       </div>
       <div className="flex items-center gap-1.5 text-[11px]">
-        <span className="text-mut">BPM:</span>
+        <span className="text-mut">{tr("BPM:")}</span>
         <Btn kind="ghost" onClick={() => setBpm((b) => Math.max(40, b - 5))}>−</Btn>
         <span className="num text-ink w-9 text-center">{bpm}</span>
         <Btn kind="ghost" onClick={() => setBpm((b) => Math.min(200, b + 5))}>+</Btn>
-        <Btn kind="ghost" onClick={syncSession}><Icon name="refresh" size={12} /> Sync</Btn>
+        <Btn kind="ghost" onClick={syncSession}><Icon name="refresh" size={12} /> {tr("Sync")}</Btn>
       </div>
       <button type="button" onClick={() => void toggleMic()}
         className={`num text-[10px] px-2 h-6 rounded border ml-auto ${micOn ? "border-teal bg-[#112826] text-teal" : "border-line text-mut bg-bg hover:text-ink"}`}>
@@ -464,11 +474,27 @@ export default function JamMachine() {
       {/* ============================================================ */}
       <Panel title={`Akkord-Engine · ${NOTE_LABELS[rootPc]} ${SCALE_DEFS[scale].label} · A4 ${activeA4.toFixed(1)} Hz`}
         icon="note" tone="text-amber">
+      <div className="px-3.5 pb-1 flex flex-wrap items-center gap-2">
+        <Btn className="h-7 text-[11px]" onClick={() => setBegleitOpen(true)} title="UX: Begleittrack aus der Bibliothek als Song-Anker">Begleittrack wählen</Btn>
+        {app.songContext.songId && <span className="text-[10px] text-dim">· Song verankert</span>}
+        {begleitOpen && (
+          <TrackPicker target="A" tracks={app.playlist}
+            onPick={(i) => {
+              const pt = app.playlist[i];
+              if (pt) {
+                if (!pt.songId) void upsertSongsForTracks([pt], [`file:${pt.name}`]);
+                setSongContext(pt.songId ?? `file:${pt.name}`);
+              }
+              setBegleitOpen(false);
+            }}
+            onClose={() => setBegleitOpen(false)} />
+        )}
+      </div>
         <div className="p-3.5 grid gap-3">
           {keyControls}
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="rounded-lg border border-line bg-bg p-3 grid gap-2">
-              <div className="text-[10px] uppercase tracking-wider text-dim">Alle diatonischen Akkorde (klick = markieren + spielen)</div>
+              <div className="text-[10px] uppercase tracking-wider text-dim">{tr("Alle diatonischen Akkorde (klick = markieren + spielen)")}</div>
               <div className="grid grid-cols-7 gap-1">
                 {chords.map((c) => {
                   const on = activeChord === c.degree;
@@ -484,17 +510,16 @@ export default function JamMachine() {
                   );
                 })}
               </div>
-              <div className="text-[10px] text-mut">Tipp: Klicke mehrere Stufen nacheinander – das ist deine erste eigenständige Progression.</div>
+              <div className="text-[10px] text-mut">{tr("Tipp: Klicke mehrere Stufen nacheinander – das ist deine erste eigenständige Progression.")}</div>
             </div>
 
             <div className="rounded-lg border border-line bg-bg p-3 grid gap-2">
-              <div className="text-[10px] uppercase tracking-wider text-dim">Welche Akkorde passen? (regelbasiert, keine KI)</div>
+              <div className="text-[10px] uppercase tracking-wider text-dim">{tr("Welche Akkorde passen? (regelbasiert, keine KI)")}</div>
               {activeChord === null ? (
-                <div className="text-[12px] text-ink/80">Markiere oben einen Akkord, um passende Folge-Vorschläge zu sehen.</div>
+                <div className="text-[12px] text-ink/80">{tr("Markiere oben einen Akkord, um passende Folge-Vorschläge zu sehen.")}</div>
               ) : (
                 <>
-                  <div className="text-[12px] text-ink">
-                    Nach <strong className="text-amber">{chords[activeChord].roman} ({chords[activeChord].label})</strong> funktionieren oft:
+                  <div className="text-[12px] text-ink"> {tr("Nach")} <strong className="text-amber">{chords[activeChord].roman} ({chords[activeChord].label})</strong> funktionieren oft:
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {suggestions.map((d) => (
@@ -503,9 +528,9 @@ export default function JamMachine() {
                         + {chords[d].roman} {chords[d].label}
                       </button>
                     ))}
-                    {suggestions.length === 0 && <span className="text-[11px] text-mut">keine Regel-Vorschläge</span>}
+                    {suggestions.length === 0 && <span className="text-[11px] text-mut">{tr("keine Regel-Vorschläge")}</span>}
                   </div>
-                  <div className="text-[10px] text-mut">Klick fügt den Akkord gleich der Progression unten hinzu.</div>
+                  <div className="text-[10px] text-mut">{tr("Klick fügt den Akkord gleich der Progression unten hinzu.")}</div>
                 </>
               )}
             </div>
@@ -516,7 +541,7 @@ export default function JamMachine() {
       {/* ============================================================ */}
       {/* B. PROGRESSION (Takt-für-Takt) + JAM-LOOP                    */}
       {/* ============================================================ */}
-      <Panel title="Progression & Jam-Loop" icon="disc" tone="text-teal"
+      <Panel title={tr("Progression & Jam-Loop")} icon="disc" tone="text-teal"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => { setMetroOn((m) => { const nm = !m; if (nm) { metronome.setBpm(bpm); metronome.start(); } else metronome.stop(); return nm; })}}
@@ -526,13 +551,13 @@ export default function JamMachine() {
             <Btn kind={playIdx >= 0 ? "danger" : "primary"} onClick={() => (playIdx >= 0 ? stopLoop() : startLoop())}>
               <Icon name={playIdx >= 0 ? "stop" : "play"} size={12} /> {playIdx >= 0 ? "Stopp" : "Jammen"}
             </Btn>
-            <Btn kind="ghost" onClick={() => { setProg([0, 4, 5, 3]); setActiveChord(null); }}><Icon name="refresh" size={12} /> I–V–vi–IV</Btn>
+            <Btn kind="ghost" onClick={() => { setProg([0, 4, 5, 3]); setActiveChord(null); }}><Icon name="refresh" size={12} /> {tr("I–V–vi–IV")}</Btn>
           </div>
         }>
         <div className="p-3.5 grid gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] uppercase tracking-wider text-dim mr-1">Progression:</span>
-            {prog.length === 0 && <span className="text-[11px] text-mut">leer – klicke Akkorde oben, um sie hinzuzufügen.</span>}
+            <span className="text-[10px] uppercase tracking-wider text-dim mr-1">{tr("Progression:")}</span>
+            {prog.length === 0 && <span className="text-[11px] text-mut">{tr("leer – klicke Akkorde oben, um sie hinzuzufügen.")}</span>}
             {prog.map((deg, i) => (
               <span key={i} className={`inline-flex items-center gap-1 num text-[11.5px] font-semibold px-2.5 h-8 rounded-md border ${
 
@@ -541,7 +566,7 @@ export default function JamMachine() {
                 <span className="text-[9px] text-mut mr-0.5">T{i + 1}</span>
                 {chords[deg].roman} {chords[deg].label}
                 <button type="button" onClick={() => { stopLoop(); setProg((p) => p.filter((_, j) => j !== i)); }}
-                  className="ml-0.5 text-mut hover:text-rd" aria-label="Entfernen"><Icon name="trash" size={11} /></button>
+                  className="ml-0.5 text-mut hover:text-rd" aria-label={tr("Entfernen")}><Icon name="trash" size={11} /></button>
               </span>
             ))}
           </div>
@@ -558,7 +583,7 @@ export default function JamMachine() {
       <>
       {/* C. GRIFFBRETT (Gitarre) + KLAVIATUR (Piano) */}
       <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Griffbrett · EADGBe" icon="note" tone="text-blu">
+        <Panel title={tr("Griffbrett · EADGBe")} icon="note" tone="text-blu">
           <div className="p-3.5 grid gap-2">
             <div className="flex pl-6">
               {Array.from({ length: FRETS + 1 }, (_, f) => (
@@ -591,15 +616,15 @@ export default function JamMachine() {
               </div>
             ))}
             <div className="flex flex-wrap gap-3 text-[10px] text-dim pt-1">
-              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#ffd98a] align-middle" /> Grundton</span>
-              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#ffdca0] align-middle" /> Akkordton (●)</span>
-              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#bdeee8] align-middle" /> Skalenton (·)</span>
-              <span><span className="inline-block w-2.5 h-2.5 rounded-sm ring-2 ring-blu align-middle" /> erkannt (Mikro)</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#ffd98a] align-middle" /> {tr("Grundton")}</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#ffdca0] align-middle" /> {tr("Akkordton (●)")}</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#bdeee8] align-middle" /> {tr("Skalenton (·)")}</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-sm ring-2 ring-blu align-middle" /> {tr("erkannt (Mikro)")}</span>
             </div>
           </div>
         </Panel>
 
-        <Panel title="Klaviatur · 2 Oktaven" icon="note" tone="text-teal">
+        <Panel title={tr("Klaviatur · 2 Oktaven")} icon="note" tone="text-teal">
           <div className="p-3.5 grid gap-3">
             <div className="relative flex w-full h-32 select-none touch-none overflow-hidden rounded-lg border border-line2 bg-bg">
               {whiteNotes.map((midi) => {
@@ -650,7 +675,7 @@ export default function JamMachine() {
                 );
               })}
             </div>
-            <div className="text-[10px] text-dim">Amber = Grundton · hell = Akkordton · türkis = Skalenton · blauer Ring = mikrofongesteuerte Gitarre. Alles über den gemeinsamen Master-Bus.</div>
+            <div className="text-[10px] text-dim">{tr("Amber = Grundton · hell = Akkordton · türkis = Skalenton · blauer Ring = mikrofongesteuerte Gitarre. Alles über den gemeinsamen Master-Bus.")}</div>
           </div>
         </Panel>
       </div>
@@ -661,18 +686,18 @@ export default function JamMachine() {
       {jamTab === "composer" && (
       <>
       {/* D. STEP-COMPOSER (Takt-für-Takt, scale-locked) */}
-      <Panel title="Step-Composer · scale-locked" icon="star" tone="text-amber"
+      <Panel title={tr("Step-Composer · scale-locked")} icon="star" tone="text-amber"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <Btn kind={seqStep >= 0 ? "danger" : "primary"} onClick={() => (seqStep >= 0 ? stopSeq() : startSeq())}>
               <Icon name={seqStep >= 0 ? "stop" : "play"} size={12} /> {seqStep >= 0 ? "Stopp" : "Abspielen"}
             </Btn>
-            <Btn kind="ghost" onClick={() => { stopSeq(); setCells({}); }}><Icon name="trash" size={12} /> Leeren</Btn>
+            <Btn kind="ghost" onClick={() => { stopSeq(); setCells({}); }}><Icon name="trash" size={12} /> {tr("Leeren")}</Btn>
           </div>
         }>
         <div className="p-3.5 grid gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] uppercase tracking-wider text-dim">16 Steps = 1 Bar (16tel):</span>
+            <span className="text-[10px] uppercase tracking-wider text-dim">{tr("16 Steps = 1 Bar (16tel):")}</span>
             {Array.from({ length: STEPS }, (_, s) => (
               <span key={s} className={`w-3.5 h-3.5 rounded-sm border text-center num text-[8px] leading-[14px] ${
 
@@ -704,7 +729,7 @@ export default function JamMachine() {
               );
             })}
           </div>
-          <div className="text-[10px] text-mut">Klicke Töne der Skala pro Step – nur Skalentöne sind wählbar (scale-locked). Nutze den Composer über der Loop Station, um Loops zu bauen.</div>
+          <div className="text-[10px] text-mut">{tr("Klicke Töne der Skala pro Step – nur Skalentöne sind wählbar (scale-locked). Nutze den Composer über der Loop Station, um Loops zu bauen.")}</div>
         </div>
       </Panel>
 
@@ -714,15 +739,15 @@ export default function JamMachine() {
       {jamTab === "dateien" && (
       <>
       {/* E. PROJEKTE (lokal, IndexedDB) */}
-      <Panel title="Jam-Projekte · lokal" icon="folder" tone="text-teal">
+      <Panel title={tr("Jam-Projekte · lokal")} icon="folder" tone="text-teal">
         <div className="p-3.5 grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <input value={jamName} onChange={(e) => setJamName(e.target.value)} placeholder="Name"
+            <input value={jamName} onChange={(e) => setJamName(e.target.value)} placeholder={tr("Name")}
               className="bg-bg border border-line2 rounded px-2 h-7 text-[11.5px] w-40" />
-            <Btn kind="primary" onClick={() => void saveJam()}><Icon name="save" size={12} /> Speichern</Btn>
+            <Btn kind="primary" onClick={() => void saveJam()}><Icon name="save" size={12} /> {tr("Speichern")}</Btn>
           </div>
           {savedJams.length === 0 ? (
-            <div className="text-[11px] text-mut">Noch keine gespeicherten Jams. Baue eine Progression/Pattern und klicke „Speichern".</div>
+            <div className="text-[11px] text-mut">{tr("Noch keine gespeicherten Jams. Baue eine Progression/Pattern und klicke „Speichern“.")}</div>
           ) : (
             <div className="grid gap-1.5">
               {savedJams.map((j) => (
@@ -730,8 +755,8 @@ export default function JamMachine() {
                   <span className="text-[12px] text-ink font-semibold truncate">{j.name}</span>
                   <span className="num text-[10px] text-mut">{NOTE_LABELS[j.rootPc]} · {j.scale} · {j.bpm} BPM · {Object.keys(j.cells).length} Steps</span>
                   <div className="ml-auto flex gap-1.5">
-                    <Btn kind="ghost" onClick={() => void loadJam(j.id)}>Laden</Btn>
-                    <button type="button" onClick={() => void deleteJam(j.id)} className="text-mut hover:text-rd" aria-label="Löschen"><Icon name="trash" size={12} /></button>
+                    <Btn kind="ghost" onClick={() => void loadJam(j.id)}>{tr("Laden")}</Btn>
+                    <button type="button" onClick={() => void deleteJam(j.id)} className="text-mut hover:text-rd" aria-label={tr("Löschen")}><Icon name="trash" size={12} /></button>
                   </div>
                 </div>
               ))}
@@ -743,11 +768,11 @@ export default function JamMachine() {
       {/* ============================================================ */}
       {/* F. CLOUD-SYNC (Google Drive, KI-frei) + lokaler JSON-Export  */}
       {/* ============================================================ */}
-      <Panel title="Cloud-Sync · Drive" icon="layers" tone="text-blu">
+      <Panel title={tr("Cloud-Sync · Drive")} icon="layers" tone="text-blu">
         <div className="p-3.5 grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Btn kind="ghost" onClick={() => exportJamJson(buildJam())}><Icon name="download" size={12} /> JSON exportieren</Btn>
-            <Btn kind="ghost" onClick={() => importRef.current?.click()}><Icon name="upload" size={12} /> JSON importieren</Btn>
+            <Btn kind="ghost" onClick={() => exportJamJson(buildJam())}><Icon name="download" size={12} /> {tr("JSON exportieren")}</Btn>
+            <Btn kind="ghost" onClick={() => importRef.current?.click()}><Icon name="upload" size={12} /> {tr("JSON importieren")}</Btn>
             <input ref={importRef} type="file" accept="application/json,.json" className="hidden"
               onChange={(e) => { void onImportFile(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
@@ -755,20 +780,20 @@ export default function JamMachine() {
           {/* Drive-Sync erst mit Pro-Lizenz – JSON bleibt Free */}
           {license.verdict.status !== "valid" ? (
             <ProGate feature="Cloud-Sync · Google Drive"
-              hint="Sichere Jams in deinen Google Drive (Drive REST v3, eigene Client-ID, kein fremder Server). Free nutzt weiterhin JSON-Export/Import." />
+              hint={tr("Sichere Jams in deinen Google Drive (Drive REST v3, eigene Client-ID, kein fremder Server). Free nutzt weiterhin JSON-Export/Import.")} />
           ) : (
           <>
           <div className="rounded border border-line bg-bg p-2.5 grid gap-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <input value={clientId} onChange={(e) => setClientIdState(e.target.value)} placeholder="Google Client-ID (Web-Anwendung)"
+              <input value={clientId} onChange={(e) => setClientIdState(e.target.value)} placeholder={tr("Google Client-ID (Web-Anwendung)")}
                 className="bg-bg border border-line2 rounded px-2 h-7 text-[11px] flex-1 min-w-[200px]" />
-              <Btn kind="ghost" onClick={saveClientId}>Speichern</Btn>
+              <Btn kind="ghost" onClick={saveClientId}>{tr("Speichern")}</Btn>
               {driveLinked ? (
                 <Btn kind="primary" disabled={driveBusy} onClick={() => void driveSignIn()}>
                   <Icon name="layers" size={12} /> {driveBusy ? "…" : "Mit Drive verbinden"}
                 </Btn>
               ) : (
-                <span className="text-[10px] text-mut">Client-ID nötig (siehe Hinweis unten)</span>
+                <span className="text-[10px] text-mut">{tr("Client-ID nötig (siehe Hinweis unten)")}</span>
               )}
             </div>
             <div className="text-[10px] text-mut leading-relaxed">
@@ -779,13 +804,12 @@ export default function JamMachine() {
 
           <div className="flex items-center gap-2 flex-wrap">
             <Btn kind="primary" disabled={driveBusy || !driveLinked} onClick={() => void driveUpload()}>
-              <Icon name="upload" size={12} /> Aktuelles Jam zu Drive
-            </Btn>
-            <Btn kind="ghost" disabled={driveBusy} onClick={() => void refreshRemote()}>Liste aktualisieren</Btn>
+              <Icon name="upload" size={12} /> {tr("Aktuelles Jam zu Drive")} </Btn>
+            <Btn kind="ghost" disabled={driveBusy} onClick={() => void refreshRemote()}>{tr("Liste aktualisieren")}</Btn>
           </div>
 
           {remoteJams.length === 0 ? (
-            <div className="text-[11px] text-mut">Noch keine Jams in „INDIEANER Jams" auf deinem Drive. Verbinde dich und lade eines hoch.</div>
+            <div className="text-[11px] text-mut">{tr("Noch keine Jams in „INDIEANER Jams“ auf deinem Drive. Verbinde dich und lade eines hoch.")}</div>
           ) : (
             <div className="grid gap-1.5">
               {remoteJams.map((r) => (
@@ -793,8 +817,8 @@ export default function JamMachine() {
                   <span className="text-[12px] text-ink font-semibold truncate">{r.name}</span>
                   <span className="num text-[10px] text-mut">{NOTE_LABELS[r.jam.rootPc]} · {r.jam.scale} · {r.jam.bpm} BPM</span>
                   <div className="ml-auto flex gap-1.5">
-                    <Btn kind="ghost" onClick={() => void driveDownload(r.fileId)}>Laden</Btn>
-                    <button type="button" onClick={() => void driveDelete(r.fileId)} className="text-mut hover:text-rd" aria-label="Aus Drive löschen"><Icon name="trash" size={12} /></button>
+                    <Btn kind="ghost" onClick={() => void driveDownload(r.fileId)}>{tr("Laden")}</Btn>
+                    <button type="button" onClick={() => void driveDelete(r.fileId)} className="text-mut hover:text-rd" aria-label={tr("Aus Drive löschen")}><Icon name="trash" size={12} /></button>
                   </div>
                 </div>
               ))}
@@ -810,9 +834,8 @@ export default function JamMachine() {
 
       {jamTab === "jam" && (
       <Hint>
-        <strong className="text-amber">So jammst du:</strong> Tonart + Skala wählen → Akkord-Pads anklicken → Stufen zur Progression tippen → <strong className="text-teal">Jammen</strong>.
-        Für Gitarre <strong className="text-teal">„Gitarre (Mikro)"</strong> aktivieren: die erkannte Note leuchtet auf Griffbrett & Klaviatur. Patterns baust du Takt-für-Takt im <strong className="text-amber">Step-Composer</strong> und speicherst sie als lokales Projekt. 100 % lokal, regelbasiert, keine KI.
-      </Hint>
+        <strong className="text-amber">{tr("So jammst du:")}</strong> {tr("Tonart + Skala wählen → Akkord-Pads anklicken → Stufen zur Progression tippen →")} <strong className="text-teal">{tr("Jammen")}</strong>.
+        {tr("Für Gitarre")} <strong className="text-teal">{tr("„Gitarre (Mikro)“")}</strong> {tr("aktivieren: die erkannte Note leuchtet auf Griffbrett & Klaviatur. Patterns baust du Takt-für-Takt im")} <strong className="text-amber">{tr("Step-Composer")}</strong> {tr("und speicherst sie als lokales Projekt. 100 % lokal, regelbasiert, keine KI.")} </Hint>
       )}
     </div>
   );

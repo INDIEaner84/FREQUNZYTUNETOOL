@@ -14,6 +14,7 @@ import {
 import { Icon } from "./components";
 import { tcolor } from "./theme";
 import { Term, Tip } from "./tooltip";
+import { tr } from "@/i18n";
 
 export function StereoVuMeter({ width = 76 }: { width?: number }) {
   const cvRef = useRef<HTMLCanvasElement>(null);
@@ -66,7 +67,7 @@ export function StereoVuMeter({ width = 76 }: { width?: number }) {
   }, []);
   return (
     <Term id="vu_meter" underline={false}>
-      <canvas ref={cvRef} width={width} height={14} className="rounded-sm border border-line" aria-label="Live Stereo VU-Meter" />
+      <canvas ref={cvRef} width={width} height={14} className="rounded-sm border border-line" aria-label={tr("Live Stereo VU-Meter")} />
     </Term>
   );
 }
@@ -132,7 +133,7 @@ export function MusicPlayerBar() {
         if (djMode) setExperienceMode("dj");
         else { setExperienceMode("pro"); setPage("studio"); }
       }}
-        className="flex items-center gap-2.5 min-w-0 w-44 sm:w-56 text-left group" title="Zur aktiven Ansicht springen">
+        className="flex items-center gap-2.5 min-w-0 w-44 sm:w-56 text-left group" title={tr("Zur aktiven Ansicht springen")}>
         <div className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 border ${
           app.dj.transitioning
             ? "bg-teal/20 border-teal text-teal animate-pulse"
@@ -152,13 +153,13 @@ export function MusicPlayerBar() {
       <div className="flex-1 min-w-[210px] flex flex-col gap-1">
         <div className="flex items-center justify-center gap-2">
           {djMode && (
-            <button type="button" onClick={() => djSetShuffle(!app.dj.shuffle)} title="Zufällige Trackfolge (Shuffle)"
+            <button type="button" onClick={() => djSetShuffle(!app.dj.shuffle)} title={tr("Zufällige Trackfolge (Shuffle)")}
               className={`p-1 rounded transition ${app.dj.shuffle ? "text-amber bg-panel3" : "text-dim hover:text-ink"}`}>
               <Icon name="shuffle" size={13} />
             </button>
           )}
           <button type="button" onClick={() => (djMode ? djPrev() : seekTo(0))} disabled={!hasPlaylist && !app.track}
-            aria-label="Vorheriger Track" className="p-1 text-mut hover:text-ink disabled:opacity-30">
+            aria-label={tr("Vorheriger Track")} className="p-1 text-mut hover:text-ink disabled:opacity-30">
             <Icon name="prev" size={14} />
           </button>
           <button type="button"
@@ -169,7 +170,7 @@ export function MusicPlayerBar() {
             <Icon name={isPlaying ? "pause" : "play"} size={15} />
           </button>
           <button type="button" onClick={() => (djMode ? djNext() : undefined)} disabled={!djMode || !hasPlaylist}
-            aria-label="Nächster Track" className="p-1 text-mut hover:text-ink disabled:opacity-30">
+            aria-label={tr("Nächster Track")} className="p-1 text-mut hover:text-ink disabled:opacity-30">
             <Icon name="next" size={14} />
           </button>
           {djMode && (
@@ -182,9 +183,7 @@ export function MusicPlayerBar() {
           {djMode && hasPlaylist && app.playlist.length > 1 && (
             <button type="button" onClick={djTriggerTransitionNow} disabled={app.dj.transitioning}
               className="ml-1 px-2 h-6 rounded border border-teal/50 bg-teal/14 text-teal text-[10.5px] font-medium hover:brightness-115 disabled:opacity-40 transition"
-              title="Sofort den gewählten DJ-Übergang zum nächsten Track starten">
-              Übergang →
-            </button>
+              title={tr("Sofort den gewählten DJ-Übergang zum nächsten Track starten")}> {tr("Übergang →")} </button>
           )}
         </div>
 
@@ -208,11 +207,9 @@ export function MusicPlayerBar() {
       {/* Rechte Werkzeuge */}
       <div className="flex items-center gap-2 ml-auto">
         {hasPlaylist && (
-          <Tip title="Live Auto-DJ" short="Aktiv: Übergänge laufen automatisch vor Track-Ende." detail="Deaktiviert: Tracks laufen normal nacheinander wie in einem Standard-Musikplayer.">
+          <Tip title={tr("Live Auto-DJ")} short="Aktiv: Übergänge laufen automatisch vor Track-Ende." detail={tr("Deaktiviert: Tracks laufen normal nacheinander wie in einem Standard-Musikplayer.")}>
             <button type="button" onClick={() => djSetAutoDj(!app.dj.autoDj)}
-              className={`num text-[10px] px-2 h-6 rounded border transition ${app.dj.autoDj ? "bg-teal/15 border-teal/60 text-teal font-semibold" : "bg-panel2 border-line text-dim hover:text-ink"}`}>
-              AUTO-DJ
-            </button>
+              className={`num text-[10px] px-2 h-6 rounded border transition ${app.dj.autoDj ? "bg-teal/15 border-teal/60 text-teal font-semibold" : "bg-panel2 border-line text-dim hover:text-ink"}`}> {tr("AUTO-DJ")} </button>
           </Tip>
         )}
 
@@ -227,7 +224,7 @@ export function MusicPlayerBar() {
 
         <Term id="sleep_timer" underline={false}>
           <select
-            aria-label="Sleep-Timer"
+            aria-label={tr("Sleep-Timer")}
             value={app.sleepTimerEndsAt ? "active" : "0"}
             onChange={(e) => {
               const v = parseInt(e.target.value, 10);
@@ -237,7 +234,7 @@ export function MusicPlayerBar() {
             {app.sleepTimerEndsAt && (
               <option value="active">⏱ {Math.max(1, Math.ceil((app.sleepTimerEndsAt - Date.now()) / 60000))}m</option>
             )}
-            <option value="0">Timer</option>
+            <option value="0">{tr("Timer")}</option>
             <option value="15">15 min</option>
             <option value="30">30 min</option>
             <option value="45">45 min</option>
@@ -247,9 +244,7 @@ export function MusicPlayerBar() {
 
         <Term id="mono_compat" underline={false}>
           <button type="button" onClick={() => setGlobalMono(!app.monoMonitor)}
-            className={`num text-[10px] px-2 h-6 rounded border transition ${app.monoMonitor ? "bg-rd/18 border-rd text-rd font-semibold" : "bg-panel2 border-line text-mut hover:text-ink"}`}>
-            MONO
-          </button>
+            className={`num text-[10px] px-2 h-6 rounded border transition ${app.monoMonitor ? "bg-rd/18 border-rd text-rd font-semibold" : "bg-panel2 border-line text-mut hover:text-ink"}`}> {tr("MONO")} </button>
         </Term>
 
         <div className="hidden md:block">
@@ -259,7 +254,7 @@ export function MusicPlayerBar() {
         <div className="hidden sm:flex items-center gap-1.5 w-24">
           <Icon name="volume" size={13} className="text-mut shrink-0" />
           <input type="range" className="fader" min={0} max={1} step={0.01} value={app.masterVolume}
-            onChange={(e) => setGlobalVolume(parseFloat(e.target.value))} aria-label="Master-Lautstärke" />
+            onChange={(e) => setGlobalVolume(parseFloat(e.target.value))} aria-label={tr("Master-Lautstärke")} />
         </div>
       </div>
     </div>

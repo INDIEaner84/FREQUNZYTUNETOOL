@@ -7,6 +7,7 @@ import {
   setPartyLevel, setShowWelcomeAssistant, useApp,
 } from "@/lib/store";
 import { Btn, Icon } from "./components";
+import { tr } from "@/i18n";
 
 const INTENTS: {
   title: string;
@@ -41,7 +42,7 @@ const INTENTS: {
     desc: "Creative Mode mit 4-Slot Loop Station, Keyboard, Akkord-Pads & Frequency Playground.",
     icon: "brain",
     accent: "text-teal border-teal/40 hover:border-teal",
-    action: () => { setExperienceMode("creative"); setShowWelcomeAssistant(false); },
+    action: () => { setExperienceMode("pro"); setPage("creative"); setShowWelcomeAssistant(false); },
   },
   {
     title: "Einen Track mastern",
@@ -65,20 +66,18 @@ export function WelcomeAssistantModal() {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
-      role="dialog" aria-modal="true" aria-label="Was möchtest du machen?">
+      role="dialog" aria-modal="true" aria-label={tr("Was möchtest du machen?")}>
       <div className="w-full max-w-2xl rounded-xl border border-line2 bg-panel shadow-2xl shadow-black/70 overflow-hidden toast-in">
         <header className="flex items-center justify-between px-5 h-12 border-b border-line bg-panel2">
           <div>
-            <h2 className="font-display font-bold text-[15px] text-ink tracking-tight">Was möchtest du machen?</h2>
+            <h2 className="font-display font-bold text-[15px] text-ink tracking-tight">{tr("Was möchtest du machen?")}</h2>
           </div>
-          <button type="button" onClick={() => setShowWelcomeAssistant(false)} className="text-mut hover:text-ink p-1" aria-label="Schließen">
+          <button type="button" onClick={() => setShowWelcomeAssistant(false)} className="text-mut hover:text-ink p-1" aria-label={tr("Schließen")}>
             <Icon name="x" size={16} />
           </button>
         </header>
         <div className="p-5 grid gap-4">
-          <p className="text-[12px] text-mut leading-relaxed">
-            Alle Ansichten teilen sich <strong className="text-ink">dieselbe Musikbibliothek, dieselbe Audio-Engine und denselben Player</strong> – 100 % lokal, deterministisch und ohne KI. Du kannst jederzeit oben umschalten, ohne die Musik zu unterbrechen.
-          </p>
+          <p className="text-[12px] text-mut leading-relaxed"> {tr("Alle Ansichten teilen sich")} <strong className="text-ink">{tr("dieselbe Musikbibliothek, dieselbe Audio-Engine und denselben Player")}</strong> {tr("– 100 % lokal, deterministisch und ohne KI. Du kannst jederzeit oben umschalten, ohne die Musik zu unterbrechen.")} </p>
           <div className="grid sm:grid-cols-2 gap-2.5">
             {INTENTS.map((item) => (
               <button key={item.title} type="button" onClick={item.action}
@@ -94,13 +93,10 @@ export function WelcomeAssistantModal() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-line">
-            <span className="text-[11px] text-dim mr-1">Direkt testen ohne eigene Datei:</span>
+            <span className="text-[11px] text-dim mr-1">{tr("Direkt testen ohne eigene Datei:")}</span>
             <Btn kind="blue" onClick={() => { void addDemoSetToPlaylist(); setExperienceMode("dj"); setShowWelcomeAssistant(false); }}>
-              <Icon name="zap" size={12} /> 3-Track DJ-Demo laden
-            </Btn>
-            <Btn onClick={() => { loadDemoTrack(); setExperienceMode("pro"); setPage("studio"); setShowWelcomeAssistant(false); }}>
-              Demo-Track mastern
-            </Btn>
+              <Icon name="zap" size={12} /> {tr("3-Track DJ-Demo laden")} </Btn>
+            <Btn onClick={() => { loadDemoTrack(); setExperienceMode("pro"); setPage("studio"); setShowWelcomeAssistant(false); }}> {tr("Demo-Track mastern")} </Btn>
           </div>
         </div>
       </div>

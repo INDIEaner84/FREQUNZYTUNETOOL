@@ -10,7 +10,9 @@
  *  - Duplikat-Erkennung & leichtgewichtiges ID3v2-/Dateinamen-Metadaten-Parsing
  *  - Transparentes lokales Mix-Präferenzprofil (statistische Auswertung manueller Nutzer-Übergänge)
  */
+import { parseId3 } from "./id3";
 import type { Analysis } from "./analysis";
+import type { SongObject } from "../songLibrary";
 import { camelotDistance, type PlaylistTrack, type TransitionType } from "./djmix";
 import type { MusicAnalysis } from "./music";
 import type { MasterFxParams } from "./scenes";
@@ -27,7 +29,11 @@ export interface ParsedMeta {
   year: string;
 }
 
-/** Liest einfache ID3v2.3/2.4-Textframes (falls MP3) oder splittet „Interpret - Titel“. */
+/**
+ * Liest ID3v2-Texte (Titel, Interpret, Album, Genre, Jahr) aus den ersten Bytes
+ * einer Datei – oder, wenn kein Tag vorhanden ist, den Dateinamen „Interpret - Titel“.
+ * Die Frame-Dekodierung liegt in `id3.ts` (dort inklusive Cover-Bilder).
+ */
 export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): ParsedMeta {
   const cleanName = filename.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
   const dashIdx = cleanName.indexOf(" - ");
@@ -38,47 +44,12 @@ export function parseBasicMetadata(buf: ArrayBuffer | null, filename: string): P
     genre: "",
     year: "",
   };
-  if (!buf || buf.byteLength < 16) return meta;
-  try {
-    const bytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, 131072));
-    if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return meta; // "ID3"
-    const ver = bytes[3];
-    if (ver < 3 || ver > 4) return meta;
-    const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
-    const limit = Math.min(bytes.length, 10 + tagSize);
-    let pos = 10;
-    const decodeText = (slice: Uint8Array): string => {
-      if (slice.length <= 1) return "";
-      const enc = slice[0];
-      const payload = slice.subarray(1);
-      if (enc === 3) return new TextDecoder("utf-8", { fatal: false }).decode(payload).replace(/\0/g, "").trim();
-      if (enc === 1 || enc === 2) {
-        try { return new TextDecoder(enc === 2 ? "utf-16be" : "utf-16", { fatal: false }).decode(payload).replace(/\0/g, "").trim(); }
-        catch { /* Fallback ISO */ }
-      }
-      let s = "";
-      for (let i = 0; i < payload.length; i++) if (payload[i] !== 0) s += String.fromCharCode(payload[i]);
-      return s.trim();
-    };
-
-    while (pos + 10 <= limit) {
-      const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
-      if (!/^[A-Z0-9]{4}$/.test(id)) break;
-      const size = ver === 4
-        ? ((bytes[pos + 4] & 0x7f) << 21) | ((bytes[pos + 5] & 0x7f) << 14) | ((bytes[pos + 6] & 0x7f) << 7) | (bytes[pos + 7] & 0x7f)
-        : (bytes[pos + 4] << 24) | (bytes[pos + 5] << 16) | (bytes[pos + 6] << 8) | bytes[pos + 7];
-      if (size <= 0 || pos + 10 + size > limit) break;
-      const data = bytes.subarray(pos + 10, pos + 10 + size);
-      if (id === "TIT2") { const v = decodeText(data); if (v) meta.title = v; }
-      else if (id === "TPE1") { const v = decodeText(data); if (v) meta.artist = v; }
-      else if (id === "TALB") { const v = decodeText(data); if (v) meta.album = v; }
-      else if (id === "TCON") { const v = decodeText(data); if (v) meta.genre = v; }
-      else if (id === "TYER" || id === "TDRC") { const v = decodeText(data); if (v) meta.year = v.slice(0, 4); }
-      pos += 10 + size;
-    }
-  } catch {
-    /* Defekter Header → sauberer Dateinamen-Fallback */
-  }
+  const tags = parseId3(buf);
+  if (tags.title) meta.title = tags.title;
+  if (tags.artist) meta.artist = tags.artist;
+  if (tags.album) meta.album = tags.album;
+  if (tags.genre) meta.genre = tags.genre;
+  if (tags.year) meta.year = tags.year;
   return meta;
 }
 
@@ -418,11 +389,30 @@ export interface UserMixPreferences {
 }
 
 export function loadUserMixPrefs(): UserMixPreferences {
+  const fallback = (): UserMixPreferences => ({ counts: {}, avgSec: 8, totalEdits: 0 });
   try {
     const raw = localStorage.getItem(LS_MIX_PREFS);
-    if (raw) return JSON.parse(raw) as UserMixPreferences;
-  } catch { /* fallback */ }
-  return { counts: {}, avgSec: 8, totalEdits: 0 };
+    if (!raw) return fallback();
+    const parsed = JSON.parse(raw) as Partial<UserMixPreferences> | null;
+    if (!parsed || typeof parsed !== "object") return fallback();
+    /* Ohne Prüfung wurde `{}` (z. B. aus einer älteren Version) zum Zustand
+     * `{counts: undefined}`: der nächste Übergang rechnete `NaN` und
+     * `topUserTransition()` warf `Object.entries(undefined)`. */
+    const counts: Partial<Record<TransitionType, number>> = {};
+    if (parsed.counts && typeof parsed.counts === "object") {
+      for (const [k, v] of Object.entries(parsed.counts)) {
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) counts[k as TransitionType] = v;
+      }
+    }
+    const totalEdits = typeof parsed.totalEdits === "number" && Number.isFinite(parsed.totalEdits) && parsed.totalEdits >= 0
+      ? Math.floor(parsed.totalEdits)
+      : 0;
+    const avgSec = typeof parsed.avgSec === "number" && Number.isFinite(parsed.avgSec) && parsed.avgSec > 0
+      ? parsed.avgSec
+      : 8;
+    return { counts, avgSec, totalEdits };
+  } catch { /* korrumpiert */ }
+  return fallback();
 }
 
 export function recordUserMixPref(type: TransitionType, sec: number): UserMixPreferences {
@@ -466,7 +456,9 @@ export interface LibraryQueryResult {
 export function runLibraryQuery(
   rawQuery: string,
   tracks: PlaylistTrack[],
-  referenceTrack: PlaylistTrack | null
+  referenceTrack: PlaylistTrack | null,
+  /** Optional: Song-Wissen (Notizen/Cues/Abschnitte) als Trefferquelle. */
+  songs?: readonly SongObject[],
 ): LibraryQueryResult {
   const q = rawQuery.trim().toLowerCase();
   if (!q) {
@@ -589,16 +581,47 @@ export function runLibraryQuery(
   } else {
     // Klassische Text-, Tag-, Genre-, Künstler-, BPM- und Camelot-Suche
     appliedRules.push(`Text-/Tag-Suche: „${rawQuery.trim()}“`);
-    scored = scored.filter(({ tr }) =>
-      tr.name.toLowerCase().includes(q) ||
-      (tr.artist ?? "").toLowerCase().includes(q) ||
-      (tr.genre ?? "").toLowerCase().includes(q) ||
-      (tr.mood ?? "").toLowerCase().includes(q) ||
-      tr.camelot.code.toLowerCase().includes(q) ||
-      `${tr.bpm}`.includes(q) ||
-      `${tr.keyName} ${tr.keyMode}`.toLowerCase().includes(q) ||
-      (tr.tags ?? []).some((t) => t.toLowerCase().includes(q))
-    );
+    const songById = new Map((songs ?? []).map((x) => [x.id, x]));
+    const songHitNotes = (tr: PlaylistTrack): string[] => {
+      const song = tr.songId ? songById.get(tr.songId) : undefined;
+      if (!song) return [];
+      const hits: string[] = [];
+      for (const n of song.notes ?? []) {
+        if (n.text.toLowerCase().includes(q)) hits.push(`Notiz: „${n.text.slice(0, 48)}“`);
+      }
+      for (const c of song.cues) {
+        if (c.label.toLowerCase().includes(q)) hits.push(`Cue: ${c.label}`);
+      }
+      for (const sec of song.sections) {
+        if (sec.label.toLowerCase().includes(q)) hits.push(`Abschnitt: ${sec.label}`);
+      }
+      return hits;
+    };
+    let songKnowledgeHits = 0;
+    scored = scored.filter((s) => {
+      const { tr } = s;
+      const direct =
+        tr.name.toLowerCase().includes(q) ||
+        (tr.artist ?? "").toLowerCase().includes(q) ||
+        (tr.genre ?? "").toLowerCase().includes(q) ||
+        (tr.mood ?? "").toLowerCase().includes(q) ||
+        tr.camelot.code.toLowerCase().includes(q) ||
+        `${tr.bpm}`.includes(q) ||
+        `${tr.keyName} ${tr.keyMode}`.toLowerCase().includes(q) ||
+        (tr.tags ?? []).some((t) => t.toLowerCase().includes(q));
+      if (direct) return true;
+      // Song-Wissen: Notizen/Cues/Abschnitte treffen ebenfalls (eine Quelle: SongObject)
+      const hits = songHitNotes(tr);
+      if (hits.length > 0) {
+        songKnowledgeHits++;
+        s.notes.push(...hits.slice(0, 2));
+        return true;
+      }
+      return false;
+    });
+    if (songKnowledgeHits > 0) {
+      appliedRules.push(`Song-Wissen durchsucht (Notizen/Cues/Abschnitte): ${songKnowledgeHits} Treffer`);
+    }
   }
 
   // Zeitbudget anwenden (falls gewünscht)

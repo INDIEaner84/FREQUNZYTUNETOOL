@@ -4,7 +4,7 @@
  * Spektral-Ring aus den 7 Bandenergien, Vinyl-Rille. Keine Zufallsbilder, keine KI.
  * Bei Wiedergabe rotiert die Scheibe und pulst auf echte Beat-/Energieereignisse.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BAND_DEFS } from "@/lib/audio/analysis";
 import type { PlaylistTrack } from "@/lib/audio/djmix";
 import { coverPalette } from "@/lib/audio/home";
@@ -28,6 +28,19 @@ export function CoverArt({ track, size = 160, spinning = false, className = "", 
 }) {
   const app = useApp();
   const ref = useRef<HTMLCanvasElement>(null);
+  /** Cover aus dem ID3-Tag (falls vorhanden) – wird nach dem Laden gezeichnet. */
+  const [tagCover, setTagCover] = useState<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setTagCover(null);
+    const url = track.coverUrl;
+    if (!url || typeof Image === "undefined") return;
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => setTagCover(img);
+    img.src = url;
+    return () => { img.onload = null; };
+  }, [track.coverUrl]);
 
   useEffect(() => {
     const cv = ref.current;
@@ -41,6 +54,22 @@ export function CoverArt({ track, size = 160, spinning = false, className = "", 
     ctx.clearRect(0, 0, size, size);
 
     const pal = coverPalette(track);
+
+    // Echtes Cover aus dem ID3-Tag: bildfüllend, mit dezentem Vinyl-Ring.
+    if (tagCover && tagCover.width > 0 && tagCover.height > 0) {
+      const scale = Math.max(size / tagCover.width, size / tagCover.height);
+      const w = tagCover.width * scale, h = tagCover.height * scale;
+      ctx.drawImage(tagCover, (size - w) / 2, (size - h) / 2, w, h);
+      const shade = ctx.createLinearGradient(0, 0, 0, size);
+      shade.addColorStop(0, "rgba(0,0,0,0.10)");
+      shade.addColorStop(1, "rgba(0,0,0,0.42)");
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, size, size);
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = Math.max(1, size * 0.006);
+      ctx.beginPath(); ctx.arc(size / 2, size / 2, size * 0.47, 0, Math.PI * 2); ctx.stroke();
+      return;
+    }
     const cx = size / 2, cy = size / 2;
     const seed = hashStr(String(track.id ?? "") + String(track.name ?? ""));
     const rand = (k: number) => ((seed >>> (k % 24)) & 255) / 255;
@@ -102,7 +131,7 @@ export function CoverArt({ track, size = 160, spinning = false, className = "", 
     ctx.font = `700 ${Math.round(size * 0.15)}px Unbounded, sans-serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(track.keyName, cx, cy + size * 0.01);
-  }, [track, size]);
+  }, [track, size, tagCover]);
 
   // Live-Puls bei Wiedergabe: sanfte Skalierung auf echte Bass-Energie
   useEffect(() => {
@@ -150,8 +179,12 @@ export function MiniDisc({ track, playing, size = 40 }: { track: PlaylistTrack; 
   const pal = coverPalette(track);
   return (
     <div
-      className={`rounded-full shrink-0 flex items-center justify-center ${playing ? "animate-[spin_6s_linear_infinite]" : ""}`}
-      style={{ width: size, height: size, background: pal.bg, boxShadow: `inset 0 0 0 ${Math.max(1, size * 0.04)}px rgba(0,0,0,0.5)` }}
+      className={`rounded-full shrink-0 flex items-center justify-center overflow-hidden ${playing ? "animate-[spin_6s_linear_infinite]" : ""}`}
+      style={{
+        width: size, height: size,
+        background: track.coverUrl ? `center / cover no-repeat url(${track.coverUrl})` : pal.bg,
+        boxShadow: `inset 0 0 0 ${Math.max(1, size * 0.04)}px rgba(0,0,0,0.5)`,
+      }}
       aria-hidden
     >
       <div className="rounded-full flex items-center justify-center" style={{ width: size * 0.42, height: size * 0.42, background: "rgba(10,12,18,0.8)", border: `2px solid ${pal.a}` }}>

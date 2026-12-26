@@ -1,14 +1,29 @@
 {
-  "name": "react-vite-tailwind",
+  "name": "indieaner-mastering-studio",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "license": "UNLICENSED",
+  "description": "MUSCAL · Indieaner Mastering Studio – lokale, KI-freie Audio-Mastering- und Analyse-PWA.",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "vitest run src/lib/__tests__/mastering.e2e.test.ts",
+    "mutation": "node tools/mutation-check.mjs",
+    "i18n": "node tools/i18n-coverage.mjs",
+    "verify": "npm run typecheck && npm test && npm run test:e2e && npm run mutation && npm run i18n && npm run build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/unbounded": "5.3.1",
     "clsx": "2.1.1",
     "react": "19.2.6",
     "react-dom": "19.2.6",
@@ -21,10 +36,11 @@
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vite-plugin-singlefile": "2.3.0",
     "vitest": "^4.1.12"
   }

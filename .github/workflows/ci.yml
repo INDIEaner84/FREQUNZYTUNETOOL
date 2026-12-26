@@ -37,3 +37,47 @@ jobs:
 
       - name: Security audit (high/critical)
         run: npm audit --audit-level=high
+
+  # Zweite App im Repo: MUSCAL / Indieaner Mastering Studio (google_drive/extracted).
+  # Eigener Job, damit Regressionen dieser PWA nicht unbemerkt bleiben.
+  verify-studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: google_drive/extracted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: google_drive/extracted/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run DSP, licensing & UI tests
+        run: npm test
+
+      - name: End-to-End-Härtung (Mastering-Pipeline, Fehlerfälle, Neustart)
+        run: npx vitest run src/lib/__tests__/mastering.e2e.test.ts
+
+      - name: Mutationstest der reparierten Logik (muss 100 % getötet sein)
+        run: node tools/mutation-check.mjs
+
+      - name: i18n-Coverage (DE/EN muss vollständig sein)
+        run: node tools/i18n-coverage.mjs
+
+      - name: Production build (single file)
+        run: npm run build
+
+      - name: Security audit (high/critical)
+        run: npm audit --audit-level=high

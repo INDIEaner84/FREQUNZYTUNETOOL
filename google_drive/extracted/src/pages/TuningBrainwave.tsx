@@ -19,6 +19,7 @@ import {
 import { Btn, Fader, Hint, Icon, Led, Metric, Panel, ProgressBar, Segmented } from "@/ui/components";
 import { WaveformCanvas } from "@/ui/canvas";
 import { Term, Tip } from "@/ui/tooltip";
+import { tr } from "@/i18n";
 
 function CentHistogramCanvas({ hist, detectedOffset }: { hist: Float32Array; detectedOffset: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -61,7 +62,7 @@ function CentHistogramCanvas({ hist, detectedOffset }: { hist: Float32Array; det
     ctx.strokeStyle = "#ffb454"; ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.moveTo(px, 2); ctx.lineTo(px, h - 14); ctx.stroke();
   }, [hist, detectedOffset]);
-  return <div className="w-full" style={{ height: 110 }}><canvas ref={ref} className="w-full h-full" aria-label="Cent-Verteilung relativ zu 440 Hz" /></div>;
+  return <div className="w-full" style={{ height: 110 }}><canvas ref={ref} className="w-full h-full" aria-label={tr("Cent-Verteilung relativ zu 440 Hz")} /></div>;
 }
 
 export default function TuningBrainwave() {
@@ -132,60 +133,58 @@ export default function TuningBrainwave() {
       {/* TEIL 1: Kammerton-Analyse & Hochpräzises Pitching (432 Hz)   */}
       {/* ============================================================ */}
       <div className="grid gap-4 xl:grid-cols-[1.05fr_1fr]">
-        <Panel title="Frequenz- & Grundton-Analyse (Kammerton A4)" icon="tune" tone="text-teal" term="concert_pitch"
+        <Panel title={tr("Frequenz- & Grundton-Analyse (Kammerton A4)")} icon="tune" tone="text-teal" term="concert_pitch"
           right={t && t.processingTags.length > 0 && (
-            <Btn kind="ghost" onClick={() => void resetTrackToOriginal()} title="Unverändertes Original wiederherstellen">
-              <Icon name="refresh" size={12} /> Original wiederherstellen
-            </Btn>
+            <Btn kind="ghost" onClick={() => void resetTrackToOriginal()} title={tr("Unverändertes Original wiederherstellen")}>
+              <Icon name="refresh" size={12} /> {tr("Original wiederherstellen")} </Btn>
           )}>
           {!t ? (
             <div className="p-5 text-center text-mut text-[12.5px] grid gap-3">
-              <p>Kein Track geladen. Lade im Studio eine Audiodatei oder starte den Demo-Track, um den exakten <Term id="concert_pitch">Kammerton A4</Term> und <Term id="fundamental">Grundton</Term> zu messen.</p>
+              <p>{tr("Kein Track geladen. Lade im Studio eine Audiodatei oder starte den Demo-Track, um den exakten")} <Term id="concert_pitch">{tr("Kammerton A4")}</Term> und <Term id="fundamental">{tr("Grundton")}</Term> {tr("zu messen.")}</p>
               <div className="flex justify-center gap-2">
-                <Btn kind="primary" onClick={() => setPage("studio")}>Zum Studio</Btn>
-                <Btn kind="blue" onClick={loadDemoTrack}><Icon name="zap" size={13} /> Demo-Track laden</Btn>
+                <Btn kind="primary" onClick={() => setPage("studio")}>{tr("Zum Studio")}</Btn>
+                <Btn kind="blue" onClick={loadDemoTrack}><Icon name="zap" size={13} /> {tr("Demo-Track laden")}</Btn>
               </div>
             </div>
           ) : !tu ? (
-            <div className="p-5 text-[12.5px] text-mut">Kammerton-Analyse läuft …</div>
+            <div className="p-5 text-[12.5px] text-mut">{tr("Kammerton-Analyse läuft …")}</div>
           ) : (
             <div className="p-3.5 grid gap-3">
               {t.processingTags.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                  <span className="text-dim uppercase tracking-wider">Aktive Verarbeitungskopie:</span>
+                  <span className="text-dim uppercase tracking-wider">{tr("Aktive Verarbeitungskopie:")}</span>
                   {t.processingTags.map((tag) => (
                     <span key={tag} className="num px-2 py-0.5 rounded bg-[#142c2a] border border-[#2c6b63] text-teal">{tag}</span>
                   ))}
                 </div>
               )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <Metric label="Gemessen A4" term="concert_pitch" value={tu.detectedA4Hz.toFixed(2)} unit="Hz" tone="text-amber"
+                <Metric label={tr("Gemessen A4")} term="concert_pitch" value={tu.detectedA4Hz.toFixed(2)} unit={tr("Hz")} tone="text-amber"
                   sub={`Konfidenz ${(tu.confidence * 100).toFixed(0)} %`} />
-                <Metric label="Abweichung" term="cent" value={`${tu.offsetFrom440Cents >= 0 ? "+" : ""}${tu.offsetFrom440Cents.toFixed(2)}`} unit="ct"
-                  sub="relativ zu 440,00 Hz" />
-                <Metric label="Grundton" term="fundamental" value={tu.fundamentalHz > 0 ? tu.fundamentalHz.toFixed(2) : "–"} unit="Hz" tone="text-teal"
+                <Metric label={tr("Abweichung")} term="cent" value={`${tu.offsetFrom440Cents >= 0 ? "+" : ""}${tu.offsetFrom440Cents.toFixed(2)}`} unit="ct"
+                  sub={tr("relativ zu 440,00 Hz")} />
+                <Metric label={tr("Grundton")} term="fundamental" value={tu.fundamentalHz > 0 ? tu.fundamentalHz.toFixed(2) : "–"} unit={tr("Hz")} tone="text-teal"
                   sub={`Note ${tu.fundamentalNote}`} />
-                <Metric label="Peaks" term="fft" value={`${tu.peakCount}`} sub="16384-Pt FFT + Parabel" />
+                <Metric label={tr("Peaks")} term="fft" value={`${tu.peakCount}`} sub={tr("16384-Pt FFT + Parabel")} />
               </div>
 
               <div>
                 <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1">
-                  <Term id="cent">Cent-Verteilung</Term> aller tonalen Partialtöne (−50 bis +50 ct vs. 440 Hz)
-                </div>
+                  <Term id="cent">{tr("Cent-Verteilung")}</Term> {tr("aller tonalen Partialtöne (−50 bis +50 ct vs. 440 Hz)")} </div>
                 <CentHistogramCanvas hist={tu.centHistogram} detectedOffset={tu.offsetFrom440Cents} />
               </div>
 
               {tu.topPartials.length > 0 && (
                 <div>
-                  <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1">Dominante Partialtöne / Grundfrequenzen</div>
+                  <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1">{tr("Dominante Partialtöne / Grundfrequenzen")}</div>
                   <div className="overflow-x-auto border border-line rounded">
                     <table className="w-full text-[11px] num">
                       <thead>
                         <tr className="text-mut text-[9.5px] uppercase bg-panel2">
-                          <th className="text-left px-2.5 py-1">Frequenz</th>
-                          <th className="text-left px-2 py-1">Note (440)</th>
-                          <th className="text-right px-2 py-1"><Term id="cent">Δ Cent</Term></th>
-                          <th className="text-right px-2.5 py-1">Rel. Pegel</th>
+                          <th className="text-left px-2.5 py-1">{tr("Frequenz")}</th>
+                          <th className="text-left px-2 py-1">{tr("Note (440)")}</th>
+                          <th className="text-right px-2 py-1"><Term id="cent">{tr("Δ Cent")}</Term></th>
+                          <th className="text-right px-2.5 py-1">{tr("Rel. Pegel")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -206,11 +205,11 @@ export default function TuningBrainwave() {
           )}
         </Panel>
 
-        <Panel title="Präzisions-Pitching & Umstimmung (432 Hz / Frei)" icon="sliders" tone="text-amber" term="tuning_432">
+        <Panel title={tr("Präzisions-Pitching & Umstimmung (432 Hz / Frei)")} icon="sliders" tone="text-amber" term="tuning_432">
           <div className="p-3.5 grid gap-3.5">
             {/* Presets */}
             <div>
-              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">Stimmungs-Presets</div>
+              <div className="text-[10px] uppercase tracking-[0.12em] text-mut mb-1.5">{tr("Stimmungs-Presets")}</div>
               <div className="flex flex-wrap gap-1.5">
                 {TUNING_PRESETS.map((p) => (
                   <button key={p.id} type="button" onClick={() => setTargetA4Hz(p.a4Hz)}
@@ -229,7 +228,7 @@ export default function TuningBrainwave() {
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="bg-panel2 border border-line rounded-md p-2.5 grid gap-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-mut"><Term id="concert_pitch">Ausgangs-A4</Term></span>
+                  <span className="text-mut"><Term id="concert_pitch">{tr("Ausgangs-A4")}</Term></span>
                   <button type="button" onClick={() => setUseDetectedSource(!useDetectedSource)}
                     className="text-[10px] text-teal hover:underline">
                     {useDetectedSource ? "Auto-Messung aktiv" : "Manuell"}
@@ -241,25 +240,25 @@ export default function TuningBrainwave() {
                     disabled={useDetectedSource && !!tu && tu.confidence >= 0.2}
                     onChange={(e) => { setUseDetectedSource(false); setManualSourceHz(parseFloat(e.target.value) || 440); }}
                     className="num bg-bg border border-line2 rounded px-2 h-8 w-28 text-[13px] text-ink disabled:opacity-60" />
-                  <span className="text-[11px] text-mut">Hz</span>
+                  <span className="text-[11px] text-mut">{tr("Hz")}</span>
                 </div>
               </div>
 
               <div className="bg-panel2 border border-line rounded-md p-2.5 grid gap-1.5">
-                <span className="text-[11px] text-amber"><Term id="tuning_432">Ziel-Kammerton A4</Term> (0,01 Hz)</span>
+                <span className="text-[11px] text-amber"><Term id="tuning_432">{tr("Ziel-Kammerton A4")}</Term> {tr("(0,01 Hz)")}</span>
                 <div className="flex items-center gap-1.5">
                   <input type="number" step={0.01} min={380} max={480}
                     value={Number(targetA4Hz.toFixed(2))}
                     onChange={(e) => setTargetA4Hz(Math.min(480, Math.max(380, parseFloat(e.target.value) || 432)))}
                     className="num bg-bg border border-amber2 rounded px-2 h-8 w-28 text-[13px] text-amber font-semibold" />
-                  <span className="text-[11px] text-mut">Hz</span>
+                  <span className="text-[11px] text-mut">{tr("Hz")}</span>
                 </div>
               </div>
             </div>
 
             {/* Feineinstellung über Cent-Fader */}
             <Fader
-              label="Direkte Fein-Verschiebung"
+              label={tr("Direkte Fein-Verschiebung")}
               term="cent"
               value={deltaCents}
               min={-150}
@@ -273,8 +272,7 @@ export default function TuningBrainwave() {
 
             {/* Verfahren */}
             <div className="grid gap-1.5">
-              <span className="text-[11px] text-mut">
-                DSP-Verfahren (<Term id="varispeed_sinc">Vari-Speed</Term> vs. <Term id="tempo_lock_wsola">Tempo-Lock</Term>)
+              <span className="text-[11px] text-mut"> {tr("DSP-Verfahren (")}<Term id="varispeed_sinc">{tr("Vari-Speed")}</Term> vs. <Term id="tempo_lock_wsola">{tr("Tempo-Lock")}</Term>)
               </span>
               <Segmented value={pitchMode} onChange={setPitchMode} options={[
                 { id: "varispeed", label: "Vari-Speed (64-Tap Sinc · Studio-Reinstform)" },
@@ -285,17 +283,17 @@ export default function TuningBrainwave() {
             {/* Mathematische Zusammenfassung */}
             <div className="grid grid-cols-3 gap-2 num text-[11px] bg-bg border border-line rounded-md p-2.5">
               <div>
-                <div className="text-[9.5px] text-dim uppercase">Exakter Faktor</div>
+                <div className="text-[9.5px] text-dim uppercase">{tr("Exakter Faktor")}</div>
                 <div className="text-ink font-semibold">{ratio.toFixed(6)}×</div>
               </div>
               <div>
-                <div className="text-[9.5px] text-dim uppercase"><Term id="cent">Versatz</Term></div>
+                <div className="text-[9.5px] text-dim uppercase"><Term id="cent">{tr("Versatz")}</Term></div>
                 <div className={deltaCents < 0 ? "text-teal font-semibold" : "text-amber font-semibold"}>
                   {deltaCents >= 0 ? "+" : ""}{deltaCents.toFixed(3)} ct
                 </div>
               </div>
               <div>
-                <div className="text-[9.5px] text-dim uppercase">Neue Dauer</div>
+                <div className="text-[9.5px] text-dim uppercase">{tr("Neue Dauer")}</div>
                 <div className="text-ink font-semibold">{t ? fmtTime(newDur) : "–"}</div>
               </div>
             </div>
@@ -306,13 +304,10 @@ export default function TuningBrainwave() {
                 <Icon name="tune" size={14} /> Track präzise auf {targetA4Hz.toFixed(2)} Hz stimmen
               </Btn>
               <Btn kind="blue" onClick={() => setPage("playlist")}>
-                <Icon name="list" size={13} /> Ganze Playlist auf 432 Hz →
-              </Btn>
+                <Icon name="list" size={13} /> {tr("Ganze Playlist auf 432 Hz →")} </Btn>
             </div>
 
-            <Hint>
-              Bei 440 → 432 Hz (−31,767 ct) ist <Term id="varispeed_sinc">Vari-Speed Sinc</Term> mathematisch artefaktfrei und im Mastering erste Wahl
-              (Tempo sinkt nur um 1,82 %). Für DJ-Sets mit festem Raster wähle <Term id="tempo_lock_wsola">Tempo-Lock (WSOLA)</Term>.
+            <Hint> {tr("Bei 440 → 432 Hz (−31,767 ct) ist")} <Term id="varispeed_sinc">{tr("Vari-Speed Sinc")}</Term> {tr("mathematisch artefaktfrei und im Mastering erste Wahl (Tempo sinkt nur um 1,82 %). Für DJ-Sets mit festem Raster wähle")} <Term id="tempo_lock_wsola">{tr("Tempo-Lock (WSOLA)")}</Term>.
               Das Original bleibt immer unangetastet.
             </Hint>
           </div>
@@ -322,19 +317,17 @@ export default function TuningBrainwave() {
       {/* ============================================================ */}
       {/* TEIL 2: Isochrone Töne, Binaurale Beats & Hemi-Sync          */}
       {/* ============================================================ */}
-      <Panel title="Isochrone Töne, Binaurale Beats & Hemi-Sync Studio" icon="brain" tone="text-amber" term="hemisync"
+      <Panel title={tr("Isochrone Töne, Binaurale Beats & Hemi-Sync Studio")} icon="brain" tone="text-amber" term="hemisync"
         right={
           <div className="flex items-center gap-2">
-            <Btn kind="ghost" onClick={coupleHarmonic} title="Stimmt alle Trägerfrequenzen exakt auf die Tonart und den Kammerton des geladenen Tracks ab">
-              <Icon name="note" size={12} /> Harmonisch an Track koppeln
-            </Btn>
+            <Btn kind="ghost" onClick={coupleHarmonic} title={tr("Stimmt alle Trägerfrequenzen exakt auf die Tonart und den Kammerton des geladenen Tracks ab")}>
+              <Icon name="note" size={12} /> {tr("Harmonisch an Track koppeln")} </Btn>
           </div>
         }>
         <div className="p-3.5 grid gap-4">
           {/* Presets */}
           <div className="grid gap-1.5">
-            <div className="text-[10px] uppercase tracking-[0.12em] text-mut">
-              Schnell-Presets (<Term id="isochronic">Isochron</Term> · <Term id="binaural">Binaural</Term> · <Term id="hemisync">Hemi-Sync</Term>)
+            <div className="text-[10px] uppercase tracking-[0.12em] text-mut"> {tr("Schnell-Presets (")}<Term id="isochronic">{tr("Isochron")}</Term> · <Term id="binaural">{tr("Binaural")}</Term> · <Term id="hemisync">{tr("Hemi-Sync")}</Term>)
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {BRAINWAVE_PRESETS.map((pr) => (
@@ -359,10 +352,10 @@ export default function TuningBrainwave() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] uppercase tracking-[0.12em] text-mut">Aktive Synthese-Ebenen ({layers.length})</span>
               <div className="ml-auto flex flex-wrap gap-1.5">
-                <Btn onClick={() => addLayer("isochronic")}><Icon name="plus" size={12} /> <Term id="isochronic" underline={false}>Isochron</Term></Btn>
-                <Btn onClick={() => addLayer("binaural")}><Icon name="plus" size={12} /> <Term id="binaural" underline={false}>Binaural</Term></Btn>
-                <Btn onClick={() => addLayer("pink")}><Icon name="plus" size={12} /> <Term id="pink_brown_noise" underline={false}>Rosa Rauschen</Term></Btn>
-                <Btn onClick={() => addLayer("brown")}><Icon name="plus" size={12} /> Braunes Rauschen</Btn>
+                <Btn onClick={() => addLayer("isochronic")}><Icon name="plus" size={12} /> <Term id="isochronic" underline={false}>{tr("Isochron")}</Term></Btn>
+                <Btn onClick={() => addLayer("binaural")}><Icon name="plus" size={12} /> <Term id="binaural" underline={false}>{tr("Binaural")}</Term></Btn>
+                <Btn onClick={() => addLayer("pink")}><Icon name="plus" size={12} /> <Term id="pink_brown_noise" underline={false}>{tr("Rosa Rauschen")}</Term></Btn>
+                <Btn onClick={() => addLayer("brown")}><Icon name="plus" size={12} /> {tr("Braunes Rauschen")}</Btn>
               </div>
             </div>
 
@@ -377,8 +370,8 @@ export default function TuningBrainwave() {
                         <span className="font-display text-[11.5px] font-semibold uppercase tracking-wider text-ink">{layer.label}</span>
                       </button>
                       <span className="num text-[10px] px-1.5 py-px rounded bg-panel3 border border-line text-mut">
-                        {layer.kind === "binaural" ? <Term id="binaural">Binaural</Term>
-                          : layer.kind === "isochronic" ? <Term id="isochronic">Isochron</Term>
+                        {layer.kind === "binaural" ? <Term id="binaural">{tr("Binaural")}</Term>
+                          : layer.kind === "isochronic" ? <Term id="isochronic">{tr("Isochron")}</Term>
                           : <Term id="pink_brown_noise">{layer.kind === "pink" ? "Rosa Rauschen" : "Braunes Rauschen"}</Term>}
                       </span>
                       {!isNoise && (
@@ -388,7 +381,7 @@ export default function TuningBrainwave() {
                             : `${layer.carrierHz.toFixed(1)} Hz · Puls ${layer.beatStartHz.toFixed(2)}→${layer.beatEndHz.toFixed(2)} Hz`}
                         </span>
                       )}
-                      <button type="button" onClick={() => removeLayer(layer.id)} title="Ebene entfernen" className="ml-auto text-dim hover:text-rd">
+                      <button type="button" onClick={() => removeLayer(layer.id)} title={tr("Ebene entfernen")} className="ml-auto text-dim hover:text-rd">
                         <Icon name="trash" size={13} />
                       </button>
                     </div>
@@ -396,29 +389,29 @@ export default function TuningBrainwave() {
                     <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       {!isNoise && (
                         <>
-                          <Fader label="Trägerfrequenz" term="carrier_freq" value={layer.carrierHz} min={60} max={600} step={0.5} unit=" Hz"
+                          <Fader label={tr("Trägerfrequenz")} term="carrier_freq" value={layer.carrierHz} min={60} max={600} step={0.5} unit={tr("Hz")}
                             onChange={(v) => updateLayer(layer.id, { carrierHz: v })} disabled={!layer.on} />
-                          <Fader label="Beat-Start" term="beat_freq" value={layer.beatStartHz} min={0.5} max={45} step={0.1} unit=" Hz"
+                          <Fader label={tr("Beat-Start")} term="beat_freq" value={layer.beatStartHz} min={0.5} max={45} step={0.1} unit={tr("Hz")}
                             onChange={(v) => updateLayer(layer.id, { beatStartHz: v })} disabled={!layer.on} accent />
-                          <Fader label="Beat-Ende (Rampe)" term="beat_freq" value={layer.beatEndHz} min={0.5} max={45} step={0.1} unit=" Hz"
+                          <Fader label={tr("Beat-Ende (Rampe)")} term="beat_freq" value={layer.beatEndHz} min={0.5} max={45} step={0.1} unit={tr("Hz")}
                             onChange={(v) => updateLayer(layer.id, { beatEndHz: v })} disabled={!layer.on} />
                         </>
                       )}
-                      <Fader label="Ebenen-Pegel" value={layer.gainDb} min={-36} max={0} step={0.5} unit=" dB"
+                      <Fader label={tr("Ebenen-Pegel")} value={layer.gainDb} min={-36} max={0} step={0.5} unit={tr("dB")}
                         onChange={(v) => updateLayer(layer.id, { gainDb: v })} disabled={!layer.on} />
                     </div>
 
                     {layer.kind === "isochronic" && (
                       <div className="mt-2.5 pt-2.5 border-t border-line/60 grid sm:grid-cols-2 gap-3 items-center">
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-mut">Pulsform:</span>
+                          <span className="text-[11px] text-mut">{tr("Pulsform:")}</span>
                           <Segmented small value={layer.isoShape} onChange={(v) => updateLayer(layer.id, { isoShape: v as IsoShape })} options={[
                             { id: "smooth", label: "Weich (Raised-Cos)" },
                             { id: "trapezoid", label: "Scharf (Trapez)" },
                             { id: "sine", label: "Sinus-AM" },
                           ]} />
                         </div>
-                        <Fader label="Tastgrad (Duty Cycle)" term="duty_cycle" value={layer.dutyCycle * 100} min={20} max={80} step={1} unit=" %"
+                        <Fader label={tr("Tastgrad (Duty Cycle)")} term="duty_cycle" value={layer.dutyCycle * 100} min={20} max={80} step={1} unit=" %"
                           onChange={(v) => updateLayer(layer.id, { dutyCycle: v / 100 })} disabled={!layer.on} />
                       </div>
                     )}
@@ -431,33 +424,27 @@ export default function TuningBrainwave() {
           {/* Zwei Ausgabemodi: Stand-Alone vs. Track-Integration */}
           <div className="grid lg:grid-cols-2 gap-4 pt-2 border-t border-line">
             <div className="bg-panel2 border border-line rounded-md p-3.5 grid gap-3 content-start">
-              <div className="font-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-teal">
-                1. Eigenständig erzeugen & anhören / exportieren
-              </div>
+              <div className="font-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-teal"> {tr("1. Eigenständig erzeugen & anhören / exportieren")} </div>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="text-[11px] text-mut flex items-center gap-1.5">
-                  Dauer (s):
-                  <input type="number" min={5} max={1800} step={5} value={standaloneDur}
+                <label className="text-[11px] text-mut flex items-center gap-1.5"> {tr("Dauer (s):")} <input type="number" min={5} max={1800} step={5} value={standaloneDur}
                     onChange={(e) => setStandaloneDur(Math.min(1800, Math.max(5, parseInt(e.target.value) || 30)))}
                     className="num bg-bg border border-line2 rounded px-2 h-8 w-20 text-ink" />
                 </label>
                 <select value={standaloneBits} onChange={(e) => setStandaloneBits(parseInt(e.target.value) as 16 | 24 | 32)}
                   className="num bg-bg border border-line2 rounded px-2 h-8 text-[12px]">
-                  <option value={16}>WAV 16-bit</option>
-                  <option value={24}>WAV 24-bit</option>
-                  <option value={32}>WAV 32-bit Float</option>
+                  <option value={16}>{tr("WAV 16-bit")}</option>
+                  <option value={24}>{tr("WAV 24-bit")}</option>
+                  <option value={32}>{tr("WAV 32-bit Float")}</option>
                 </select>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Btn kind="blue" onClick={() => previewBrainwave(Math.min(standaloneDur, 60))}>
-                  <Icon name="play" size={13} /> Vorschau abspielen
-                </Btn>
+                  <Icon name="play" size={13} /> {tr("Vorschau abspielen")} </Btn>
                 {app.playing && app.variant === "brainwave" && (
-                  <Btn onClick={stopPlayback}><Icon name="stop" size={13} /> Stopp</Btn>
+                  <Btn onClick={stopPlayback}><Icon name="stop" size={13} /> {tr("Stopp")}</Btn>
                 )}
                 <Btn onClick={() => exportBrainwaveWav(standaloneDur, standaloneBits)}>
-                  <Icon name="download" size={13} /> Als WAV exportieren
-                </Btn>
+                  <Icon name="download" size={13} /> {tr("Als WAV exportieren")} </Btn>
               </div>
               {app.brainwavePreviewPeaks && (
                 <WaveformCanvas peaks={app.brainwavePreviewPeaks} playhead={0} height={62} color="#3bd6c6" />
@@ -465,30 +452,23 @@ export default function TuningBrainwave() {
             </div>
 
             <div className="bg-panel2 border border-line rounded-md p-3.5 grid gap-3 content-start">
-              <div className="font-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-amber">
-                2. In geladenen Musik-Track integrieren (einmischen)
-              </div>
-              <Fader label="Mischpegel unter dem Musik-Track" value={app.brainwaveMixDb} min={-36} max={-3} step={0.5} unit=" dB" accent
+              <div className="font-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-amber"> {tr("2. In geladenen Musik-Track integrieren (einmischen)")} </div>
+              <Fader label={tr("Mischpegel unter dem Musik-Track")} value={app.brainwaveMixDb} min={-36} max={-3} step={0.5} unit={tr("dB")} accent
                 onChange={(v) => setBrainwaveMix(v, app.brainwaveFadeSec)} />
-              <Fader label="Sanftes Ein-/Ausblenden" value={app.brainwaveFadeSec} min={0.2} max={15} step={0.2} unit=" s"
+              <Fader label={tr("Sanftes Ein-/Ausblenden")} value={app.brainwaveFadeSec} min={0.2} max={15} step={0.2} unit=" s"
                 onChange={(v) => setBrainwaveMix(app.brainwaveMixDb, v)} />
               <div className="flex flex-wrap items-center gap-2">
                 <Btn kind="primary" disabled={!t || app.busy.active} onClick={() => void applyBrainwaveToTrack()}>
-                  <Icon name="zap" size={14} /> In Track einmischen
-                </Btn>
-                {!t && <span className="text-[11px] text-dim">Zuerst im Studio einen Track laden.</span>}
+                  <Icon name="zap" size={14} /> {tr("In Track einmischen")} </Btn>
+                {!t && <span className="text-[11px] text-dim">{tr("Zuerst im Studio einen Track laden.")}</span>}
               </div>
               <p className="text-[10.5px] text-dim leading-relaxed">
-                Empfehlung: −18 bis −24 dB für unauffällige Einbettung; danach normal im <Term id="rule_engine">Mastering</Term> weiterverarbeiten.
-                Bei <Term id="binaural">Binauralen Beats</Term> sinkt naturbedingt die <Term id="correlation">Stereo-Korrelation</Term> – nutze <Term id="isochronic">Isochrone Töne</Term> für 100 % Mono-Kompatibilität.
-              </p>
+                Empfehlung: −18 bis −24 dB für unauffällige Einbettung; danach normal im <Term id="rule_engine">{tr("Mastering")}</Term> {tr("weiterverarbeiten. Bei")} <Term id="binaural">{tr("Binauralen Beats")}</Term> {tr("sinkt naturbedingt die")} <Term id="correlation">{tr("Stereo-Korrelation")}</Term> {tr("– nutze")} <Term id="isochronic">{tr("Isochrone Töne")}</Term> {tr("für 100 % Mono-Kompatibilität.")} </p>
             </div>
           </div>
 
           <Hint>
-            <Tip title="Open-Source-Inspiration (SBaGen & Gnaural)" short="Unsere Engine überträgt das Mehrschicht- und Frequenzrampen-Prinzip von SBaGen (GPL-2.0) und Gnaural (GPL-2.0) in eine eigenständige, lizenzfreie Browser-DSP." detail="Es wird kein GPL-Quellcode übernommen. Alle Generatoren rechnen phasenkontinuierlich in 32-bit Float lokal im Browser.">
-              Open-Source-Basis (SBaGen / Gnaural / Hemi-Sync)
-            </Tip>
+            <Tip title={tr("Open-Source-Inspiration (SBaGen & Gnaural)")} short="Unsere Engine überträgt das Mehrschicht- und Frequenzrampen-Prinzip von SBaGen (GPL-2.0) und Gnaural (GPL-2.0) in eine eigenständige, lizenzfreie Browser-DSP." detail={tr("Es wird kein GPL-Quellcode übernommen. Alle Generatoren rechnen phasenkontinuierlich in 32-bit Float lokal im Browser.")}> {tr("Open-Source-Basis (SBaGen / Gnaural / Hemi-Sync)")} </Tip>
             {" "}– Sachlicher Hinweis: Isochrone Töne, Binaurale Beats und Hemi-Sync sind akustische Stimulationsverfahren und ersetzen keine medizinische Behandlung.
           </Hint>
         </div>

@@ -2,8 +2,18 @@
  * Zentraler App-Store (useSyncExternalStore) + Orchestrierung des Datenflusses:
  * Import → Dekodierung → Analyse → Befunde → Regel-Engine → DSP → Re-Analyse → QA → Export.
  */
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { analyzeAudio, computeWavePeaks, type Analysis } from "./audio/analysis";
+import {
+  beatJump, cueStorageKey, deleteCue, loopAt, nextFreeSlot, parseCues, phraseJump,
+  serializeCues, setCue, setLoopIn, setLoopOut, updateCue,
+  type BeatGrid, type CueColor, type CuePoint, type LoopRange,
+} from "./audio/cueGrid";
+import {
+  chainGainStages, chainGainTotalDb, clippingReport,
+  normalizationGainDb, sanitizeChain, TRANSPARENT_CHAIN,
+  type ClippingReport, type GainStage,
+} from "./audio/gainStaging";
 import { BRAINWAVE_PRESETS, mixBrainwaveIntoTrack, synthesizeBrainwave, type BrainwaveLayer } from "./audio/brainwave";
 import { generateDemoTrack, type DemoVariant } from "./audio/demo";
 import { creativeSynth, loopStation, type LoopSlotSnapshot } from "./audio/creative";
@@ -18,9 +28,13 @@ import {
   recordUserMixPref, resetUserMixPrefs, type DramaturgyArcId, type MixPersonalityId,
   type ParsedMeta, type UserMixPreferences,
 } from "./audio/intelligence";
+import { readId3Tags } from "./audio/id3";
+import { cueRouter } from "./audio/outputs";
+import { tr } from "@/i18n";
 import { LiveDjPlayer, type DeckEqState, type DeckId, type LiveDjSnapshot, type RepeatMode } from "./audio/liveDj";
+import { camelotDistance, parseCamelotCode, type TransitionRecipe, type TransitionType } from "./audio/djmix";
 import { masterBus, type PartySafeState, type RecordedSession } from "./audio/masterBus";
-import { analyzeMusic, type MusicAnalysis } from "./audio/music";
+import { analyzeMusic, deriveAutoCues, type MusicAnalysis } from "./audio/music";
 import {
   detectSilenceBounds, getPlatformPreset, trimSilenceChannels, type PlatformId,
 } from "./audio/platforms";
@@ -30,12 +44,30 @@ import {
   RACK_STAGE_LABELS, runDecisionEngine,
   type ChainSettings, type Decision, type Finding, type ProfileId, type QaCheck, type RackStageId, type RefMatchOptions,
 } from "./audio/rules";
-import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
+import {
+  decodeAudioFile, getAudioContext, onAudioContextStatus, resumeAudioContext, setAudioSuspendGate,
+  Player, renderExport, runMastering, downloadBlob, downloadText,
+  type AudioContextStateName, type ExportOptions, type VariantId,
+} from "./audio/render";
+import {
+  addSongCue, buildSongFromTrack, fileSourceRef, removeSongCue, songIdFor, validateSong,
+  updateSongMeta, setSongAnalysis, rememberSongTab, tabForSong,
+  type SongContext, type SongContextTab, type SongObject, restoreSongSnapshot, snapshotSong,
+} from "./songLibrary";
+import { sectionConfidence } from "./audio/deckFeatures";
+import { applyAttempt } from "./learning/engine";
+import type { LearningState } from "./learning/types";
+import { exerciseById } from "./learning/catalog";
+import { recordSongLearning } from "./songLibrary";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
-import { encodeWav } from "./audio/wav";
+import { buildMasterStatus, copyForProcessing, prepareLibraryTransfer } from "./libraryAsset";
+import { ditherRngFor, encodeWav } from "./audio/wav";
+import { splitStems, STEM_DEFS, type StemId } from "./audio/stems";
+import { saveAudioToOpfs } from "./opfsAudio";
 import {
-  idb, loadPresets, loadSettings, savePresets, saveSettings,
+  idb, isProfileId, loadPresets, loadSettings, parsePresetSettings,
+  savePresets, saveSettings,
   type AppSettings, type PresetEntry, type StoredAudio, type StoredPartySession, type StoredProject,
 } from "./storage";
 import { THEMES } from "@/ui/theme";
@@ -50,6 +82,12 @@ export interface TrackState {
   music: MusicAnalysis | null;
   tuning: TuningAnalysis | null;
   findings: Finding[];
+  /** Gemeinsame Asset-ID: identisch mit der ID in der zentralen Musikbibliothek. */
+  assetId: string | null;
+  /** Herkunft des Materials – macht den Datenfluss nachvollziehbar. */
+  sourceKind: "import" | "library" | "demo" | "loop" | "recording";
+  /** Anzeigename der Herkunft (z. B. „Musikbibliothek“). */
+  sourceLabel: string;
 }
 
 export interface MasterState {
@@ -62,6 +100,12 @@ export interface MasterState {
   grCurveComp: Float32Array; grCurveLim: Float32Array; grStep: number;
   decisions: Decision[];
   renderedAt: number;
+  /** Tatsächlich angewandte Auto-Normalisierung in dB (0 = keine). Nie in der Kette gespeichert. */
+  normalizationDb: number;
+  /** Bewertung von Clipping/True-Peak des gerenderten Masters. */
+  clipping: ClippingReport;
+  /** Sichtbare Gain-Stufen des Rendervorgangs (inkl. Auto-Normalisierung). */
+  gainStages: GainStage[];
 }
 
 export type MasterTuningMode = "original" | "432" | "440" | "528" | "custom";
@@ -87,8 +131,31 @@ export interface MasterVersion {
   lufs: number;
   truePeakDb: number;
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
+  /** Asset-ID des Bibliothekstitels (null bei reinem Studio-Import). */
+  assetId: string | null;
+  normalizationDb: number;
   snapshot: MasterState;
 }
+
+/** Zwei getrennte, ehrliche Zerlegungen. Sie werden NIE gemeinsam summiert. */
+export type StemMixMode = "bands" | "ms";
+
+export interface StemMixState {
+  mode: StemMixMode;
+  gainDb: Record<StemId, number>;
+  mute: Record<StemId, boolean>;
+}
+
+export const STEM_MIX_DEFAULT: StemMixState = {
+  mode: "bands",
+  gainDb: { bass: 0, mid: 0, high: 0, center: 0, side: 0 },
+  mute: { bass: false, mid: false, high: false, center: false, side: false },
+};
+
+export const STEM_MIX_IDS: Record<StemMixMode, StemId[]> = {
+  bands: ["bass", "mid", "high"],
+  ms: ["center", "side"],
+};
 
 export interface OneClickImproveState {
   open: boolean;
@@ -103,7 +170,7 @@ export interface OneClickImproveState {
   qaStatus: "PASS" | "WARNUNG" | "FAIL";
 }
 
-export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe";
+export type PageId = "studio" | "analyse" | "musik" | "tuning" | "mastering" | "referenz" | "playlist" | "presets" | "projekte" | "einstellungen" | "hilfe" | "capture" | "creative" | "jam" | "ueben" | "academy" | "roll";
 
 export interface AppState {
   experienceMode: ExperienceMode;
@@ -129,7 +196,10 @@ export interface AppState {
   lastRecording: RecordedSession | null;
   partySessions: StoredPartySession[];
   improveFlow: OneClickImproveState | null;
+  /** Externer Audio-Capture läuft (globaler Aufnahme-Indikator, EAI). */
+  eaiRecording: { startedAt: number } | null;
   masterVersions: MasterVersion[];
+  stemMix: StemMixState;
   activeMasterVersionId: string | null;
   page: PageId;
   track: TrackState | null;
@@ -152,6 +222,18 @@ export interface AppState {
   brainwavePreviewPeaks: { min: Float32Array; max: Float32Array } | null;
   brainwavePreviewDur: number;
   playlist: PlaylistTrack[];
+  /** Phase 1: persistente Audio-Song-Bibliothek (Store „songs“). */
+  songs: SongObject[];
+  /** P2: kontextuelle Navigation – aktiver Song + Tab (sessionlokal). */
+  songContext: SongContext;
+  /** P5 Academy: Fortschritt je Übung (eine Quelle, IDB v7). */
+  learningState: LearningState;
+  /** Konsolidierung: gespeicherte Übergangsobjekte (IDB v8, eine Quelle). */
+  transitions: TransitionRecipe[];
+  /** Letzte Scores je Übung (max. 10) für adaptiveNextLevel. */
+  learningHistory: Record<string, number[]>;
+  /** P2: zuletzt gewählter Tab je Song (Wiederherstellung beim Zurückkehren). */
+  songTabs: Record<string, SongContextTab>;
   mixConfig: PlaylistMixConfig;
   mixResult: (MixRenderResult & { peaks: { min: Float32Array; max: Float32Array } }) | null;
   dj: LiveDjSnapshot;
@@ -166,6 +248,21 @@ export interface AppState {
   monoMonitor: boolean;
   masterVolume: number;
   selectedSection: number;
+  /** Ist der Kopfhörer-Cue-Weg aktiv (zweites Ausgabegerät oder Split-Cue)? */
+  cueEnabled: boolean;
+  /** Split-Cue aktiv: Master links, Cue rechts (ein Stereo-Ausgang). */
+  splitCue: boolean;
+  /** Hot-/Memory-Cues je Deck (pro Track gespeichert). */
+  deckCues: Record<DeckId, CuePoint[]>;
+  /** Beatgrid je Deck (aus Analyse abgeleitet oder manuell gesetzt). */
+  deckGrids: Record<DeckId, BeatGrid | null>;
+  /** Aktiver manueller Loop je Deck. */
+  deckLoops: Record<DeckId, LoopRange | null>;
+  /**
+   * Zustand des gemeinsamen AudioContext (Browser kann ihn jederzeit anhalten:
+   * Autoplay, Hintergrund-Tab, Standby, Gerätewechsel). `unknown` = noch keiner gebaut.
+   */
+  audioContextState: AudioContextStateName;
 }
 
 export const player = new Player();
@@ -174,7 +271,7 @@ export const liveDj = new LiveDjPlayer();
 let toastId = 1;
 let playlistUndoStack: PlaylistTrack[][] = [];
 let playlistRedoStack: PlaylistTrack[][] = [];
-let sleepInterval: number | null = null;
+let sleepInterval: ReturnType<typeof setInterval> | null = null;
 
 let state: AppState = {
   experienceMode: "party",
@@ -200,7 +297,9 @@ let state: AppState = {
   lastRecording: null,
   partySessions: [],
   improveFlow: null,
+  eaiRecording: null,
   masterVersions: [],
+  stemMix: STEM_MIX_DEFAULT,
   activeMasterVersionId: null,
   page: "studio",
   track: null, analyzing: false,
@@ -211,8 +310,9 @@ let state: AppState = {
   masterTargetHz: 432.0,
   masterPitchMode: "varispeed",
   masterTrimSilence: false,
-  profile: "neutral", intensity: 70,
-  chain: runDecisionEngine("neutral", 70, emptyCtx()).settings,
+  profile: (loadSettings().masterProfile ?? "neutral") as ProfileId,
+  intensity: loadSettings().masterIntensity ?? 70,
+  chain: loadSettings().masterChain ?? runDecisionEngine("neutral", 70, emptyCtx()).settings,
   refOptions: { matchFreq: true, matchLoudness: false, matchStereo: false, maxEqDb: 3, maxGainDb: 6 },
   brainwaveLayers: JSON.parse(JSON.stringify(BRAINWAVE_PRESETS[0].layers)),
   brainwaveMixDb: -18,
@@ -220,6 +320,12 @@ let state: AppState = {
   brainwavePreviewPeaks: null,
   brainwavePreviewDur: 0,
   playlist: [],
+  songs: [],
+  songContext: { songId: null, tab: "uebersicht" },
+  learningState: { progress: {} },
+  learningHistory: {},
+  transitions: [],
+  songTabs: {},
   mixConfig: { ...DEFAULT_MIX_CONFIG },
   mixResult: null,
   dj: liveDj.getSnapshot(),
@@ -231,6 +337,12 @@ let state: AppState = {
   playing: false, variant: "original", matchLoudness: true,
   monoMonitor: false, masterVolume: 0.9,
   selectedSection: -1,
+  cueEnabled: false,
+  splitCue: false,
+  deckCues: { A: [], B: [] },
+  deckGrids: { A: null, B: null },
+  deckLoops: { A: null, B: null },
+  audioContextState: "unknown",
 };
 
 function emptyCtx() {
@@ -274,8 +386,13 @@ player.onChange = () => {
 };
 liveDj.setCallbacks(
   () => {
-    state = { ...state, dj: liveDj.getSnapshot() };
+    const prev = state.dj;
+    const next = liveDj.getSnapshot();
+    state = { ...state, dj: next };
     emit();
+    /* Trackwechsel auf einem Deck: Cues/Beatgrid des neuen Titels nachladen. */
+    if (next.deckA.trackId !== prev.deckA.trackId) syncDeckMeta("A");
+    if (next.deckB.trackId !== prev.deckB.trackId) syncDeckMeta("B");
   },
   () => {
     if (player.playing) player.pause();
@@ -290,6 +407,44 @@ masterBus.setOnChange(() => {
   };
   emit();
 });
+
+/* ---------------- AudioContext-Status & Cue-Geräte ----------------
+ * Der Browser hält den Context bei Tab-Wechsel/Standby an. Vorher blieb die App
+ * stumm und behauptete weiter „läuft". Jetzt: Status im Store, Toast nur bei
+ * echten Übergängen, Wiederaufnahme als Aktion.
+ */
+let lastAudioState: AudioContextStateName = "unknown";
+onAudioContextStatus((st) => {
+  const prev = lastAudioState;
+  lastAudioState = st.state;
+  if (state.audioContextState !== st.state) set({ audioContextState: st.state });
+  // Kein Toast beim ersten Bauen (suspended vor der ersten Geste ist normal).
+  if (prev === "unknown") return;
+  if (st.state === "running" && (prev === "suspended" || prev === "interrupted")) {
+    toast(tr("Audio ist wieder aktiv."), "ok");
+  } else if (st.state === "suspended" || st.state === "interrupted") {
+    if (prev === "running") {
+      toast(tr("Audio wurde vom Browser angehalten – Wiedergabe pausiert. Klick auf „Audio wieder aufnehmen“."), "warn");
+    }
+  } else if (st.state === "closed") {
+    toast(tr("Audio-Ausgabe wurde geschlossen. Seite neu laden, um weiterzuarbeiten."), "err");
+  }
+});
+
+setAudioSuspendGate(() => state.recording || state.busy.active);
+
+cueRouter.onEvent = (e) => {
+  if (e.kind === "device-lost") {
+    // Einstellung bereinigen, damit die App nicht auf ein Geister-Gerät zeigt.
+    if (state.settings.cueOutputId) updateSettings({ cueOutputId: "" });
+    set({ cueEnabled: false });
+    toast(`${tr("Cue-Gerät entfernt:")} ${tr(e.message)}`, "warn");
+    return;
+  }
+  if (e.kind === "sink-failed") {
+    toast(`${tr("Cue-Routing fehlgeschlagen:")} ${e.message}`, "warn");
+  }
+};
 playground.setOnChange(() => {
   state = {
     ...state,
@@ -319,7 +474,154 @@ export function toast(msg: string, kind: Toast["kind"] = "ok"): void {
 }
 
 /* ---------------- Navigation ---------------- */
-export const setPage = (page: PageId): void => set({ page });
+/** Song-Snapshot speichern (P1.4) – mit History-Eintrag. */
+export function snapshotSongById(id: string, note?: string): void {
+  const song = state.songs.find((x) => x.id === id);
+  if (!song) return;
+  const next = snapshotSong(song, "user", note);
+  upsertSongLocal(next);
+  toast("Song-Snapshot gespeichert.");
+}
+
+/** Snapshot wiederherstellen (P1.4) – Original wird ersetzt, Snapshot-Liste bleibt. */
+export function restoreSongSnapshotById(id: string, index: number): boolean {
+  const song = state.songs.find((x) => x.id === id);
+  if (!song) return false;
+  const restored = restoreSongSnapshot(song, index);
+  if (!restored) return false;
+  upsertSongLocal(restored);
+  toast("Snapshot wiederhergestellt.");
+  return true;
+}
+
+/**
+ * Set-Analyse (P4.1): Energie-/BPM-/Harmonieverlauf aus ECHTEN Set-Daten
+ * (transitions[] + Playlist-Energie). Keine Simulation – nur gespeicherte Werte.
+ */
+export function getSetAnalysis(): {
+  transitions: number;
+  avgBpmDelta: number;
+  keyPath: string[];
+  avgKeyDistance: number | null;
+  energyPath: { name: string; energy: number }[];
+} | null {
+  const tr = state.transitions;
+  if (tr.length === 0 && state.playlist.length === 0) return null;
+  const avgBpmDelta = tr.length
+    ? tr.reduce((a, t) => a + Math.abs(t.bpmTo - t.bpmFrom), 0) / tr.length
+    : 0;
+  const keyPath: string[] = [];
+  for (const t of tr) {
+    if (t.keyFrom) keyPath.push(t.keyFrom);
+    if (t.keyTo) keyPath.push(t.keyTo);
+  }
+  const dists = tr.map((t) => t.keyDistance).filter((d): d is number => d != null);
+  const avgKeyDistance = dists.length ? dists.reduce((a, b) => a + b, 0) / dists.length : null;
+  const energyPath = state.playlist
+    .map((t) => ({ name: t.name, energy: t.energy ?? 0 }))
+    .filter((e) => e.energy > 0);
+  return { transitions: tr.length, avgBpmDelta, keyPath, avgKeyDistance, energyPath };
+}
+
+/** Set-Analyse als kompakte Toast-Zusammenfassung (echte Daten). */
+export function showSetAnalysis(): void {
+  const a = getSetAnalysis();
+  if (!a) {
+    toast("Noch keine Set-Daten – spiele einige Übergänge ein oder lade Tracks.");
+    return;
+  }
+  const parts = [`${a.transitions} Übergänge`];
+  if (a.transitions > 0) parts.push(`Ø BPM-Δ ${a.avgBpmDelta.toFixed(1)}`);
+  if (a.avgKeyDistance != null) parts.push(`Ø Camelot-Distanz ${a.avgKeyDistance.toFixed(1)}`);
+  if (a.energyPath.length > 0) {
+    const e = a.energyPath;
+    parts.push(`Energie ${e[0]?.energy.toFixed(2)} → ${e[e.length - 1]?.energy.toFixed(2)}`);
+  }
+  toast(`Set-Analyse: ${parts.join(" · ")}`);
+}
+
+/**
+ * Nächste Übungs-Empfehlung (P6.1, adaptiv): aus ECHTEM Lernstand
+ * (adaptiveNextLevel-Prinzip: letzte Scores bestimmen Stufe).
+ */
+export function recommendNextExercise(): { exerciseId: string; level: number; reason: string } | null {
+  const ids = Object.keys(state.learningState.progress ?? {});
+  if (ids.length === 0) return null;
+  let best: { exerciseId: string; level: number; reason: string } | null = null;
+  for (const id of ids) {
+    const rec = state.learningState.progress[id];
+    if (!rec) continue;
+    const hist = state.learningHistory[id] ?? [];
+    const recent = hist.slice(-5);
+    if (recent.length >= 3 && recent.reduce((a, b) => a + b, 0) / recent.length >= 80) {
+      return {
+        exerciseId: id,
+        level: Math.min(3, rec.level + 1),
+        reason: `Letzte ${recent.length} Versuche im Ø ≥ 80 % – nächste Stufe versuchen.`,
+      };
+    }
+    if (hist.length > 0 && hist[hist.length - 1] < 50 && !best) {
+      best = {
+        exerciseId: id,
+        level: Math.max(1, rec.level - 1),
+        reason: "Letzter Versuch unter 50 % – Stufe wiederholen.",
+      };
+    }
+  }
+  return best ?? { exerciseId: ids[0]!, level: state.learningState.progress[ids[0]!]?.level ?? 1, reason: "Weiter bei deiner aktuellen Stufe." };
+}
+
+/* ---------------- Transition-Templates (P4.2) ---------------- */
+const LS_TEMPLATES = "muscal.transitionTemplates.v1";
+export interface TransitionTemplate { name: string; durSec: number; type: string; savedAt: number; }
+
+export function getTransitionTemplates(): TransitionTemplate[] {
+  try {
+    const raw = localStorage.getItem(LS_TEMPLATES);
+    return raw ? (JSON.parse(raw) as TransitionTemplate[]) : [];
+  } catch { return []; }
+}
+
+/** Das zuletzt gespeicherte Übergangs-Rezept als benannte Vorlage sichern. */
+export function saveTransitionTemplate(name: string): boolean {
+  const last = state.transitions[0];
+  if (!last) { toast("Noch kein Übergang gespeichert – spiele zuerst einen ein.", "warn"); return false; }
+  const list = getTransitionTemplates().filter((t) => t.name !== name);
+  list.unshift({ name, durSec: last.durSec, type: last.type, savedAt: Date.now() });
+  localStorage.setItem(LS_TEMPLATES, JSON.stringify(list.slice(0, 20)));
+  toast(`Vorlage „${name}“ gespeichert (${last.durSec}s, ${last.type}).`);
+  return true;
+}
+
+/** Vorlage laden UND als echten Übergang starten (keine Attrappe). */
+export function startFromTransitionTemplate(name: string): boolean {
+  const t = getTransitionTemplates().find((x) => x.name === name);
+  if (!t) return false;
+  djStartLiveTransitionNow(t.durSec, t.type as TransitionType);
+  toast(`Vorlage „${name}“: Übergang gestartet (${t.durSec}s, ${t.type}).`);
+  return true;
+}
+
+export function deleteTransitionTemplate(name: string): void {
+  localStorage.setItem(LS_TEMPLATES, JSON.stringify(getTransitionTemplates().filter((t) => t.name !== name)));
+}
+
+const PAGE_IDS: readonly PageId[] = ["studio", "analyse", "musik", "tuning", "mastering", "referenz", "playlist", "presets", "projekte", "einstellungen", "hilfe", "capture", "creative", "jam", "ueben", "academy", "roll"];
+
+/** URL-Hash (#/seite) auslesen – Grundlage für Back/Refresh/Deep-Links (P2.3). */
+export function pageFromHash(): PageId | null {
+  if (typeof location === "undefined") return null;
+  const raw = location.hash.replace(/^#\/?/, "");
+  return (PAGE_IDS as readonly string[]).includes(raw) ? (raw as PageId) : null;
+}
+
+export const setPage = (page: PageId): void => {
+  set({ page });
+  // Hash nachziehen (nur wenn abweichend, um Events zu vermeiden)
+  if (typeof location !== "undefined" && location.hash !== `#/${page}`) {
+    location.hash = `#/${page}`;
+  }
+};
 
 /* ---------------- Import & Analyse ---------------- */
 
@@ -338,25 +640,61 @@ export async function importFile(file: File): Promise<void> {
 
 export function loadDemoTrack(): void {
   const demo = generateDemoTrack(44100);
-  adoptSource(demo.name, 0, "WAV 32-bit Float (synthetisch)", 32, demo.channels, demo.sampleRate, demo.description);
+  adoptSource(demo.name, 0, "WAV 32-bit Float (synthetisch)", 32, demo.channels, demo.sampleRate, demo.description,
+    { sourceKind: "demo", sourceLabel: "Demo-Generator" });
   toast("Demo-Track erzeugt (100 BPM, A-Moll, deterministisch synthetisiert).");
 }
 
-function adoptSource(name: string, fileSize: number, container: string, bitDepth: number | null, channels: Float32Array[], sampleRate: number, note?: string): void {
+/**
+ * Analyse-Cache pro Asset-ID: Ein Bibliothekstitel, der bereits analysiert
+ * wurde, wird beim Öffnen im Studio nicht erneut dekodiert oder analysiert.
+ * Damit bleiben Analysewerte identisch und der Weg „Bibliothek → Mastering"
+ * benötigt keinen zweiten Import.
+ */
+interface CachedAnalysis {
+  analysis: Analysis; music: MusicAnalysis | null; tuning: TuningAnalysis | null; findings: Finding[];
+}
+const assetAnalysisCache = new Map<string, CachedAnalysis>();
+
+/** Gecachte Analyse zu einer Asset-ID (oder null). */
+export function getCachedAssetAnalysis(assetId: string): CachedAnalysis | null {
+  return assetAnalysisCache.get(assetId) ?? null;
+}
+
+export interface SourceOrigin {
+  assetId?: string | null;
+  sourceKind?: TrackState["sourceKind"];
+  sourceLabel?: string;
+  /** Bereits vorhandene Analyse (Bibliothek) – verhindert doppelte Analysearbeit. */
+  cached?: CachedAnalysis | null;
+}
+
+function adoptSource(
+  name: string, fileSize: number, container: string, bitDepth: number | null,
+  channels: Float32Array[], sampleRate: number, note?: string, origin?: SourceOrigin
+): void {
   player.stop();
   player.setVariantData("original", null, sampleRate, -240);
   player.setVariantData("master", null, sampleRate, -240);
+  const cached = origin?.cached ?? null;
   const track: TrackState = {
     name, fileSize, container, bitDepth, channels, sampleRate,
     rawOriginalChannels: channels.map((c) => new Float32Array(c)),
     processingTags: [],
     duration: channels[0].length / sampleRate,
     peaks: computeWavePeaks(channels, 1600),
-    analysis: null, music: null, tuning: null, findings: [],
+    analysis: cached?.analysis ?? null,
+    music: cached?.music ?? null,
+    tuning: cached?.tuning ?? null,
+    findings: cached?.findings ?? [],
+    assetId: origin?.assetId ?? null,
+    sourceKind: origin?.sourceKind ?? "import",
+    sourceLabel: origin?.sourceLabel ?? "Datei-Import",
   };
-  set({ track, master: null, masterVersions: [], activeMasterVersionId: null, analyzing: true, page: "studio", selectedSection: -1 });
-  player.setVariantData("original", channels, sampleRate, -240);
-  void analyzeCurrent(track, note);
+  set({ track, master: null, masterVersions: [], activeMasterVersionId: null, analyzing: !cached, page: "studio", selectedSection: -1 });
+  player.setVariantData("original", channels, sampleRate, cached?.analysis.integratedLufs ?? -240);
+  if (!cached) void analyzeCurrent(track, note);
+  else if (note) toast(note);
 }
 
 async function analyzeCurrent(track: TrackState, note?: string): Promise<void> {
@@ -379,6 +717,8 @@ async function analyzeCurrent(track: TrackState, note?: string): Promise<void> {
     }
     const findings = mixDiagnostics(analysis, music);
     set({ track: { ...state.track!, music, tuning, findings }, analyzing: false });
+    const assetId = state.track?.assetId;
+    if (assetId) assetAnalysisCache.set(assetId, { analysis, music, tuning, findings });
     player.setVariantData("original", track.channels, track.sampleRate, analysis.integratedLufs);
     if (note) toast(note);
     const pitchNote = tuning && tuning.confidence > 0.25 ? `, A4 ≈ ${tuning.detectedA4Hz.toFixed(2)} Hz` : "";
@@ -396,15 +736,18 @@ export function setProfile(p: Exclude<ProfileId, "custom">, intensity?: number):
   const inten = intensity ?? state.intensity;
   if (!state.track?.analysis) {
     set({ profile: p, intensity: inten, chain: runDecisionEngine(p, inten, emptyCtx()).settings });
+    persistMasterState();
     return;
   }
   const ctx = {
     analysis: state.track.analysis, music: state.track.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+    autoGain: state.settings.autoGain === true,
   };
   const { settings, decisions } = runDecisionEngine(p, inten, ctx);
   set({ profile: p, intensity: inten, chain: settings, master: null });
+  persistMasterState();
   void decisions; // Regeln werden beim Rendern erneut dokumentiert
 }
 
@@ -415,11 +758,13 @@ export function setIntensity(v: number): void {
 
 export function setChain(chain: ChainSettings): void {
   set({ chain, profile: "custom", master: null });
+  persistMasterState();
 }
 
 /** Teiländerung der Kette; markCustom=false behält das Profil bei (z. B. Modul-Reset). */
 export function patchChain(patch: Partial<ChainSettings>, markCustom: boolean): void {
   set({ chain: { ...state.chain, ...patch }, profile: markCustom ? "custom" : state.profile, master: null });
+  persistMasterState();
 }
 
 /** Modular Processing Rack: verschiebt eine DSP-Stufe in der echten Render-Reihenfolge. */
@@ -431,11 +776,13 @@ export function moveRackStage(stage: RackStageId, dir: -1 | 1): void {
   const next = [...order];
   [next[idx], next[target]] = [next[target], next[idx]];
   set({ chain: { ...state.chain, rackOrder: next }, master: null });
+  persistMasterState();
   toast(`Rack-Reihenfolge geändert: ${next.map((id) => RACK_STAGE_LABELS[id]).join(" → ")}${next[next.length - 1] !== "limiter" ? " (Achtung: Limiter nicht letzte Stufe!)" : ""}`);
 }
 
 export function resetRackOrder(): void {
   set({ chain: { ...state.chain, rackOrder: [...DEFAULT_RACK_ORDER] }, master: null });
+  persistMasterState();
   toast("Rack-Reihenfolge auf Standard zurückgesetzt (EQ → Compressor → Transient → Stereo → Limiter).");
 }
 
@@ -454,6 +801,7 @@ export function setPlatform(id: PlatformId): void {
   };
   saveSettings(nextSettings);
   set({ platformId: id, settings: nextSettings, master: null });
+  persistMasterState();
   if (state.profile !== "custom") {
     setProfile(preset.recommendedProfile, state.intensity);
   }
@@ -471,20 +819,33 @@ export function setMasterTuning(mode: MasterTuningMode, customHz?: number, pitch
     masterPitchMode: pitchMode ?? state.masterPitchMode,
     master: null,
   });
+  persistMasterState();
 }
 
 export function setMasterTrimSilence(on: boolean): void {
   set({ masterTrimSilence: on, master: null });
+  persistMasterState();
 }
 
 export async function startMastering(): Promise<void> {
   const t = state.track;
   if (!t?.analysis || state.busy.active) return;
+  if (!t.channels.some((c) => c.length > 0)) {
+    toast("Der Track enthält keine Audiodaten – Mastering abgebrochen.", "err");
+    return;
+  }
+  /* Quelle festhalten: Wenn der Nutzer während des Renderns den Track wechselt,
+   * darf das Ergebnis nicht am falschen Titel landen. */
+  const sourceAssetId = t.assetId ?? null;
+  const sourceName = t.name;
+  const stillSameSource = () =>
+    state.track?.assetId === sourceAssetId && state.track?.name === sourceName;
   const plat = getPlatformPreset(state.platformId);
   const ctx = {
     analysis: t.analysis, music: t.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+    autoGain: state.settings.autoGain === true,
   };
   // Regel-Engine (frisch, mit aktueller Intensität) – außer bei manueller Kette
   let chain = state.chain;
@@ -554,25 +915,31 @@ export async function startMastering(): Promise<void> {
     await new Promise((r) => setTimeout(r, 10));
     const analysis = analyzeAudio(rendered.channels, rendered.sampleRate);
 
-    // Auto-Normalisierung: 2. Durchlauf mit Output-Gain-Korrektur
-    let final = rendered, finalAnalysis = analysis, finalChain = chain;
-    const diff = state.settings.targetLufs - analysis.integratedLufs;
-    if (state.settings.autoNormalize && Math.abs(diff) > 0.75) {
-      const margin = state.settings.ceilingDb - analysis.truePeakDb;
-      const g = Math.max(-12, Math.min(12, Math.min(diff, margin)));
-      if (Math.abs(g) > 0.3) {
-        finalChain = { ...chain, outputGainDb: chain.outputGainDb + g };
-        decisions = [...decisions, {
-          ruleId: "NORM-01", title: "Loudness-Normalisierung (2. Durchlauf)", priority: 92, certainty: "sicher",
-          rationale: `Erster Durchlauf: ${analysis.integratedLufs.toFixed(1)} LUFS, Ziel ${state.settings.targetLufs.toFixed(1)} LUFS (Δ ${diff.toFixed(1)} LU), True-Peak-Reserve ${margin.toFixed(1)} dB.`,
-          action: `Output-Gain ${g >= 0 ? "+" : ""}${g.toFixed(2)} dB, erneutes Rendering.`,
-        }];
-        set({ chain: finalChain });
-        progress("Auto-Normalisierung: 2. Render-Durchlauf", 0.82);
-        const r2 = await runMastering(sourceChannels, t.sampleRate, finalChain, (p) => progress("2. Durchlauf", 0.82 + p.fraction * 0.1));
-        final = r2;
-        finalAnalysis = analyzeAudio(r2.channels, r2.sampleRate);
-      }
+    /* Auto-Normalisierung: nur wenn ausdrücklich eingeschaltet. Der Korrektur-Gain
+     * lebt ausschließlich im Rendering – die Nutzer-Kette bleibt unverändert,
+     * damit ein zweiter Mastering-Lauf nicht aufaddiert. */
+    let final = rendered, finalAnalysis = analysis, finalChain = chain, normalizationDb = 0;
+    const normGain = normalizationGainDb({
+      enabled: state.settings.autoNormalize === true,
+      integratedLufs: analysis.integratedLufs,
+      truePeakDb: analysis.truePeakDb,
+      targetLufs: state.settings.targetLufs,
+      ceilingDb: state.settings.ceilingDb,
+      maxDb: 12,
+      thresholdDb: 0.75,
+    });
+    if (normGain !== 0) {
+      finalChain = { ...chain, outputGainDb: Number((chain.outputGainDb + normGain).toFixed(3)) };
+      decisions = [...decisions, {
+        ruleId: "NORM-01", title: "Loudness-Angleichung (2. Durchlauf, temporär)", priority: 92, certainty: "sicher",
+        rationale: `Erster Durchlauf: ${analysis.integratedLufs.toFixed(1)} LUFS, Ziel ${state.settings.targetLufs.toFixed(1)} LUFS (Δ ${(state.settings.targetLufs - analysis.integratedLufs).toFixed(1)} LU), True-Peak-Reserve ${(state.settings.ceilingDb - analysis.truePeakDb).toFixed(1)} dB.`,
+        action: `Output-Gain ${normGain >= 0 ? "+" : ""}${normGain.toFixed(2)} dB nur für dieses Rendering – die Kette bleibt unverändert.`,
+      }];
+      progress("Loudness-Angleichung: 2. Render-Durchlauf", 0.82);
+      const r2 = await runMastering(sourceChannels, t.sampleRate, finalChain, (p) => progress("2. Durchlauf", 0.82 + p.fraction * 0.1));
+      final = r2;
+      finalAnalysis = analyzeAudio(r2.channels, r2.sampleRate);
+      normalizationDb = normGain;
     }
 
     let masterTuning: TuningAnalysis | null = null;
@@ -589,6 +956,22 @@ export async function startMastering(): Promise<void> {
       });
     }
 
+    const clipping = clippingReport(finalAnalysis, finalChain.limiter.ceilingDb);
+    const gainStages = chainGainStages(finalChain, normalizationDb);
+    const gainTotal = chainGainTotalDb(finalChain, normalizationDb);
+    decisions.push({
+      ruleId: "GAIN-STAGE", title: "Gain-Staging dieses Masters", priority: 89, certainty: "sicher",
+      rationale: `Aktive Pegel-Stufen: ${gainStages.filter((g) => g.active && Math.abs(g.db) > 0.001)
+        .map((g) => `${g.label} ${g.db >= 0 ? "+" : ""}${g.db.toFixed(2)} dB`).join(" · ") || "keine"}.`,
+      action: `Summe der Verstärkungen: ${gainTotal >= 0 ? "+" : ""}${gainTotal.toFixed(2)} dB. Angleichung ${normalizationDb === 0 ? "inaktiv" : `${normalizationDb.toFixed(2)} dB (nur Rendering)`}.`,
+    });
+    if (clipping.level !== "OK") {
+      decisions.push({
+        ruleId: "CLIP-01", title: `Clipping-Prüfung: ${clipping.level}`, priority: 99, certainty: "sicher",
+        rationale: `True Peak ${clipping.peakDb.toFixed(2)} dBTP bei Ceiling ${clipping.ceilingDb.toFixed(2)} dBTP, ${clipping.hardClips} harte Clips.`,
+        action: clipping.message,
+      });
+    }
     const master: MasterState = {
       channels: final.channels, sampleRate: final.sampleRate,
       duration: final.channels[0].length / final.sampleRate,
@@ -599,6 +982,9 @@ export async function startMastering(): Promise<void> {
       qa,
       grCurveComp: final.grCurveComp, grCurveLim: final.grCurveLim, grStep: final.grStep,
       decisions, renderedAt: Date.now(),
+      normalizationDb,
+      clipping,
+      gainStages,
     };
     const verId = `mv_${Date.now()}`;
     const qaSt = qaOverall(qa);
@@ -612,8 +998,15 @@ export async function startMastering(): Promise<void> {
       lufs: finalAnalysis.integratedLufs,
       truePeakDb: finalAnalysis.truePeakDb,
       qaStatus: qaSt,
+      assetId: t.assetId ?? null,
+      normalizationDb,
       snapshot: master,
     };
+    if (!stillSameSource()) {
+      set({ busy: { active: false, label: "", fraction: 1 } });
+      toast("Track wurde während des Renderns gewechselt – Mastering-Ergebnis verworfen.", "warn");
+      return;
+    }
     const nextVersions = [ver, ...state.masterVersions].slice(0, 6);
     player.setVariantData("master", final.channels, final.sampleRate, finalAnalysis.integratedLufs);
     set({
@@ -622,8 +1015,25 @@ export async function startMastering(): Promise<void> {
       activeMasterVersionId: verId,
       busy: { active: false, label: "", fraction: 1 },
     });
+    /* Masteringstatus am Bibliothekstitel festhalten (Analyse + Master hängen am Asset). */
+    const assetId = t.assetId ?? null;
+    if (assetId) {
+      assetAnalysisCache.set(assetId, {
+        analysis: t.analysis!, music: t.music, tuning: t.tuning, findings: t.findings,
+      });
+      if (state.playlist.some((x) => x.id === assetId)) {
+        setPlaylistSynced(state.playlist.map((x) => x.id === assetId ? {
+          ...x,
+          masterStatus: buildMasterStatus({
+            lufs: finalAnalysis.integratedLufs, truePeakDb: finalAnalysis.truePeakDb,
+            versionId: verId, profile: state.profile, qaStatus: qaSt,
+          }),
+        } : x));
+      }
+    }
     const tuneMsg = tunedTargetHz !== null && masterTuning ? ` · A4 ${masterTuning.detectedA4Hz.toFixed(1)} Hz` : "";
     toast(`Mastering fertig (${plat.short}) – QA: ${qaOverall(qa)} · ${finalAnalysis.integratedLufs.toFixed(1)} LUFS · ${finalAnalysis.truePeakDb.toFixed(2)} dBTP${tuneMsg}.`);
+    if (clipping.level !== "OK") toast(clipping.message, clipping.level === "KRITISCH" ? "err" : "warn");
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
     toast(`Mastering fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
@@ -654,6 +1064,26 @@ export async function importReference(file: File): Promise<void> {
 
 export function setRefOptions(o: RefMatchOptions): void { set({ refOptions: o }); }
 
+/**
+ * UX (Owner): „Composer → Audio-Referenz laden“ – Referenz direkt aus der
+ * Bibliothek (PlaylistTrack), ohne Datei-Dialog. Gleiche Analyse-Pipeline
+ * wie importReference (nur ohne Decode – Kanäle sind bereits berechnet).
+ */
+export function setReferenceFromTrack(track: PlaylistTrack): void {
+  try {
+    const analysis = analyzeAudio(track.channels, track.sampleRate);
+    const reference: RefState = {
+      name: track.name, channels: track.channels, sampleRate: track.sampleRate,
+      peaks: computeWavePeaks(track.channels, 1600), analysis,
+    };
+    player.setVariantData("reference", track.channels, track.sampleRate, analysis.integratedLufs);
+    set({ reference, refAnalyzing: false });
+    toast(`Referenz aus der Bibliothek: „${track.name}“ (${analysis.integratedLufs.toFixed(1)} LUFS).`);
+  } catch (e) {
+    toast(`Referenz fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
+  }
+}
+
 export function applyReferenceMatching(): void {
   const { track, reference, refOptions } = state;
   if (!track?.analysis || !reference) return;
@@ -666,20 +1096,199 @@ export function applyReferenceMatching(): void {
 
 /* ---------------- Export ---------------- */
 
+/**
+ * Exportiert Band-/Center-Stems des aktuellen Masters als einzelne 24-bit-WAVs.
+ * Ehrlich benannt: Bänder + Phantommitte, keine neuronale Quellentrennung.
+ */
+export function exportStemsAction(ids: StemId[] = STEM_DEFS.map((d) => d.id)): void {
+  const master = state.master;
+  if (!master) {
+    toast(tr("Zuerst ein Mastering erzeugen – Stems entstehen aus dem Master."), "warn");
+    return;
+  }
+  try {
+    const stems = splitStems(master.channels, master.sampleRate);
+    const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
+    let count = 0;
+    for (const id of ids) {
+      const def = STEM_DEFS.find((d) => d.id === id);
+      if (!def) continue;
+      const blob = encodeWav(stems[id], master.sampleRate, 24, false);
+      downloadBlob(`${base}_stem_${id}_24bit_${Math.round(master.sampleRate / 1000)}k.wav`, blob);
+      count++;
+    }
+    toast(
+      tr("{n} Stems exportiert (Bänder + Center/Side, 24-bit) – im selben Band liegende Instrumente bleiben zusammen.", { n: String(count) }),
+      "ok",
+    );
+  } catch (e) {
+    toast(`${tr("Stem-Export fehlgeschlagen:")} ${e instanceof Error ? e.message : tr("unbekannter Fehler")}`, "err");
+  }
+}
+
+/* ---------------- Stem-Mixer (ehrlich: Frequenzbänder bzw. M/S) ---------------- */
+
+export function setStemMixMode(mode: StemMixMode): void {
+  set({ stemMix: { ...state.stemMix, mode } });
+}
+
+export function setStemMixGain(id: StemId, gainDb: number): void {
+  const clamped = Math.max(-24, Math.min(12, Number.isFinite(gainDb) ? gainDb : 0));
+  set({ stemMix: { ...state.stemMix, gainDb: { ...state.stemMix.gainDb, [id]: clamped } } });
+}
+
+export function toggleStemMute(id: StemId): void {
+  set({ stemMix: { ...state.stemMix, mute: { ...state.stemMix.mute, [id]: !state.stemMix.mute[id] } } });
+}
+
+export function resetStemMix(): void {
+  set({ stemMix: { ...STEM_MIX_DEFAULT, mode: state.stemMix.mode } });
+}
+
+/**
+ * Summiert die aktive Zerlegung mit Mute/Gain. Es wird bewusst nur EINE
+ * Zerlegung verwendet – Bänder und Center/Side gleichzeitig zu addieren wäre
+ * doppelte Energie und würde den Pegel künstlich anheben.
+ */
+export function renderStemMix(): { channels: Float32Array[]; sampleRate: number; analysis: Analysis } | null {
+  const master = state.master;
+  if (!master) return null;
+  const mix = state.stemMix;
+  const ids = STEM_MIX_IDS[mix.mode];
+  const stems = splitStems(master.channels, master.sampleRate);
+  const channels = master.channels.map(() => new Float32Array(master.channels[0]?.length ?? 0));
+  let active = 0;
+  for (const id of ids) {
+    if (mix.mute[id]) continue;
+    const lin = Math.pow(10, (mix.gainDb[id] ?? 0) / 20);
+    active++;
+    const src = stems[id];
+    for (let ch = 0; ch < channels.length; ch++) {
+      const s = src[ch] ?? src[0];
+      if (!s) continue;
+      const dst = channels[ch];
+      const n = Math.min(dst.length, s.length);
+      for (let i = 0; i < n; i++) dst[i] += s[i] * lin;
+    }
+  }
+  if (active === 0) return null;
+  return { channels, sampleRate: master.sampleRate, analysis: analyzeAudio(channels, master.sampleRate) };
+}
+
+/** Übernimmt den Stem-Mix als neue, nachvollziehbare Master-Version (Original bleibt). */
+export function applyStemMixAsVersion(): void {
+  const mixed = renderStemMix();
+  if (!mixed) {
+    toast(tr("Stem-Mix nicht möglich: alle Kanäle stumm oder kein Master vorhanden."), "warn");
+    return;
+  }
+  const label = state.stemMix.mode === "bands" ? "Stem-Mix · Frequenzbänder" : "Stem-Mix · Mitte/Seite";
+  const ver: MasterVersion = {
+    id: `stem_${Date.now()}`,
+    label,
+    createdAt: Date.now(),
+    platformId: state.platformId,
+    profile: "custom",
+    targetHz: null,
+    lufs: mixed.analysis.integratedLufs,
+    truePeakDb: mixed.analysis.truePeakDb,
+    qaStatus: qaOverall(qaChecks(mixed.analysis, state.chain, state.settings.targetLufs)),
+    assetId: state.track?.assetId ?? null,
+    normalizationDb: 0,
+    snapshot: {
+      channels: mixed.channels,
+      sampleRate: mixed.sampleRate,
+      duration: mixed.channels[0]?.length ? mixed.channels[0].length / mixed.sampleRate : 0,
+      peaks: computeWavePeaks(mixed.channels, 1200),
+      analysis: mixed.analysis,
+      tuning: state.master?.tuning ?? null,
+      platformId: state.platformId,
+      qa: qaChecks(mixed.analysis, state.chain, state.settings.targetLufs),
+      grCurveComp: new Float32Array(0),
+      grCurveLim: new Float32Array(0),
+      grStep: 0,
+      decisions: [{
+        ruleId: "STEM-MIX-01",
+        title: "Stem-Mix angewendet",
+        priority: 3,
+        certainty: "sicher",
+        rationale: `Zerlegung: ${state.stemMix.mode === "bands" ? "Frequenzbänder" : "Mitte/Seite"} – keine Quellentrennung, Instrumente im selben Band bleiben zusammen.`,
+        action: `Mute/Gain angewendet (${STEM_MIX_IDS[state.stemMix.mode].map((id) => `${id} ${state.stemMix.mute[id] ? "stumm" : `${state.stemMix.gainDb[id].toFixed(1)} dB`}`).join(", ")}).`,
+      }],
+      renderedAt: Date.now(),
+      normalizationDb: 0,
+      clipping: clippingReport(mixed.analysis, state.settings.ceilingDb),
+      gainStages: chainGainStages(state.chain, 0),
+    },
+  };
+  set({ masterVersions: [ver, ...state.masterVersions].slice(0, 8), activeMasterVersionId: ver.id, master: ver.snapshot });
+  toast(`${label} als neue Version gespeichert (${ver.lufs.toFixed(1)} LUFS). Das Original bleibt erhalten.`);
+}
+
+/** Exportiert den Stem-Mix als 24-bit-WAV (eigene Datei, Original unverändert). */
+export function exportStemMixAction(): void {
+  const mixed = renderStemMix();
+  if (!mixed) {
+    toast(tr("Stem-Mix nicht möglich: alle Kanäle stumm oder kein Master vorhanden."), "warn");
+    return;
+  }
+  try {
+    const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
+    const blob = encodeWav(mixed.channels, mixed.sampleRate, 24, false);
+    downloadBlob(`${base}_stemmix_${state.stemMix.mode}_24bit_${Math.round(mixed.sampleRate / 1000)}k.wav`, blob);
+    toast(tr("Stem-Mix exportiert (24-bit WAV) – Zerlegung {mode}, keine Quellentrennung.", {
+      mode: state.stemMix.mode === "bands" ? tr("Frequenzbänder") : tr("Mitte/Seite"),
+    }), "ok");
+  } catch (e) {
+    toast(`${tr("Stem-Mix-Export fehlgeschlagen:")} ${e instanceof Error ? e.message : tr("unbekannter Fehler")}`, "err");
+  }
+}
+
 export async function exportMaster(opts: ExportOptions): Promise<void> {
   if (!state.master || state.busy.active) return;
+  if (!state.master.channels.some((c) => c.length > 0)) {
+    toast("Der Master enthält keine Audiodaten – Export abgebrochen.", "err");
+    return;
+  }
   set({ busy: { active: true, label: "Export wird vorbereitet …", fraction: 0 } });
   try {
     const res = await renderExport(
       state.master.channels, state.master.sampleRate,
-      { ...opts, targetLufs: state.settings.autoNormalize ? null : opts.targetLufs }, // Master ist bereits normalisiert
+      /* Export normalisiert nur auf ausdrücklichen Wunsch (settings.exportNormalize).
+       * Vorher wurde bei ausgeschalteter Auto-Normalisierung still normalisiert. */
+      { ...opts, targetLufs: state.settings.exportNormalize === true
+        ? (opts.targetLufs ?? state.settings.targetLufs)
+        : null },
       (p) => progress(p.phase, p.fraction)
     );
     const base = state.track?.name.replace(/\.[^.]+$/, "") ?? "master";
-    const fname = `${base}_master_${state.profile}_${opts.bitDepth === 32 ? "f32" : opts.bitDepth}bit_${opts.sampleRate / 1000}k.wav`;
+    // FLAC kann nur Mono/Stereo abbilden. Mehrkanal-Master (z. B. 5.1) werden
+    // ehrlich als WAV exportiert statt still herunterzumischen.
+    const wantsFlac = (opts.format ?? "wav") === "flac";
+    const wantsMp3 = (opts.format ?? "wav") === "mp3";
+    const tooManyChannels = (wantsFlac || wantsMp3) && state.master.channels.length > 2;
+    const format = tooManyChannels ? "wav" : opts.format ?? "wav";
+    // FLAC kennt nur 16/24-bit PCM → 32-bit-Float-Master wird als 24-bit kodiert.
+    const depthTag = format === "flac" ? (opts.bitDepth === 32 ? 24 : opts.bitDepth) : opts.bitDepth === 32 ? "f32" : opts.bitDepth;
+    const ext = format === "flac" ? "flac" : format === "mp3" ? "mp3" : "wav";
+    const fname = `${base}_master_${state.profile}_${depthTag}bit_${opts.sampleRate / 1000}k.${ext}`;
     downloadBlob(fname, res.blob);
     set({ busy: { active: false, label: "", fraction: 1 } });
-    toast(`Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}.`);
+    const lossless =
+      format === "flac" ? "FLAC verlustfrei komprimiert" : format === "mp3" ? "MP3 320 kbit/s" : "WAV verlustfrei";
+    // Ehrlicher Hinweis: bei rauschhaftem Material kann FLAC größer als PCM werden.
+    const bytesPerSample = format === "flac" ? Number(depthTag) / 8 : depthTag === "f32" ? 4 : Number(depthTag) / 8;
+    const pcmBytes = res.channels.length * res.channels[0].length * bytesPerSample;
+    const biggerThanPcm = format === "flac" && res.blob.size > pcmBytes;
+    const hint = biggerThanPcm
+      ? " · Hinweis: bei rauschhaftem Material ist WAV kleiner"
+      : tooManyChannels
+        ? " · Hinweis: FLAC/MP3 können nur Mono/Stereo – Mehrkanal daher als WAV"
+        : "";
+    toast(
+      `Exportiert: ${fname} (${(res.blob.size / 1e6).toFixed(1)} MB, ${lossless}) – QA ${qaOverall(qaChecks(res.analysis, state.chain, state.settings.targetLufs))}${hint}.`,
+      biggerThanPcm || tooManyChannels ? "warn" : "ok",
+    );
   } catch (e) {
     set({ busy: { active: false, label: "", fraction: 1 } });
     toast(`Export fehlgeschlagen: ${e instanceof Error ? e.message : "Fehler"}`, "err");
@@ -725,12 +1334,15 @@ export async function saveProject(includeAudio: boolean): Promise<void> {
     settingsJson: serialize(state.chain),
     analysisJson: serialize({ analysis: t.analysis, music: t.music, findings: t.findings }),
     hasAudio: includeAudio,
+    assetId: t.assetId ?? null,
   };
   try {
     await idb.putProject(proj);
     if (includeAudio) {
       const audio: StoredAudio = { id, sampleRate: t.sampleRate, channels: t.channels };
       await idb.putAudio(audio);
+      // P7.2: OPFS-Spiegel (best effort, Chrome-only – Fehler still, IDB bleibt Quelle)
+      void saveAudioToOpfs(id, t.sampleRate, t.channels);
     }
     await refreshProjects();
     toast(includeAudio ? "Projekt gespeichert (inkl. Audiodaten, lokal in IndexedDB)." : "Projekt gespeichert (nur Metadaten & Einstellungen).");
@@ -744,9 +1356,14 @@ export async function openProject(id: string): Promise<void> {
     const proj = await idb.getProject(id);
     if (!proj) { toast("Projekt nicht gefunden.", "err"); return; }
     const audio = proj.hasAudio ? await idb.getAudio(id) : undefined;
+    /* Profil/Intensität defensiv prüfen: ein unbekanntes Profil aus einem alten
+     * Projekt ließ `buildChain()` später mit `PROFILES[profile] === undefined`
+     * abstürzen. */
+    const profile = (isProfileId(proj.profile) ? proj.profile : "neutral") as ProfileId;
+    const intensity = Number.isFinite(proj.intensity) ? Math.min(100, Math.max(0, Math.round(proj.intensity))) : 70;
     if (!audio) {
       toast("Zu diesem Projekt wurden keine Audiodaten gespeichert – nur Einstellungen verfügbar.", "warn");
-      set({ chain: revive<ChainSettings>(proj.settingsJson), profile: proj.profile as ProfileId, intensity: proj.intensity, page: "mastering" });
+      set({ chain: sanitizeChain(revive<unknown>(proj.settingsJson)), profile, intensity, page: "mastering" });
       return;
     }
     const analysis = revive<{ analysis: Analysis | null; music: MusicAnalysis | null; findings: Finding[] }>(proj.analysisJson);
@@ -763,12 +1380,13 @@ export async function openProject(id: string): Promise<void> {
       duration: audio.channels[0].length / audio.sampleRate,
       peaks: computeWavePeaks(audio.channels, 1600),
       analysis: analysis.analysis, music: analysis.music, tuning, findings: analysis.findings ?? [],
+      assetId: proj.assetId ?? null, sourceKind: "import", sourceLabel: "Projekt (IndexedDB)",
     };
     player.setVariantData("original", audio.channels, audio.sampleRate, analysis.analysis?.integratedLufs ?? -240);
     set({
       track, master: null, page: "studio",
-      chain: revive<ChainSettings>(proj.settingsJson),
-      profile: proj.profile as ProfileId, intensity: proj.intensity, selectedSection: -1,
+      chain: sanitizeChain(revive<unknown>(proj.settingsJson)),
+      profile, intensity, selectedSection: -1,
     });
     toast(`Projekt „${proj.name}“ wiederhergestellt.`);
   } catch {
@@ -796,7 +1414,17 @@ export function savePreset(name: string): void {
 export function loadPreset(name: string): void {
   const p = state.presets.find((x) => x.name === name);
   if (!p) return;
-  set({ chain: JSON.parse(p.settingsJson) as ChainSettings, profile: p.profile as ProfileId, intensity: p.intensity, master: null });
+  /* Defekte Preset-Datei: früher flog hier eine SyntaxError mitten im Klick,
+   * bei falscher Struktur wurde die Kette sogar zu `[]`. */
+  const chain = parsePresetSettings(p.settingsJson);
+  if (!chain) { toast(`Preset „${name}“ ist beschädigt und wurde nicht geladen.`, "err"); return; }
+  const intensity = Number.isFinite(p.intensity) ? Math.min(100, Math.max(0, Math.round(p.intensity))) : 70;
+  set({
+    chain,
+    profile: (isProfileId(p.profile) ? p.profile : "neutral") as ProfileId,
+    intensity,
+    master: null,
+  });
   toast(`Preset „${name}“ geladen.`);
 }
 export function deletePreset(name: string): void {
@@ -815,14 +1443,25 @@ export function exportPresetsJson(): void {
 
 export function importPresetsJson(text: string): void {
   try {
-    const parsed = JSON.parse(text) as { presets?: PresetEntry[] } | PresetEntry[];
-    const incoming = Array.isArray(parsed) ? parsed : parsed.presets ?? [];
-    const valid = incoming.filter((p) => p && typeof p.name === "string" && typeof p.settingsJson === "string");
+    const parsed = JSON.parse(text) as { presets?: unknown } | unknown[];
+    const incoming = Array.isArray(parsed) ? parsed : (parsed as { presets?: unknown }).presets ?? [];
+    if (!Array.isArray(incoming)) { toast("Keine gültigen Presets in der Datei gefunden.", "warn"); return; }
+    /* Prüft Name *und* ladbare Kette – ein Eintrag mit `settingsJson: "{oops"`
+     * wurde vorher importiert und warf beim Laden eine Ausnahme. */
+    const valid = incoming.filter((p) =>
+      p && typeof p === "object"
+      && typeof (p as PresetEntry).name === "string"
+      && (p as PresetEntry).name.trim() !== ""
+      && parsePresetSettings((p as PresetEntry).settingsJson) !== null
+    ) as PresetEntry[];
     if (valid.length === 0) { toast("Keine gültigen Presets in der Datei gefunden.", "warn"); return; }
+    const skipped = incoming.length - valid.length;
     const merged = [...state.presets.filter((p) => !valid.some((v) => v.name === p.name)), ...valid];
     savePresets(merged);
     set({ presets: merged });
-    toast(`${valid.length} Preset(s) importiert.`);
+    toast(skipped > 0
+      ? `${valid.length} Preset(s) importiert, ${skipped} beschädigte übersprungen.`
+      : `${valid.length} Preset(s) importiert.`);
   } catch {
     toast("Preset-Import fehlgeschlagen: ungültiges JSON.", "err");
   }
@@ -850,6 +1489,7 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
     analysis: t.analysis, music: t.music,
     targetLufs: state.settings.targetLufs, ceilingDb: state.settings.ceilingDb,
     maxEqDb: state.settings.maxEqDb, maxGainDb: state.settings.maxGainDb,
+    autoGain: state.settings.autoGain === true,
   };
   player.stop();
   set({ busy: { active: true, label: "Profilvergleich: Rendering läuft …", fraction: 0.02 } });
@@ -885,6 +1525,9 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
           ...decisions,
         ],
         renderedAt: Date.now(),
+        normalizationDb: 0,
+        clipping: clippingReport(analysis, settings.limiter.ceilingDb),
+        gainStages: chainGainStages(settings, 0),
       };
       created.push({
         id: `cmp_${p}_${Date.now()}_${i}`,
@@ -896,6 +1539,8 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
         lufs: analysis.integratedLufs,
         truePeakDb: analysis.truePeakDb,
         qaStatus: qaOverall(qa),
+        assetId: t.assetId ?? null,
+        normalizationDb: 0,
         snapshot: master,
       });
       if (p === "neutral") firstMaster = master;
@@ -922,6 +1567,49 @@ export async function renderProfileComparison(profiles: Exclude<ProfileId, "cust
 
 /* ---------------- Einstellungen ---------------- */
 
+/**
+ * Schreibt den kompletten Mastering-Zustand in die Einstellungen (Teil C: eine
+ * sichtbare Einstellung muss den Neustart überleben). Wird von allen
+ * Mastering-Aktionen aufgerufen.
+ */
+function persistMasterState(): void {
+  const settings: AppSettings = {
+    ...state.settings,
+    masterChain: JSON.parse(JSON.stringify(state.chain)) as ChainSettings,
+    masterProfile: state.profile,
+    masterIntensity: state.intensity,
+    masterPlatformId: state.platformId,
+    masterTuningMode: state.masterTuningMode,
+    masterTargetHz: state.masterTargetHz,
+    masterPitchMode: state.masterPitchMode,
+    masterTrimSilence: state.masterTrimSilence,
+  };
+  saveSettings(settings);
+  set({ settings });
+}
+
+/**
+ * Setzt alle Mastering-Einstellungen auf definierte Standardwerte zurück:
+ * signalneutrale Kette (kein Compressor, kein Limiter, alle Gains 0 dB),
+ * Auto-Normalisierung aus, Export-Normalisierung aus, Profil Neutral.
+ */
+export function resetMasteringDefaults(notify = true): void {
+  const chain = sanitizeChain(TRANSPARENT_CHAIN, TRANSPARENT_CHAIN);
+  set({
+    chain,
+    profile: "neutral",
+    intensity: 70,
+    master: null,
+    masterTuningMode: "original",
+    masterTargetHz: 432,
+    masterPitchMode: "varispeed",
+    masterTrimSilence: false,
+  });
+  updateSettings({ autoNormalize: false, exportNormalize: false });
+  persistMasterState();
+  if (notify) toast("Mastering-Einstellungen auf Standard zurückgesetzt (signalneutral, keine Normalisierung).");
+}
+
 export function updateSettings(patch: Partial<AppSettings>): void {
   const settings = { ...state.settings, ...patch };
   saveSettings(settings);
@@ -943,6 +1631,112 @@ export function setHelpLevel(helpLevel: AppSettings["helpLevel"]): void {
 
 export function setMotionMode(motionMode: AppSettings["motionMode"]): void {
   updateSettings({ motionMode });
+}
+
+/**
+ * Cue-Ausgang (Kopfhörer-Vorabhören) einrichten. Zwei Ausgabegeräte brauchen zwei
+ * AudioContexts; die Brücke läuft über einen MediaStream (siehe `audio/outputs.ts`).
+ * Ohne zweiten Ausgang bleibt der Cue-Weg stumm – das wird hier offen gesagt.
+ */
+/** Nimmt die Audio-Ausgabe wieder auf (nach Tab-Wechsel, Standby, Autoplay-Lock). */
+export async function resumeAudio(): Promise<boolean> {
+  const ok = await resumeAudioContext("resume");
+  set({ audioContextState: ok ? "running" : state.audioContextState });
+  if (!ok) {
+    toast(tr("Audio konnte nicht gestartet werden. Einmal auf die Seite klicken und erneut versuchen."), "warn");
+  }
+  return ok;
+}
+
+export async function setCueOutput(deviceId: string): Promise<boolean> {
+  updateSettings({ cueOutputId: deviceId });
+  if (!deviceId) {
+    await cueRouter.setEnabled(false);
+    set({ cueEnabled: false });
+    toast(tr("Cue-Ausgang deaktiviert – Vorhören läuft nicht mehr über Kopfhörer."), "warn");
+    return true;
+  }
+  let bus: AudioNode | null = null;
+  try {
+    bus = liveDj.ensureCueBus();
+    if (!bus) {
+      toast(tr("Cue-Weg nicht verfügbar: zuerst ein Deck starten (Audio-Graph wird erst dann gebaut)."), "warn");
+      return false;
+    }
+    cueRouter.attach(getAudioContext(), bus);
+  } catch {
+    toast(tr("Cue-Weg konnte nicht aufgebaut werden – dieser Browser erlaubt kein zweites Ausgabegerät."), "warn");
+    return false;
+  }
+  const ok = await cueRouter.setDevice(deviceId);
+  const enabled = await cueRouter.setEnabled(true);
+  set({ cueEnabled: ok && enabled });
+  toast(
+    ok && enabled
+      ? tr("Cue-Ausgang aktiv: Decks lassen sich jetzt vorhören (CUE-Taste am Deck).")
+      : tr("Cue-Gerät konnte nicht gesetzt werden – Browser erlaubt nur einen Ausgang."),
+    ok && enabled ? "ok" : "warn",
+  );
+  return ok && enabled;
+}
+
+/**
+ * Split-Cue: Master auf den linken, Cue auf den rechten Kanal eines einzigen
+ * Stereo-Ausgangs. Funktioniert überall, ist aber mono je Seite – deshalb als
+ * Notbehelf deklariert, nicht als Ersatz für den zweiten Ausgang.
+ */
+export async function setSplitCueEnabled(on: boolean): Promise<boolean> {
+  const ctx = getAudioContext();
+  if (!on) {
+    masterBus.setSplitCue(ctx, false);
+    updateSettings({ splitCue: false });
+    set({ splitCue: false, cueEnabled: cueRouter.isActive() });
+    toast(tr("Split-Cue aus – Ausgabe wieder stereo."));
+    return true;
+  }
+  let bus: AudioNode | null = null;
+  try {
+    bus = liveDj.ensureCueBus();
+  } catch {
+    bus = null;
+  }
+  if (!bus) {
+    toast(tr("Split-Cue braucht den DJ-Audio-Graph – zuerst ein Deck starten."), "warn");
+    return false;
+  }
+  // Zweitgeräte-Cue und Split-Cue schließen sich aus.
+  if (cueRouter.isActive()) {
+    await cueRouter.setEnabled(false);
+    updateSettings({ cueOutputId: "" });
+  }
+  const ok = masterBus.setSplitCue(ctx, true, bus);
+  masterBus.setCueLevel(state.settings.cueLevel ?? 0.8);
+  updateSettings({ splitCue: ok });
+  set({ splitCue: ok, cueEnabled: ok });
+  toast(
+    ok
+      ? tr("Split-Cue aktiv: Master links, Kopfhörer rechts (mono je Seite). CUE-Tasten an den Decks vorhören.")
+      : tr("Split-Cue konnte nicht gesetzt werden."),
+    ok ? "ok" : "warn",
+  );
+  return ok;
+}
+
+/** Cue-Lautstärke (Kopfhörer) setzen. */
+export function setCueLevel(level: number): void {
+  const v = Math.max(0, Math.min(1, level));
+  cueRouter.setLevel(v);
+  masterBus.setCueLevel(v);
+  updateSettings({ cueLevel: v });
+}
+
+/** Vorhören eines Decks umschalten. */
+export function toggleDeckCue(deck: DeckId): void {
+  if (!state.cueEnabled) {
+    toast(tr("Cue braucht einen zweiten Ausgang: Einstellungen → Audio-Geräte → Cue-Ausgang (Kopfhörer)."), "warn");
+    return;
+  }
+  liveDj.setDeckCue(deck, !liveDj.isDeckCue(deck));
 }
 
 export function setLearningTourStep(step: number | null): void {
@@ -1012,6 +1806,13 @@ export const fmtTimeShort = (s: number): string => {
 export async function applyTrackTuning(targetA4Hz: number, sourceA4Hz: number, mode: PitchMode): Promise<void> {
   const t = state.track;
   if (!t || state.busy.active) return;
+  /* Bereichsprüfung vor dem Rendern: der DSP klemmt das Verhältnis still auf
+   * 0,5–2×, das Etikett behauptete danach aber die eingegebene Frequenz. */
+  const validHz = (v: number) => Number.isFinite(v) && v >= 380 && v <= 480;
+  if (!validHz(sourceA4Hz) || !validHz(targetA4Hz)) {
+    toast("Stimmfrequenz außerhalb 380–480 Hz – bitte Ausgangs- und Zielwert prüfen.", "warn");
+    return;
+  }
   const ratio = targetA4Hz / sourceA4Hz;
   if (Math.abs(ratio - 1) < 1e-5) { toast("Ziel- und Ausgangsfrequenz sind identisch.", "warn"); return; }
   player.stop();
@@ -1094,7 +1895,8 @@ export function exportBrainwaveWav(durationSec: number, bitDepth: 16 | 24 | 32):
   const sr = state.track?.sampleRate ?? 44100;
   const dur = Math.min(1800, Math.max(5, durationSec));
   const [L, R] = synthesizeBrainwave(state.brainwaveLayers, dur, sr, Math.min(4, dur * 0.1));
-  const blob = encodeWav([L, R], sr, bitDepth, bitDepth !== 32);
+  const blob = encodeWav([L, R], sr, bitDepth, bitDepth !== 32,
+    ditherRngFor(["brainwave", sr, bitDepth, dur, state.brainwaveLayers.length]));
   downloadBlob(`Indieaner_Brainwave_${dur}s_${bitDepth}bit.wav`, blob);
   toast(`Eigenständige Brainwave-WAV (${dur} s) exportiert.`);
 }
@@ -1149,22 +1951,36 @@ function setPlaylistSynced(playlist: PlaylistTrack[], extra?: Partial<AppState>,
   });
 }
 
-function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: number, meta?: ParsedMeta): PlaylistTrack {
+function makePlaylistTrack(
+  name: string, channels: Float32Array[], sampleRate: number,
+  meta?: ParsedMeta, coverUrl?: string, songId?: string,
+): PlaylistTrack {
   const analysis = analyzeAudio(channels, sampleRate);
   const tuning = analyzeTuning(channels, sampleRate);
   const bounds = detectSilenceBounds(channels, sampleRate, -50, 40);
   let bpm = 120, keyPc = 9, keyName = "A", keyMode: "Dur" | "Moll" = "Moll";
   let music: MusicAnalysis | null = null;
+  let structure: PlaylistTrack["structure"];
+  let chords: PlaylistTrack["chords"];
+  let timeSignature: string | undefined;
   let cuePoints: { label: string; timeSec: number }[] = [{ label: "Start", timeSec: bounds.startSec }];
   try {
     music = analyzeMusic(channels, sampleRate);
     bpm = music.bpm; keyPc = music.keyPc; keyName = music.keyName; keyMode = music.keyMode;
-    if (music.sections.length > 0) {
-      cuePoints = music.sections.slice(0, 4).map((s, idx) => ({
-        label: idx === 0 ? "Intro" : s.label.replace("Abschnitt ", "Part "),
-        timeSec: Math.max(bounds.startSec, s.start),
-      }));
+    cuePoints = deriveAutoCues(music.sections, bounds.startSec);
+    // P3: Auto-Abschnitte mit HEURISTISCHER Konfidenz (kein ML, siehe deckFeatures)
+    structure = music.sections.map((sec, i, arr) => ({
+      startSec: sec.start,
+      endSec: sec.end,
+      label: sec.label || `Abschnitt ${i + 1}`,
+      confidence: sectionConfidence(sec, arr[i - 1] ?? null),
+    }));
+    // Konsolidierung: Akkordfolge (B-Klasse) mitführen – Analyse-Ergebnis, keine Berechnung hier
+    if (music.chords.length > 0) {
+      chords = music.chords.map((c) => ({ t: c.t, dur: c.dur, label: c.label, conf: c.conf }));
     }
+    // Taktart: analyzeMusic liefert assumedMeter (Annahme, ehrlich als Text)
+    timeSignature = music.assumedMeter;
   } catch { /* Fallback */ }
   const prof = deriveTrackProfile(analysis, music);
   const parsed = meta ?? parseBasicMetadata(null, name);
@@ -1172,7 +1988,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
   const bandDb = analysis.bands.map((b) => b.db);
   const bMax = Math.max(...bandDb, -40), bMin = Math.min(...bandDb, -80);
   const spectrumBands = bandDb.map((db) => (db - bMin) / Math.max(1e-6, bMax - bMin));
-  return {
+  const track: PlaylistTrack = {
     id: `pl_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
     name,
     artist: parsed.artist,
@@ -1185,6 +2001,7 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     vocalScore: prof.vocalScore,
     mood: prof.mood,
     tags: prof.autoTags,
+    coverUrl,
     rating: 0,
     playCount: 0,
     channels,
@@ -1204,7 +2021,15 @@ function makePlaylistTrack(name: string, channels: Float32Array[], sampleRate: n
     audibleStartSec: bounds.startSec,
     audibleEndSec: bounds.endSec,
     cuePoints,
+    ...(songId != null ? { songId } : {}),
+    ...(structure != null ? { structure } : {}),
+    ...(chords != null ? { chords } : {}),
+    ...(timeSignature != null ? { timeSignature } : {}),
   };
+  /* Analyse hängt am Asset: beim späteren Öffnen im Studio wird sie
+   * wiederverwendet statt erneut berechnet. */
+  assetAnalysisCache.set(track.id, { analysis, music, tuning, findings: mixDiagnostics(analysis, music) });
+  return track;
 }
 
 export async function addFilesToPlaylist(files: FileList | File[]): Promise<void> {
@@ -1215,25 +2040,329 @@ export async function addFilesToPlaylist(files: FileList | File[]): Promise<void
   if (arr.length === 0) { toast("Keine unterstützten Audiodateien gefunden.", "warn"); return; }
   set({ busy: { active: true, label: `Importiere ${arr.length} Track(s) in Bibliothek …`, fraction: 0.05 } });
   const added: PlaylistTrack[] = [];
+  let duplicates = 0;
+  const sourceRefs: string[] = [];
   for (let i = 0; i < arr.length; i++) {
     progress(`Analysiere ${arr[i].name} (${i + 1}/${arr.length})`, (i + 0.5) / arr.length);
     await new Promise((r) => setTimeout(r, 15));
     try {
-      let headerBuf: ArrayBuffer | null = null;
-      if (arr[i].name.toLowerCase().endsWith(".mp3")) {
-        try { headerBuf = await arr[i].slice(0, 131072).arrayBuffer(); } catch { headerBuf = null; }
+      // ID3-Tag vollständig lesen (Cover-Bilder sind oft größer als 128 kB)
+      const tags = await readId3Tags(arr[i]);
+      const baseMeta = parseBasicMetadata(null, arr[i].name);
+      const meta: ParsedMeta = {
+        title: tags.title ?? baseMeta.title,
+        artist: tags.artist ?? baseMeta.artist,
+        album: tags.album ?? baseMeta.album,
+        genre: tags.genre ?? baseMeta.genre,
+        year: tags.year ?? baseMeta.year,
+      };
+      let coverUrl: string | undefined;
+      if (tags.cover && tags.cover.bytes.length > 0 && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        try {
+          coverUrl = URL.createObjectURL(new Blob([tags.cover.bytes as unknown as BlobPart], { type: tags.cover.mime }));
+        } catch { coverUrl = undefined; }
       }
-      const meta = parseBasicMetadata(headerBuf, arr[i].name);
       const src = await decodeAudioFile(arr[i]);
       if (src.channels.length > 2) src.channels = src.channels.slice(0, 2);
-      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta));
+      const ref = fileSourceRef(arr[i].name, arr[i].size, arr[i].lastModified);
+      // P3.4 Duplikaterkennung: gleiche Datei (Ref) → bereits vorhanden?
+      if (state.songs.some((x) => x.id === songIdFor(ref))) {
+        duplicates++;
+        continue;
+      }
+      sourceRefs.push(ref);
+      added.push(makePlaylistTrack(arr[i].name, src.channels, src.sampleRate, meta, coverUrl, songIdFor(ref)));
     } catch {
       toast(`Übersprungen: „${arr[i].name}“ konnte nicht dekodiert werden.`, "warn");
     }
   }
   const nextList = [...state.playlist, ...added];
   setPlaylistSynced(nextList, { busy: { active: false, label: "", fraction: 1 } });
-  if (added.length) toast(`${added.length} Track(s) in die Musikbibliothek geladen (inkl. BPM, Camelot, Hot-Cues & A4).`);
+  if (added.length) {
+    void upsertSongsForTracks(added, sourceRefs);
+    toast(`${added.length} Track(s) in die Musikbibliothek geladen (inkl. BPM, Camelot, Hot-Cues & A4).`);
+  }
+  if (duplicates > 0) {
+    toast(`${duplicates} Datei(en) waren bereits in der Bibliothek – übersprungen (kein Duplikat).`);
+  }
+}
+
+/** Bestehenden Song mit frischen Importdaten fusionieren – eigene Änderungen bleiben. */
+function mergeSongImport(existing: SongObject, fresh: SongObject, now = Date.now()): SongObject {
+  let out = existing;
+  const metaPatch: Partial<SongObject["meta"]> = {};
+  if (fresh.meta.title && fresh.meta.title !== existing.meta.title) metaPatch.title = fresh.meta.title;
+  if (fresh.meta.artist && fresh.meta.artist !== existing.meta.artist) metaPatch.artist = fresh.meta.artist;
+  if (fresh.meta.album && fresh.meta.album !== existing.meta.album) metaPatch.album = fresh.meta.album;
+  if (fresh.meta.genre && fresh.meta.genre !== existing.meta.genre) metaPatch.genre = fresh.meta.genre;
+  if (fresh.meta.timeSignature && !existing.meta.timeSignature) metaPatch.timeSignature = fresh.meta.timeSignature;
+  if (fresh.meta.license && !existing.meta.license) metaPatch.license = fresh.meta.license;
+  if (Object.keys(metaPatch).length) out = updateSongMeta(out, metaPatch, now);
+  if ((!out.tempoMap || out.tempoMap.length === 0) && fresh.tempoMap && fresh.tempoMap.length > 0) {
+    out = { ...out, tempoMap: fresh.tempoMap };
+  }
+  if ((!out.versions || out.versions.length === 0) && fresh.versions && fresh.versions.length > 0) {
+    out = { ...out, versions: fresh.versions };
+  }
+  if (fresh.analysis) {
+    const changed =
+      (fresh.analysis.bpm != null && fresh.analysis.bpm !== existing.analysis?.bpm) ||
+      (fresh.analysis.keyPc != null && fresh.analysis.keyPc !== existing.analysis?.keyPc);
+    if (changed || !existing.analysis) {
+      const { analyzedAt: _a, ...a } = fresh.analysis;
+      out = setSongAnalysis(out, a, now);
+    }
+  }
+  if (out.cues.length === 0 && fresh.cues.length > 0) {
+    out = {
+      ...out,
+      cues: fresh.cues, // Auto-Cues nur einmal übernehmen
+      history: [...out.history, {
+        at: now,
+        what: `${fresh.cues.length} Auto-Cues übernommen`,
+        by: "system",
+      }],
+    };
+  }
+  if (out.sections.length === 0 && fresh.sections.length > 0) {
+    out = {
+      ...out,
+      sections: fresh.sections,
+      history: [...out.history, {
+        at: now,
+        what: `${fresh.sections.length} Auto-Abschnitte übernommen (heuristische Konfidenz)`,
+        by: "system",
+      }],
+    };
+  }
+  if ((out.chords ?? []).length === 0 && (fresh.chords ?? []).length > 0) {
+    out = {
+      ...out,
+      chords: fresh.chords,
+      history: [...out.history, {
+        at: now,
+        what: `${fresh.chords!.length} Akkorde aus der Analyse übernommen`,
+        by: "system",
+      }],
+    };
+  }
+  return out;
+}
+
+/** Phase 1: Import-Tracks als SongObjects in Store „songs“ + app.songs sichern. */
+/**
+ * P3: Eigene Deck-Cues im SongObject persistent machen (eine Quelle;
+ * Duplikate nach label+Zeit vermeiden, entfernte Cues werden gelöscht).
+ */
+async function syncDeckCuesToSong(id: DeckId): Promise<void> {
+  try {
+    const snap = liveDj.getSnapshot();
+    const deck = id === "A" ? snap.deckA : snap.deckB;
+    if (!deck.trackId) return;
+    const track = state.playlist.find((t) => t.id === deck.trackId);
+    if (!track?.songId) return;
+    const song = state.songs.find((x) => x.id === track.songId);
+    if (!song) return;
+    const key = (label: string, sec: number) => `${label}|${sec.toFixed(2)}`;
+    let out = song;
+    const want = new Set(deck.customCues.map((c) => key(c.label, c.timeSec)));
+    const have = new Set(out.cues.filter((c) => c.origin === "custom").map((c) => key(c.label, c.sec)));
+    for (const c of deck.customCues) {
+      if (!have.has(key(c.label, c.timeSec))) {
+        out = addSongCue(out, { sec: c.timeSec, label: c.label, origin: "custom" });
+      }
+    }
+    for (const c of out.cues) {
+      if (c.origin === "custom" && !want.has(key(c.label, c.sec))) {
+        out = removeSongCue(out, c.id);
+      }
+    }
+    if (out !== song) upsertSongLocal(out);
+  } catch { /* still */ }
+}
+
+/**
+ * P5 Academy: Versuch werten und speichern – applyAttempt (Stufe/Bestwert/
+ * Streak) + IDB-Persistenz. Bei gesetztem Songkontext wird der Lernstand
+ * am Song verankert (P1 recordSongLearning, Skala 0..1).
+ */
+export function recordLearningAttempt(exerciseId: string, score: number): void {
+  const ex = exerciseById(exerciseId);
+  const level = ex?.level ?? 1;
+  const prev = state.learningState;
+  const hist = [...(state.learningHistory[exerciseId] ?? []), score].slice(-10);
+  const next = applyAttempt(prev, { id: exerciseId, level }, score, hist.slice(0, -1), Date.now());
+  set({ learningState: next, learningHistory: { ...state.learningHistory, [exerciseId]: hist } });
+  void idb.putLearning({ id: "state", progress: next.progress }).catch(() => { /* ohne indexedDB still */ });
+
+  const songId = state.songContext.songId;
+  if (songId) {
+    const song = state.songs.find((x) => x.id === songId);
+    if (song) upsertSongLocal(recordSongLearning(song, exerciseId, score / 100));
+  }
+}
+
+/** P5: Lernstand beim Start aus IDB laden (eine Quelle). */
+export async function loadLearningFromStore(): Promise<void> {
+  try {
+    const rec = await idb.getLearning();
+    if (rec?.progress) set({ learningState: { progress: rec.progress } });
+  } catch { /* ohne indexedDB: leerer Stand */ }
+}
+
+/* ---------------- Konsolidierung: Übergangsobjekte (IDB v8) ---------------- */
+
+/** Übergangsobjekte laden (z. B. beim DJ-Panel-Mount). */
+export async function loadTransitionsFromStore(): Promise<void> {
+  try {
+    const list = await idb.listTransitions();
+    set({ transitions: [...list].sort((a, b) => b.createdAt - a.createdAt) });
+  } catch { /* ohne indexedDB: leer */ }
+}
+
+/**
+ * Aktuellen Übergang zwischen den beiden Decks als Objekt speichern.
+ * Es werden NUR Fakten (Positionen, BPM, Camelot) gespeichert – keine
+ * Qualitätsbehauptung. Liefert false, wenn ein Deck keinen Track hat.
+ */
+export function saveTransitionFromDecks(type: TransitionType, durSec: number): boolean {
+  const st = state;
+  const snap = st.dj;
+  const a = snap.deckA;
+  const b = snap.deckB;
+  if (!a.trackId || !b.trackId) return false;
+  const ta = st.playlist.find((t) => t.id === a.trackId);
+  const tb = st.playlist.find((t) => t.id === b.trackId);
+  if (!ta || !tb) return false;
+  const ka = parseCamelotCode(a.camelot);
+  const kb = parseCamelotCode(b.camelot);
+  const recipe: TransitionRecipe = {
+    id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: Date.now(),
+    fromTrackName: ta.name,
+    toTrackName: tb.name,
+    fromSongId: ta.songId,
+    toSongId: tb.songId,
+    fromSec: a.position,
+    toSec: b.position,
+    bpmFrom: a.bpm,
+    bpmTo: b.bpm,
+    ...(ka ? { keyFrom: ka.code } : {}),
+    ...(kb ? { keyTo: kb.code } : {}),
+    ...(ka && kb ? { keyDistance: camelotDistance(ka, kb) } : {}),
+    type,
+    durSec: Math.max(0.5, durSec),
+  };
+  void idb.putTransition(recipe).catch(() => { /* still */ });
+  set({ transitions: [recipe, ...st.transitions] });
+  return true;
+}
+
+/** Übergangsobjekt löschen. */
+export function deleteTransition(id: string): void {
+  void idb.deleteTransition(id).catch(() => { /* still */ });
+  set({ transitions: state.transitions.filter((t) => t.id !== id) });
+}
+
+/* ---------------- Song-Backup (JSON, offline – Audio nie enthalten) ---------------- */
+
+/**
+ * Alle Songs als JSON exportieren (NUR SongObject-Metadaten, nie Audio).
+ * Formatversion mitgeführt für künftige Migrationen.
+ */
+export function exportSongLibrary(): void {
+  const payload = {
+    format: "muscal-song-backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    songs: state.songs,
+  };
+  downloadText(
+    `muscal_songs_backup_${new Date().toISOString().slice(0, 10)}.json`,
+    JSON.stringify(payload, null, 2),
+  );
+  toast(`Song-Backup exportiert (${state.songs.length} Songs, ohne Audio).`);
+}
+
+/**
+ * Song-Backup wiederherstellen: Einträge validieren und über den
+ * bestehenden Merge (schützt Nutzer-Änderungen) einfügen.
+ * Liefert eine ehrliche Zusammenfassung.
+ */
+export function importSongLibrary(json: string): { imported: number; merged: number; invalid: number } {
+  let imported = 0;
+  let merged = 0;
+  let invalid = 0;
+  try {
+    const data = JSON.parse(json) as { format?: string; version?: number; songs?: SongObject[] };
+    if (data.format !== "muscal-song-backup" || !Array.isArray(data.songs)) {
+      toast("Kein gültiges MUSCAL-Song-Backup (format/version).", "warn");
+      return { imported: 0, merged: 0, invalid: 0 };
+    }
+    for (const raw of data.songs) {
+      if (!raw || typeof raw.id !== "string") { invalid++; continue; }
+      const song = raw as SongObject;
+      const problems = validateSong(song);
+      if (problems.length > 0) { invalid++; continue; }
+      const existing = state.songs.find((x) => x.id === song.id);
+      if (existing) {
+        upsertSongLocal(mergeSongImport(existing, song));
+        merged++;
+      } else {
+        upsertSongLocal(song);
+        imported++;
+      }
+    }
+  } catch {
+    toast("Backup konnte nicht gelesen werden (JSON-Fehler).", "warn");
+    return { imported: 0, merged: 0, invalid: 0 };
+  }
+  toast(`Backup: ${imported} neu, ${merged} zusammengeführt, ${invalid} ungültig.`);
+  return { imported, merged, invalid };
+}
+
+/**
+ * P2: Songkontext setzen (Tab merken) – Player/Position bleiben im
+ * globalen `player` unberührt, der Seitenwechsel verliert nichts.
+ */
+export function setSongContext(songId: string | null, tab?: SongContextTab): void {
+  const nextTab = tab ?? (songId ? tabForSong(state.songTabs, songId) : "uebersicht");
+  set({
+    songContext: { songId, tab: nextTab },
+    songTabs: songId ? rememberSongTab(state.songTabs, songId, nextTab) : state.songTabs,
+  });
+}
+
+export async function upsertSongsForTracks(tracks: PlaylistTrack[], refs: string[]): Promise<void> {
+  try {
+    const stored = await idb.listSongs();
+    const byId = new Map(stored.map((x) => [x.id, x]));
+    let nextSongs = state.songs;
+    for (let i = 0; i < tracks.length && i < refs.length; i++) {
+      const fresh = buildSongFromTrack(tracks[i], refs[i]);
+      const existing = byId.get(fresh.id) ?? nextSongs.find((x) => x.id === fresh.id);
+      const merged = existing ? mergeSongImport(existing, fresh) : fresh;
+      await idb.putSong(merged);
+      nextSongs = [...nextSongs.filter((x) => x.id !== merged.id), merged];
+    }
+    set({ songs: nextSongs });
+  } catch {
+    /* jsdom ohne indexedDB / Speicher voll → Playlist läuft weiter */
+  }
+}
+
+/** Gespeicherte Songs in den AppState laden (lazy, z. B. beim Playlist-Panel). */
+export async function loadSongsFromStore(): Promise<void> {
+  try {
+    const list = await idb.listSongs();
+    if (list.length) set({ songs: list });
+  } catch { /* still */ }
+}
+
+/** Ein Songobjekt lokal + im Store sichern (UI-Edits, immutable Logik dahinter). */
+export function upsertSongLocal(song: SongObject): void {
+  set({ songs: [...state.songs.filter((x) => x.id !== song.id), song] });
+  void idb.putSong(song).catch(() => { /* still */ });
 }
 
 export function addCurrentTrackToPlaylist(): void {
@@ -1243,8 +2372,8 @@ export function addCurrentTrackToPlaylist(): void {
   const tu = t.tuning ?? analyzeTuning(t.channels, t.sampleRate);
   const bounds = detectSilenceBounds(t.channels, t.sampleRate, -50, 40);
   const m = t.music;
-  const cuePoints = m && m.sections.length > 0
-    ? m.sections.slice(0, 4).map((s, idx) => ({ label: idx === 0 ? "Intro" : s.label.replace("Abschnitt ", "Part "), timeSec: Math.max(bounds.startSec, s.start) }))
+  const cuePoints = m
+    ? deriveAutoCues(m.sections, bounds.startSec)
     : [{ label: "Start", timeSec: bounds.startSec }];
   const item: PlaylistTrack = {
     id: `pl_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
@@ -1267,6 +2396,7 @@ export function addCurrentTrackToPlaylist(): void {
     audibleEndSec: bounds.endSec,
     cuePoints,
   };
+  assetAnalysisCache.set(item.id, { analysis: a, music: m ?? null, tuning: tu, findings: t.findings });
   setPlaylistSynced([...state.playlist, item]);
   toast(`„${t.name}“ zur Musikbibliothek hinzugefügt.`);
 }
@@ -1292,7 +2422,16 @@ export async function addDemoSetToPlaylist(): Promise<void> {
 }
 
 export function removePlaylistTrack(id: string): void {
+  // Blob-URL des ID3-Covers freigeben (sonst hält der Browser die Bilddaten im Speicher).
+  const gone = state.playlist.find((t) => t.id === id);
+  if (gone?.coverUrl) releaseCoverUrl(gone.coverUrl);
   setPlaylistSynced(state.playlist.filter((t) => t.id !== id), undefined, true);
+}
+
+/** Gibt eine Cover-Blob-URL frei – nur, wenn es wirklich eine Blob-URL ist. */
+function releaseCoverUrl(url: string): void {
+  if (!url.startsWith("blob:") || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  try { URL.revokeObjectURL(url); } catch { /* bereits freigegeben */ }
 }
 
 export function movePlaylistTrack(idx: number, dir: -1 | 1): void {
@@ -1421,7 +2560,7 @@ export function exportSingleTransitionWav(index: number): void {
     [sB[0].subarray(0, ov), sB[1].subarray(0, ov)],
     a.transitionOut, sr, a.bpm, b.bpm
   );
-  const blob = encodeWav([L, R], sr, 24, true);
+  const blob = encodeWav([L, R], sr, 24, true, ditherRngFor(["transition", sr, index, a.transitionOut]));
   downloadBlob(`MUSCAL_Transition_${index + 1}to${index + 2}_${a.transitionOut}.wav`, blob);
   toast(`Übergang ${index + 1} → ${index + 2} (${a.transitionOut}) separat als 24-bit WAV exportiert.`);
 }
@@ -1429,7 +2568,7 @@ export function exportSingleTransitionWav(index: number): void {
 export function exportSingleLibraryTrackWav(id: string): void {
   const tr = state.playlist.find((t) => t.id === id);
   if (!tr) return;
-  const blob = encodeWav(tr.channels, tr.sampleRate, 24, true);
+  const blob = encodeWav(tr.channels, tr.sampleRate, 24, true, ditherRngFor(["library-track", tr.id]));
   downloadBlob(`${tr.name.replace(/\.[^.]+$/, "")}_export_24bit.wav`, blob);
   toast(`„${tr.name}“ als 24-bit WAV exportiert.`);
 }
@@ -1466,7 +2605,7 @@ export function applyFeelControl(feelId: string): void {
 }
 
 export function setSleepTimer(minutes: number): void {
-  if (sleepInterval !== null) { window.clearInterval(sleepInterval); sleepInterval = null; }
+  if (sleepInterval !== null) { globalThis.clearInterval(sleepInterval); sleepInterval = null; }
   if (minutes <= 0) {
     set({ sleepTimerEndsAt: null });
     toast("Sleep-Timer deaktiviert.");
@@ -1474,10 +2613,10 @@ export function setSleepTimer(minutes: number): void {
   }
   const endsAt = Date.now() + minutes * 60 * 1000;
   set({ sleepTimerEndsAt: endsAt });
-  sleepInterval = window.setInterval(() => {
+  sleepInterval = globalThis.setInterval(() => {
     const left = endsAt - Date.now();
     if (left <= 0) {
-      if (sleepInterval !== null) { window.clearInterval(sleepInterval); sleepInterval = null; }
+      if (sleepInterval !== null) { globalThis.clearInterval(sleepInterval); sleepInterval = null; }
       player.pause();
       if (liveDj.getSnapshot().playing) liveDj.togglePlay();
       set({ sleepTimerEndsAt: null });
@@ -1502,15 +2641,49 @@ export function transferLoopToPlaylist(slotId: number): void {
 export function transferLoopToStudio(slotId: number): void {
   const audio = loopStation.getSlotAudio(slotId);
   if (!audio) { toast("Loop-Slot ist leer.", "warn"); return; }
-  adoptSource(`MUSCAL_${audio.label}.wav`, 0, "Loop Station (32-bit Float)", 32, audio.channels, audio.sampleRate);
+  adoptSource(`MUSCAL_${audio.label}.wav`, 0, "Loop Station (32-bit Float)", 32, audio.channels, audio.sampleRate,
+    undefined, { sourceKind: "loop", sourceLabel: "Loop Station" });
   set({ experienceMode: "pro", page: "studio" });
   toast(`„${audio.label}“ direkt ins Pro Mastering Studio übernommen.`);
+}
+
+/* ---------------- EAI – External Audio Capture ---------------- */
+
+/** Globaler Aufnahme-Indikator (sichtbar über Badge + EAI-Seite). */
+export function setEaiRecording(v: { startedAt: number } | null): void {
+  set({ eaiRecording: v });
+}
+
+/**
+ * Übernimmt ein fertiges External-Capture als Track-Referenz in die
+ * gemeinsame Bibliothek & DJ-Queue – gleiche Pipeline wie Loop-Transfer
+ * (makePlaylistTrack = volle Analyse inkl. Track-Registry-Daten).
+ */
+export function adoptCaptureAsTrack(name: string, channels: Float32Array[], sampleRate: number): void {
+  if (!channels.length || !channels[0].length) {
+    toast("Capture enthält keine Audiodaten – nichts übernommen.", "warn");
+    return;
+  }
+  const tr = makePlaylistTrack(name, channels, sampleRate);
+  setPlaylistSynced([...state.playlist, tr], undefined, true);
+  toast(`„${name}“ als Track-Referenz übernommen (${tr.bpm} BPM · ${tr.camelot.code} · ${tr.integratedLufs.toFixed(1)} LUFS).`);
+}
+
+/** Lädt ein External-Capture direkt ins Pro Mastering Studio (nichtdestruktiv). */
+export function adoptCaptureForStudio(name: string, channels: Float32Array[], sampleRate: number): void {
+  if (!channels.length || !channels[0].length) {
+    toast("Capture enthält keine Audiodaten.", "warn");
+    return;
+  }
+  adoptSource(name, 0, "External Capture (Browser, Float32)", 32, channels, sampleRate);
+  set({ experienceMode: "pro", page: "studio" });
+  toast(`Capture „${name}“ fürs Mastering geladen – Original bleibt unverändert.`);
 }
 
 export function exportLoopSlotWav(slotId: number): void {
   const audio = loopStation.getSlotAudio(slotId);
   if (!audio) return;
-  const blob = encodeWav(audio.channels, audio.sampleRate, 24, true);
+  const blob = encodeWav(audio.channels, audio.sampleRate, 24, true, ditherRngFor(["loop-slot", slotId, audio.sampleRate]));
   downloadBlob(`MUSCAL_${audio.label.replace(/\s+/g, "_")}_24bit.wav`, blob);
   toast(`„${audio.label}“ als 24-bit WAV exportiert.`);
 }
@@ -1519,12 +2692,33 @@ export function toggleFavoriteTrack(id: string): void {
   setPlaylistSynced(state.playlist.map((t) => (t.id === id ? { ...t, favorite: !t.favorite } : t)));
 }
 
+/**
+ * Öffnet einen Bibliothekstitel im Studio/Mastering. Das Audio wird kopiert
+ * (das Original in der Bibliothek bleibt unangetastet), die Asset-ID wird
+ * mitgeführt und eine vorhandene Analyse wiederverwendet – kein Re-Import.
+ */
 export function loadLibraryTrackIntoStudio(id: string): void {
   const tr = state.playlist.find((x) => x.id === id);
-  if (!tr) return;
-  adoptSource(tr.name, 0, "Bibliothek (32-bit Float)", 32, tr.channels.map((c) => new Float32Array(c)), tr.sampleRate);
+  if (!tr) { toast("Titel nicht in der Bibliothek gefunden.", "warn"); return; }
+  let transfer;
+  try {
+    transfer = prepareLibraryTransfer(tr, assetAnalysisCache.get(tr.id) ?? null);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : "Titel konnte nicht geöffnet werden.", "err");
+    return;
+  }
+  adoptSource(
+    transfer.name, 0, "Bibliothek (32-bit Float)", 32,
+    transfer.channels, transfer.sampleRate,
+    `„${transfer.name}“ aus der Bibliothek geöffnet – bereit zum Mastern (kein Re-Import).`,
+    {
+      assetId: transfer.assetId,
+      sourceKind: transfer.sourceKind,
+      sourceLabel: transfer.sourceLabel,
+      cached: transfer.cached,
+    },
+  );
   set({ experienceMode: "pro", page: "studio" });
-  toast(`„${tr.name}“ im Studio / Pro geöffnet – bereit zum Mastern.`);
 }
 
 export function setMixConfig(patch: Partial<PlaylistMixConfig>): void {
@@ -1608,6 +2802,14 @@ export function djNext(): void { liveDj.next(); }
 export function djPrev(): void { liveDj.prev(); }
 export function djSeek(sec: number): void { liveDj.seekActive(sec); }
 export function djTriggerTransitionNow(): void { liveDj.triggerTransitionNow(); }
+/** P6: zeitgesteuerte Live-XF-Rampe (rampenweise Überblendung über Zeit). */
+export function djStartLiveTransition(nextIndex: number, durSec?: number, type?: TransitionType): void {
+  liveDj.startLiveTransition(nextIndex, durSec, type);
+}
+/** P6: XF-Rampe auf den nächsten Track (Knopfdruck, ohne Auto-DJ). */
+export function djStartLiveTransitionNow(durSec?: number, type?: TransitionType): void {
+  liveDj.startLiveTransitionNow(durSec, type);
+}
 export function djSetCrossfader(v: number): void { liveDj.setCrossfader(v); }
 export function djSetAutoDj(on: boolean): void { liveDj.setAutoDj(on); }
 export function djSetShuffle(on: boolean): void { liveDj.setShuffle(on); }
@@ -1617,6 +2819,10 @@ export function djSetLive432(on: boolean, hz?: number): void {
   toast(on ? `Live-Wiedergabe auf ${(hz ?? state.mixConfig.targetA4Hz).toFixed(2)} Hz umgestellt (Echtzeit).` : "Live-Stimmung zurück auf Original.");
 }
 export function djSetDeckEq(id: DeckId, patch: Partial<DeckEqState>): void { liveDj.setDeckEq(id, patch); }
+/** UX: Track nur laden (kein Auto-Play) – Deck bestimmt das Ziel. */
+export function djLoadDeck(id: DeckId, trackIndex: number): void { liveDj.loadDeck(id, trackIndex); }
+/** UX: Deck leeren (Menü „Entfernen“). */
+export function djClearDeck(id: DeckId): void { liveDj.clearDeck(id); }
 
 export function setGlobalVolume(v: number): void {
   const clamped = Math.min(1, Math.max(0, v));
@@ -1632,11 +2838,292 @@ export function setGlobalMono(on: boolean): void {
 }
 
 export function djLoadToDeck(id: DeckId, index: number, autoplay = true): void {
+  if (index < 0 || index >= state.playlist.length) {
+    toast(`Deck ${id}: kein Track an Position ${index + 1}.`, "warn");
+    return;
+  }
+  /* Playlist der Engine angleichen – sonst lädt das Deck stillschweigend nichts. */
+  liveDj.setPlaylist(state.playlist);
   liveDj.loadTrackToDeck(id, index, autoplay);
+  syncDeckMeta(id);
 }
 export function djToggleDeckPlay(id: DeckId): void { liveDj.toggleDeckPlay(id); }
 export function djSeekDeck(id: DeckId, sec: number): void { liveDj.seekDeck(id, sec); }
+/** Eigener Cue am aktuellen Punkt des Decks (auch pausiertes Deck). */
+export function djAddCustomCue(id: DeckId, sec?: number): void {
+  liveDj.addCustomCue(id, sec);
+  void syncDeckCuesToSong(id);
+}
+/** Eigenen Cue entfernen (0-basierter Index im Snapshot). */
+export function djRemoveCustomCue(id: DeckId, idx: number): void { liveDj.removeCustomCue(id, idx); 
+  void syncDeckCuesToSong(id);
+}
 export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); }
+
+/* ---------------- DJ: Cues, Beatgrid, Sprünge, Loops (Phase 3 B/C/D) ---------------- */
+
+const GRID_STORAGE_PREFIX = "muscal.grid.v1";
+
+function deckSnapshotOf(id: DeckId) {
+  const snap = liveDj.getSnapshot();
+  return id === "A" ? snap.deckA : snap.deckB;
+}
+
+function trackById(trackId: string | null): PlaylistTrack | null {
+  if (!trackId) return null;
+  return state.playlist.find((t) => t.id === trackId) ?? null;
+}
+
+/** Manuell korrigiertes Beatgrid lesen (pro Track gespeichert). */
+function loadManualGrid(trackId: string): BeatGrid | null {
+  try {
+    const raw = localStorage.getItem(`${GRID_STORAGE_PREFIX}:${trackId}`);
+    if (!raw) return null;
+    const g = JSON.parse(raw) as BeatGrid;
+    if (!Number.isFinite(g?.bpm) || !Number.isFinite(g?.firstBeatSec)) return null;
+    return { bpm: g.bpm, firstBeatSec: Math.max(0, g.firstBeatSec), confidence: 1 };
+  } catch { return null; }
+}
+
+function persistManualGrid(trackId: string, grid: BeatGrid | null): void {
+  try {
+    if (!grid) localStorage.removeItem(`${GRID_STORAGE_PREFIX}:${trackId}`);
+    else localStorage.setItem(`${GRID_STORAGE_PREFIX}:${trackId}`, JSON.stringify({ bpm: grid.bpm, firstBeatSec: grid.firstBeatSec }));
+  } catch { /* Speicher voll – Grid bleibt für die Sitzung gültig */ }
+}
+
+function persistDeckCues(trackId: string, cues: CuePoint[]): void {
+  try { localStorage.setItem(cueStorageKey(trackId), serializeCues(cues)); } catch { /* sitzungslokal */ }
+}
+
+/**
+ * Beatgrid eines Titels: manuelle Korrektur hat Vorrang, sonst aus der
+ * Musikanalyse. Die Konfidenz ist ehrlich – ohne Analyse gibt es kein Grid.
+ */
+export function deriveBeatGrid(track: PlaylistTrack | null): BeatGrid | null {
+  if (!track) return null;
+  const manual = loadManualGrid(track.id);
+  if (manual) return manual;
+  const cached = assetAnalysisCache.get(track.id);
+  const music = (cached?.music ?? null) as MusicAnalysis | null;
+  if (!music || !Number.isFinite(music.bpm) || music.bpm <= 0) {
+    /* Kein Musik-Analyseergebnis: nur die BPM-Schätzung des Titels. Das ist
+     * bewusst ein UNSICHERES Grid (Konfidenz unter der Schwelle) – Sprünge und
+     * Loops werden dann nicht quantisiert, sondern ehrlich abgelehnt. */
+    if (!Number.isFinite(track.bpm) || track.bpm <= 0) return null;
+    return { bpm: track.bpm, firstBeatSec: Math.max(0, track.audibleStartSec ?? 0), confidence: 0.2 };
+  }
+  const candidateScore = music.bpmCandidates?.[0]?.score ?? 0.5;
+  const confidence = Math.max(0, Math.min(1, (music.regularity ?? 0) * (0.5 + 0.5 * candidateScore)));
+  return {
+    bpm: music.bpm,
+    firstBeatSec: Math.max(0, music.beatTimes?.[0] ?? 0),
+    confidence,
+  };
+}
+
+/** Lädt Cues + Grid + Loop-Zustand für den Track, der auf dem Deck liegt. */
+export function syncDeckMeta(id: DeckId): void {
+  const deck = deckSnapshotOf(id);
+  const track = trackById(deck.trackId);
+  let cues: CuePoint[] = [];
+  if (track) {
+    try { cues = parseCues(localStorage.getItem(cueStorageKey(track.id))); } catch { cues = []; }
+  }
+  set({
+    deckCues: { ...state.deckCues, [id]: cues },
+    deckGrids: { ...state.deckGrids, [id]: deriveBeatGrid(track) },
+    deckLoops: { ...state.deckLoops, [id]: null },
+  });
+}
+
+function requireDeckTrack(id: DeckId): { deck: ReturnType<typeof deckSnapshotOf>; track: PlaylistTrack } | null {
+  const deck = deckSnapshotOf(id);
+  const track = trackById(deck.trackId);
+  if (!deck.trackId || !track) {
+    toast(`Deck ${id}: zuerst einen Track laden.`, "warn");
+    return null;
+  }
+  return { deck, track };
+}
+
+/** Hot Cue setzen (oder belegten Slot ersetzen). */
+export function djSetDeckCue(id: DeckId, slot?: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const { deck, track } = ctxDeck;
+  const targetSlot = slot ?? nextFreeSlot(state.deckCues[id]);
+  const result = setCue(state.deckCues[id], { slot: targetSlot, timeSec: deck.position }, state.deckGrids[id], deck.duration);
+  if (!result.cue) return;
+  persistDeckCues(track.id, result.cues);
+  set({ deckCues: { ...state.deckCues, [id]: result.cues } });
+  if (!result.quantized.snapped) toast("Beatgrid unsicher – Cue ohne Quantisierung gesetzt.", "warn");
+  else toast(`Cue ${result.cue.slot} gesetzt (${result.cue.timeSec.toFixed(2)} s).`);
+}
+
+/** Memory Cue setzen (Sprungmarke, kein Trigger-Slot). */
+export function djSetDeckMemoryCue(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const { deck, track } = ctxDeck;
+  const result = setCue(state.deckCues[id], { kind: "memory", timeSec: deck.position }, state.deckGrids[id], deck.duration);
+  persistDeckCues(track.id, result.cues);
+  set({ deckCues: { ...state.deckCues, [id]: result.cues } });
+  toast(`Memory Cue bei ${result.cue?.timeSec.toFixed(2)} s gesetzt.`);
+}
+
+export function djUpdateDeckCue(id: DeckId, cueId: string, patch: { label?: string; color?: CueColor; timeSec?: number }): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const cues = updateCue(state.deckCues[id], cueId, patch, state.deckGrids[id], ctxDeck.deck.duration);
+  persistDeckCues(ctxDeck.track.id, cues);
+  set({ deckCues: { ...state.deckCues, [id]: cues } });
+}
+
+export function djDeleteDeckCue(id: DeckId, cueId: string): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const cues = deleteCue(state.deckCues[id], cueId);
+  persistDeckCues(ctxDeck.track.id, cues);
+  set({ deckCues: { ...state.deckCues, [id]: cues } });
+}
+
+export function djJumpToCue(id: DeckId, cueId: string): void {
+  const cue = state.deckCues[id].find((c) => c.id === cueId);
+  if (!cue) return;
+  liveDj.seekDeck(id, cue.timeSec);
+}
+
+/** Beat Jump (auch rückwärts, negative Beat-Zahl). */
+export function djJumpBeats(id: DeckId, beats: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const { deck } = ctxDeck;
+  const jump = beatJump(deck.position, beats, state.deckGrids[id], deck.duration);
+  if (!jump.snapped) {
+    toast(jump.reason === "unsicheres-grid"
+      ? "Beatgrid unsicher – kein quantisierter Sprung (Grid bitte korrigieren)."
+      : "Kein Beatgrid vorhanden – Sprung nicht möglich.", "warn");
+    return;
+  }
+  liveDj.seekDeck(id, jump.timeSec);
+}
+
+/** Phrasensprung (Standard: 4 Takte = 16 Beats). */
+export function djJumpPhrase(id: DeckId, direction: 1 | -1 = 1): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const jump = phraseJump(ctxDeck.deck.position, state.deckGrids[id], ctxDeck.deck.duration, direction);
+  if (!jump.snapped) {
+    toast("Ohne verlässliches Beatgrid kein Phrasensprung.", "warn");
+    return;
+  }
+  liveDj.seekDeck(id, jump.timeSec);
+}
+
+/** Loop-In setzen (quantisiert, wenn das Grid es zulässt). */
+export function djLoopIn(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const point = setLoopIn(ctxDeck.deck.position, state.deckGrids[id], ctxDeck.deck.duration);
+  const active = state.deckLoops[id];
+  const range = active ? setLoopOut(point.startSec, active.endSec, state.deckGrids[id], ctxDeck.deck.duration) : null;
+  if (range) {
+    liveDj.setDeckLoopRange(id, range.startSec, range.endSec, true);
+    set({ deckLoops: { ...state.deckLoops, [id]: range } });
+  } else {
+    set({ deckLoops: { ...state.deckLoops, [id]: { startSec: point.startSec, endSec: point.startSec, beats: 0, quantized: point.snapped } } });
+  }
+  toast(`Loop-In bei ${point.startSec.toFixed(2)} s${point.snapped ? "" : " (ohne Quantisierung)"}.`);
+}
+
+/** Loop-Out setzen und Loop aktivieren. */
+export function djLoopOut(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  const open = state.deckLoops[id];
+  const start = open?.startSec ?? ctxDeck.deck.loopStart;
+  const range = setLoopOut(start, ctxDeck.deck.position, state.deckGrids[id], ctxDeck.deck.duration);
+  if (!range) {
+    toast("Loop-Out braucht ein verlässliches Beatgrid und einen Punkt nach Loop-In.", "warn");
+    return;
+  }
+  const applied = liveDj.setDeckLoopRange(id, range.startSec, range.endSec, true);
+  set({ deckLoops: { ...state.deckLoops, [id]: applied ? range : null } });
+  toast(applied
+    ? `Loop aktiv: ${range.beats} Beats (${(range.endSec - range.startSec).toFixed(2)} s).`
+    : "Loop konnte nicht gesetzt werden – Deck spielt nicht.", applied ? "ok" : "warn");
+}
+
+export function djLoopOff(id: DeckId): void {
+  liveDj.setDeckLoopRange(id, 0, null, false);
+  djSetDeckEq(id, { loopBeats: 0 });
+  set({ deckLoops: { ...state.deckLoops, [id]: null } });
+}
+
+/** Loop-Retrigger: zurück an den Loop-Anfang, Loop bleibt aktiv. */
+export function djRetriggerLoop(id: DeckId): void {
+  const range = state.deckLoops[id];
+  if (!range) { toast("Kein Loop aktiv.", "warn"); return; }
+  liveDj.seekDeck(id, range.startSec);
+}
+
+/** Auto-Loop mit fester Beat-Länge ab aktueller Position. */
+export function djLoopBeats(id: DeckId, beats: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  if (beats === 0) { djLoopOff(id); return; }
+  const range = loopAt(ctxDeck.deck.position, beats, state.deckGrids[id], ctxDeck.deck.duration);
+  if (range) {
+    liveDj.setDeckLoopRange(id, range.startSec, range.endSec, true);
+    set({ deckLoops: { ...state.deckLoops, [id]: range } });
+    djSetDeckEq(id, { loopBeats: 0 });
+    return;
+  }
+  // Ohne verlässliches Grid: ehrlicher Fallback über die Beat-Länge des Tracks.
+  djSetDeckEq(id, { loopBeats: beats as 0 | 4 | 8 | 16 });
+  toast("Beatgrid unsicher – Loop nutzt die BPM-Schätzung des Titels.", "warn");
+}
+
+/** Manuelle Beatgrid-Korrektur (BPM + erste Eins). */
+export function djSetManualGrid(id: DeckId, bpm: number, firstBeatSec: number): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  if (!Number.isFinite(bpm) || bpm < 40 || bpm > 220) {
+    toast("BPM muss zwischen 40 und 220 liegen.", "warn");
+    return;
+  }
+  const grid: BeatGrid = { bpm, firstBeatSec: Math.max(0, firstBeatSec), confidence: 1 };
+  persistManualGrid(ctxDeck.track.id, grid);
+  set({ deckGrids: { ...state.deckGrids, [id]: grid } });
+  toast(`Beatgrid manuell gesetzt: ${bpm.toFixed(1)} BPM, erste Eins ${firstBeatSec.toFixed(3)} s.`);
+}
+
+export function djClearManualGrid(id: DeckId): void {
+  const ctxDeck = requireDeckTrack(id);
+  if (!ctxDeck) return;
+  persistManualGrid(ctxDeck.track.id, null);
+  set({ deckGrids: { ...state.deckGrids, [id]: deriveBeatGrid(ctxDeck.track) } });
+  toast("Manuelles Beatgrid verworfen – Analysewert gilt wieder.");
+}
+
+/** Kanal-Trim (dB) und Kanal-Fader je Deck. */
+export function djSetDeckGain(id: DeckId, gainDb: number): void {
+  liveDj.setDeckEq(id, { gainDb: Math.max(-24, Math.min(12, gainDb)) });
+}
+export function djSetDeckChannelGain(id: DeckId, channelGain: number): void {
+  liveDj.setDeckEq(id, { channelGain: Math.max(0, Math.min(1.5, channelGain)) });
+}
+
+
+/** P4 PracticePassage: freier Deck-Loop, Tempo-Rampe, Auto-Fade. */
+export function djSetLoopRegion(id: DeckId, fromSec: number, toSec: number): void {
+  liveDj.setLoopRegion(id, fromSec, toSec);
+}
+export function djClearLoopRegion(id: DeckId): void { liveDj.clearLoopRegion(id); }
+export function djSetDeckRate(id: DeckId, rate: number): void { liveDj.setDeckRate(id, rate); }
+export function djResetDeckRate(id: DeckId): void { liveDj.resetDeckRate(id); }
+export function djFadeDeckOut(id: DeckId, durSec: number): void { liveDj.fadeDeckOut(id, durSec); }
 
 /* ---------------- Dual Experience Layer (Party / Pro · Scenes · Master Control) ---------------- */
 
@@ -1644,7 +3131,7 @@ export function djToggleBeatSync(id: DeckId): void { liveDj.toggleBeatSync(id); 
  * ExperienceModeManager: Wechselt ausschließlich die sichtbare Bedienoberfläche.
  * Wiedergabe, aktive Audio-Engine, Tuning, EQ, Szenen & Session bleiben 100 % unterbrechungsfrei erhalten!
  */
-let bannerTimer: number | null = null;
+let bannerTimer: ReturnType<typeof setTimeout> | null = null;
 export function setExperienceMode(mode: ExperienceMode): void {
   if (state.experienceMode === mode) return;
   const audioLive = state.playing || state.dj.playing || state.playgroundRunning;
@@ -1654,8 +3141,8 @@ export function setExperienceMode(mode: ExperienceMode): void {
     : `1 Engine synchron${tuneNote}`;
   set({ experienceMode: mode, contextBanner: banner });
   if (typeof window !== "undefined") {
-    if (bannerTimer) window.clearTimeout(bannerTimer);
-    bannerTimer = window.setTimeout(() => set({ contextBanner: null }), 2600);
+    if (bannerTimer) globalThis.clearTimeout(bannerTimer);
+    bannerTimer = globalThis.setTimeout(() => set({ contextBanner: null }), 2600);
   }
 }
 
@@ -1759,19 +3246,22 @@ export async function runOneClickImprove(): Promise<void> {
     const tr = state.playlist[idx];
     if (tr) {
       // Direkt synchron als Studio-Verarbeitungskopie übernehmen, damit Analyse + Mastering sauber laufen
-      const analysis = analyzeAudio(tr.channels, tr.sampleRate);
-      const tuning = analyzeTuning(tr.channels, tr.sampleRate);
-      let music: MusicAnalysis | null = null;
-      try { music = analyzeMusic(tr.channels, tr.sampleRate); } catch { music = null; }
-      const findings = mixDiagnostics(analysis, music);
+      const cached = assetAnalysisCache.get(tr.id) ?? null;
+      const analysis = cached?.analysis ?? analyzeAudio(tr.channels, tr.sampleRate);
+      const tuning = cached?.tuning ?? analyzeTuning(tr.channels, tr.sampleRate);
+      let music: MusicAnalysis | null = cached?.music ?? null;
+      if (!cached) { try { music = analyzeMusic(tr.channels, tr.sampleRate); } catch { music = null; } }
+      const findings = cached?.findings ?? mixDiagnostics(analysis, music);
+      assetAnalysisCache.set(tr.id, { analysis, music, tuning, findings });
       targetTrack = {
         name: tr.name, fileSize: 0, container: "Bibliothek (32-bit Float)", bitDepth: 32,
-        channels: tr.channels.map((c) => new Float32Array(c)),
-        rawOriginalChannels: tr.channels.map((c) => new Float32Array(c)),
+        channels: copyForProcessing(tr.channels),
+        rawOriginalChannels: copyForProcessing(tr.channels),
         processingTags: [],
         sampleRate: tr.sampleRate, duration: tr.duration,
         peaks: computeWavePeaks(tr.channels, 1600),
         analysis, music, tuning, findings,
+        assetId: tr.id, sourceKind: "library", sourceLabel: "Musikbibliothek",
       };
       player.setVariantData("original", targetTrack.channels, targetTrack.sampleRate, analysis.integratedLufs);
       set({ track: targetTrack });
@@ -1782,6 +3272,7 @@ export async function runOneClickImprove(): Promise<void> {
     toast("Bitte zuerst einen Song oder das Demo-Set laden.", "warn");
     return;
   }
+
 
   set({
     improveFlow: {
@@ -1904,7 +3395,9 @@ export function loadRecordingIntoStudio(): void {
     "Live-Aufnahme (24-bit WAV)",
     24,
     rec.channels.map((c) => new Float32Array(c)),
-    rec.sampleRate
+    rec.sampleRate,
+    undefined,
+    { sourceKind: "recording", sourceLabel: "Live-Aufnahme" }
   );
   set({ experienceMode: "pro", page: "studio" });
   toast("Live-Aufnahme im Pro Studio geöffnet – bereit für Analyse, Mastering & Export.");
@@ -2032,7 +3525,8 @@ export async function renderPlaylistMixAction(): Promise<void> {
 export function exportPlaylistMixWav(bitDepth: 16 | 24 | 32): void {
   const m = state.mixResult;
   if (!m) { toast("Zuerst den Playlist-Mix rendern.", "warn"); return; }
-  const blob = encodeWav(m.channels, m.sampleRate, bitDepth, bitDepth !== 32);
+  const blob = encodeWav(m.channels, m.sampleRate, bitDepth, bitDepth !== 32,
+    ditherRngFor(["playlist-mix", m.sampleRate, bitDepth, m.duration]));
   const hzTag = state.mixConfig.autoTuneEnabled ? `_${Math.round(state.mixConfig.targetA4Hz)}Hz` : "";
   downloadBlob(`Indieaner_DJMix${hzTag}_${bitDepth}bit.wav`, blob);
   toast(`DJ-Mix als WAV (${bitDepth}-bit) exportiert.`);
@@ -2060,8 +3554,5 @@ export function useApp(): AppState {
 }
 
 /** rAF-basierter Positions-Hook für flüssige Playheads. */
-export function usePlayPosition(): number {
-  const cb = useCallback(() => player.currentTime(), []);
-  void cb;
-  return player.currentTime();
-}
+/* usePlayPosition entfernt: aktiver Positions-Hook ist usePlayhead aus @/ui/transport
+ * (18 Nutzer); dieser tote Zwillings-Hook lieferte keine Re-Rendering-Aktualisierung. */

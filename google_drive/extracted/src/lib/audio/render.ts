@@ -6,13 +6,15 @@
  */
 import { analyzeAudio, type Analysis } from "./analysis";
 import {
-  calcBiquad, dbToLin, linToDb, makeBiquadStates, makeLcg, makeLimiterState,
+  calcBiquad, dbToLin, linToDb, makeBiquadStates, makeLimiterState,
   processBiquad, processCompressor, processLimiter, processTransient, processWidth, sanitize,
   type LimiterState,
 } from "./dsp";
 import { normalizeRackOrder, type ChainSettings } from "./rules";
 import { masterBus } from "./masterBus";
-import { encodeWav, parseWav } from "./wav";
+import { ditherRngFor, encodeWav, parseWav } from "./wav";
+import { encodeFlacAsync } from "./flac";
+import { encodeMp3Async, resolveMp3SampleRate } from "./mp3";
 
 export interface RenderResult {
   channels: Float32Array[];
@@ -102,8 +104,108 @@ export interface SourceAudio {
 }
 
 let sharedCtx: AudioContext | null = null;
+
+/* ---------------- AudioContext-Lebenszyklus ----------------
+ * Ein Browser kann den Context jederzeit anhalten: Autoplay-Policy, Tab im
+ * Hintergrund, Standby, Gerätewechsel, Safari „interrupted". Vorher fiel das
+ * nirgends auf – die App blieb stumm und zeigte weiter „läuft". Diese Schicht
+ * macht den Zustand sichtbar und bietet eine ehrliche Wiederaufnahme an.
+ */
+export type AudioContextStateName = "running" | "suspended" | "interrupted" | "closed" | "unknown";
+
+export interface AudioContextStatus {
+  state: AudioContextStateName;
+  /** Zeitpunkt der Meldung (Date.now), nicht die Audio-Uhr. */
+  at: number;
+  sampleRate: number;
+  reason: "init" | "statechange" | "visibility" | "resume" | "suspend";
+}
+
+type StatusListener = (s: AudioContextStatus) => void;
+const statusListeners = new Set<StatusListener>();
+let lastStatus: AudioContextStatus = { state: "unknown", at: 0, sampleRate: 0, reason: "init" };
+let suspendGate: (() => boolean) | null = null;
+let lifecycleAttached = false;
+
+function normalizeState(raw: string | undefined): AudioContextStateName {
+  if (raw === "running" || raw === "suspended" || raw === "closed" || raw === "interrupted") return raw;
+  return "unknown";
+}
+
+/** Registriert einen Status-Listener (Rückgabe: Abmeldefunktion). */
+export function onAudioContextStatus(cb: StatusListener): () => void {
+  statusListeners.add(cb);
+  return () => { statusListeners.delete(cb); };
+}
+
+export function getAudioContextStatus(): AudioContextStatus { return lastStatus; }
+
+/**
+ * Gate: Solange es `true` liefert, wird der Context NICHT automatisch
+ * angehalten (z. B. während Aufnahme oder laufendem Export).
+ */
+export function setAudioSuspendGate(fn: (() => boolean) | null): void { suspendGate = fn; }
+
+function emitStatus(state: AudioContextStateName, reason: AudioContextStatus["reason"]): void {
+  lastStatus = {
+    state,
+    at: Date.now(),
+    sampleRate: sharedCtx?.sampleRate ?? 0,
+    reason,
+  };
+  for (const cb of statusListeners) {
+    try { cb(lastStatus); } catch { /* ein Listener darf die anderen nicht blockieren */ }
+  }
+}
+
+/** Versucht, den Context wieder aufzunehmen – und meldet, ob es geklappt hat. */
+export async function resumeAudioContext(reason: AudioContextStatus["reason"] = "resume"): Promise<boolean> {
+  if (!sharedCtx) return false;
+  if (String(sharedCtx.state) === "running") { emitStatus("running", reason); return true; }
+  try {
+    await sharedCtx.resume();
+  } catch {
+    emitStatus(normalizeState(sharedCtx.state), reason);
+    return false;
+  }
+  const stateAfter = String(sharedCtx.state);
+  const ok = stateAfter === "running";
+  emitStatus(normalizeState(sharedCtx.state), reason);
+  return ok;
+}
+
+/** Einmalige Verdrahtung von `statechange` + `visibilitychange`. */
+function attachLifecycle(ctx: AudioContext): void {
+  if (lifecycleAttached) return;
+  lifecycleAttached = true;
+  try {
+    ctx.onstatechange = () => emitStatus(normalizeState(ctx.state), "statechange");
+  } catch { /* Attrappen ohne Setter */ }
+
+  if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      // Nicht anhalten, wenn gerade aufgenommen/gerendert wird.
+      if (suspendGate?.()) return;
+      if (ctx.state !== "running") return;
+      void ctx.suspend().then(
+        () => emitStatus("suspended", "suspend"),
+        () => emitStatus(normalizeState(ctx.state), "suspend"),
+      );
+      return;
+    }
+    // Rückkehr in den Tab: Wiederaufnahme anbieten (Autoplay-Policy kann sie verweigern).
+    if (ctx.state === "running") return;
+    void resumeAudioContext("visibility");
+  });
+}
+
 export function getAudioContext(): AudioContext {
-  if (!sharedCtx) sharedCtx = new AudioContext();
+  if (!sharedCtx) {
+    sharedCtx = new AudioContext();
+    attachLifecycle(sharedCtx);
+    emitStatus(normalizeState(sharedCtx.state), "init");
+  }
   if (sharedCtx.state === "suspended") void sharedCtx.resume();
   return sharedCtx;
 }
@@ -148,11 +250,27 @@ export async function resampleAudio(channels: Float32Array[], fromRate: number, 
 
 /* ---------------- Export ---------------- */
 
+/**
+ * Exportformat:
+ *  - "wav"  verlustfrei, unkomprimiert (16/24-bit PCM, 32-bit Float)
+ *  - "flac" verlustfrei, komprimiert (16/24-bit)
+ *  - "mp3"  verlustbehaftet (nur wenn der optionale LAME-Encoder lokal liegt)
+ */
+export type ExportFormat = "wav" | "flac" | "mp3";
+
 export interface ExportOptions {
+  /** Standard: "wav". FLAC ist ebenfalls verlustfrei, aber komprimiert. */
+  format?: ExportFormat;
   bitDepth: 16 | 24 | 32;
   sampleRate: number;
   targetLufs: number | null;   // finale Loudness-Normalisierung (null = aus)
   ceilingDb: number;
+  /**
+   * Optionaler, fachlicher Dither-Seed (z. B. Asset-ID + Version).
+   * Gleicher Seed + gleicher Input ⇒ bitgleiche Datei; verschiedene Seeds
+   * ergeben unterschiedliches (aber jeweils reproduzierbares) Dither-Rauschen.
+   */
+  ditherSeed?: string;
 }
 
 export async function renderExport(
@@ -173,14 +291,44 @@ export async function renderExport(
     }
   }
   onProgress?.({ phase: "Resampling", fraction: 0.4 });
-  if (opts.sampleRate !== sr) {
-    work = await resampleAudio(work, sr, opts.sampleRate);
-    sr = opts.sampleRate;
+  // MP3 kennt nur 8–48 kHz in Stufen – ggf. auf die passende Rate rendern.
+  const targetRate = opts.format === "mp3" ? resolveMp3SampleRate(opts.sampleRate) : opts.sampleRate;
+  if (targetRate !== sr) {
+    work = await resampleAudio(work, sr, targetRate);
+    sr = targetRate;
   }
   onProgress?.({ phase: "Kodierung", fraction: 0.75 });
-  // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
-  const dither = opts.bitDepth !== 32;
-  const blob = encodeWav(work, sr, opts.bitDepth, dither, makeLcg(20260213));
+  const format = opts.format ?? "wav";
+  let blob: Blob;
+  if (format === "flac") {
+    // FLAC kennt kein 32-bit-Float: auf 24-bit PCM abbilden (verlustfrei
+    // gegenüber dem 24-bit-Master; 32-bit-Float-Master werden auf 24-bit gerundet).
+    const { bytes } = await encodeFlacAsync(
+      work,
+      sr,
+      { bitDepth: opts.bitDepth === 32 ? 24 : opts.bitDepth },
+      (f) => onProgress?.({ phase: "FLAC-Kodierung", fraction: 0.75 + 0.2 * f }),
+    );
+    blob = new Blob([bytes as unknown as BlobPart], { type: "audio/flac" });
+  } else if (format === "mp3") {
+    const bytes = await encodeMp3Async(
+      work,
+      sr,
+      {},
+      (f) => onProgress?.({ phase: "MP3-Kodierung", fraction: 0.75 + 0.2 * f }),
+    );
+    blob = new Blob([bytes as unknown as BlobPart], { type: "audio/mpeg" });
+  } else {
+    /* Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM).
+     * Seed kommt aus den Exportparametern, nicht aus der Zeit: identischer
+     * Input + identische Einstellungen → bitgleiche Datei (Q8). */
+    const dither = opts.bitDepth !== 32;
+    const seedParts: Array<string | number> = [
+      "muscal-export", opts.ditherSeed ?? "default", format, opts.bitDepth, sr,
+      opts.ceilingDb ?? "none", opts.targetLufs ?? "none", work.length, work[0]?.length ?? 0,
+    ];
+    blob = encodeWav(work, sr, opts.bitDepth, dither, ditherRngFor(seedParts));
+  }
   onProgress?.({ phase: "Integritätsprüfung", fraction: 0.95 });
   const analysis = analyzeAudio(work, sr);
   return { blob, channels: work, sampleRate: sr, analysis };
@@ -236,6 +384,13 @@ export class Player {
   duration(): number {
     const v = this.variants.get(this.variant);
     return v ? v.channels[0].length / v.sampleRate : 0;
+  }
+
+  /** A/B-Nachweis: welche Variante liegt in welcher Lautheit im Player? */
+  variantInfo(id: VariantId): { sampleRate: number; integratedLufs: number; samples: number } | null {
+    const v = this.variants.get(id);
+    if (!v || !v.channels[0]) return null;
+    return { sampleRate: v.sampleRate, integratedLufs: v.integratedLufs, samples: v.channels[0].length };
   }
 
   trimDb(id: VariantId): number {
