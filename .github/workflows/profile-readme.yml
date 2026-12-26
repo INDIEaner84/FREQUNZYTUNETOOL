@@ -1,0 +1,76 @@
+---
+name: Profile README
+#
+# Legt das GitHub-Profil-Repository INDIEaner84/INDIEaner84 an und spielt
+# dort README + Logo ab. Idempotent: existiert das Repo schon, wird es nur
+# aktualisiert. Quelle der Wahrheit ist docs/PROFILE_README.md im Haupt-Repo.
+#
+# Auslöser: manuell ("Run workflow") oder Push auf docs/PROFILE_README.md.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "docs/PROFILE_README.md"
+      - ".github/workflows/profile-readme.yml"
+
+permissions:
+  contents: write
+  administration: write
+
+jobs:
+  publish-profile:
+    name: Profil-README veröffentlichen
+    runs-on: ubuntu-latest
+    steps:
+      - name: Quellen holen
+        uses: actions/checkout@v4
+
+      - name: Profil-Repository anlegen (falls es fehlt)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: INDIEaner84
+        run: |
+          set -euo pipefail
+          CODE=$(curl -s -o /tmp/create.json -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/user/repos \
+            -d "{\"name\":\"$REPO_NAME\",\"description\":\"Profil von INDIEaner84 - Audio-/DSP-Tools, lokale Browser-Apps, Agenten-Workflows\",\"private\":false,\"auto_init\":true}")
+          echo "create repo -> HTTP $CODE"
+          cat /tmp/create.json | head -c 400; echo
+          if [ "$CODE" = "403" ] || [ "$CODE" = "422" ]; then
+            echo "::warning::Repo konnte nicht angelegt werden (HTTP $CODE) - evtl. existiert es bereits oder die Token-Permissions reichen nicht."
+          fi
+
+      - name: README + Logo veröffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: INDIEaner84
+        run: |
+          set -euo pipefail
+          put_file() {
+            local path="$1" file="$2" msg="$3"
+            local sha=""
+            sha=$(gh api "repos/$REPO_NAME/$REPO_NAME/contents/$path" --jq .sha 2>/dev/null || echo "")
+            if [ -n "$sha" ]; then
+              gh api --method PUT "repos/$REPO_NAME/$REPO_NAME/contents/$path" \
+                -f message="$msg" -f content="$(base64 -w0 "$file")" -f sha="$sha" >/dev/null
+            else
+              gh api --method PUT "repos/$REPO_NAME/$REPO_NAME/contents/$path" \
+                -f message="$msg" -f content="$(base64 -w0 "$file")" >/dev/null
+            fi
+            echo "published: $path"
+          }
+          put_file "README.md" "docs/PROFILE_README.md" "docs: Profil-README aktualisieren"
+          mkdir -p .tmp-assets
+          cp google_drive/extracted/public/icon-1254.png .tmp-assets/muscal-logo.png
+          put_file "assets/muscal-logo.png" ".tmp-assets/muscal-logo.png" "assets: Logo aktualisieren"
+
+      - name: Ergebnis protokollieren
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: INDIEaner84
+        run: |
+          gh repo view "$REPO_NAME/$REPO_NAME" --json url,description --jq '"Profil-Repo: \(.url) - \(.description)"' || \
+            echo "Profil-Repo weiterhin nicht vorhanden (Token-Permissions)."
