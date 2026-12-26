@@ -3,8 +3,8 @@
  * müssen zusammenpassen – sonst ist die Installation im Browser unzuverlässig.
  * Reine Datei-/Header-Prüfung: kein Browser nötig, keine Behauptung über echte Installation.
  */
-import { readFileSync, existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, existsSync, statSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -102,5 +102,126 @@ describe("index.html", () => {
   it("setzt eine restriktive Content-Security-Policy", () => {
     expect(html).toContain("Content-Security-Policy");
     expect(html).toContain("default-src 'self'");
+  });
+});
+
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * CSP-Wächter: jede externe Herkunft im Quellcode muss entweder von der
+ * Content-Security-Policy erlaubt sein ODER mit Begründung dokumentiert sein.
+ *
+ * Hintergrund: `src/lib/driveSync.ts` nutzt Google-Endpunkte (Drive-API +
+ * Google-Identity-Services). Unsere CSP erlaubt nur 'self' → der Jam-Upload
+ * nach Google Drive wäre im ausgelieferten Build blockiert. Das ist ein
+ * bestehender Widerspruch im eigenen Stand und eine **Owner-Entscheidung**
+ * (CSP behalten UND minimal erweitern ODER Drive-Sync als bewusst deaktiviert
+ * dokumentieren). Bis zur Entscheidung steht der Widerspruch hier sichtbar.
+ *
+ * Der Test schützt künftig davor, dass neue externe Ziele **stillschweigend**
+ * dazukommen – genau das wäre sonst eine stille Verletzung von
+ * „100 % lokal, keine externen Requests".
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Alle externen Origins, die im Laufzeitcode (src/, ohne Tests) vorkommen. */
+function collectExternalOrigins(dir: string, acc: Map<string, string[]> = new Map()): Map<string, string[]> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "__tests__") continue;
+      collectExternalOrigins(full, acc);
+      continue;
+    }
+    if (!/\.(ts|tsx)$/.test(entry.name)) continue;
+    const src = readFileSync(full, "utf-8");
+    for (const m of src.matchAll(/https:\/\/([a-zA-Z0-9.-]+)(?::\d+)?/g)) {
+      const origin = `https://${m[1]}`;
+      const list = acc.get(origin) ?? [];
+      list.push(relative(root, full));
+      acc.set(origin, list);
+    }
+  }
+  return acc;
+}
+
+/** CSP-Meta aus index.html lesen und in Direktiven zerlegen. */
+function parseCsp(): Map<string, string[]> {
+  const html = readFileSync(join(root, "index.html"), "utf-8");
+  const m = html.match(/Content-Security-Policy"\s+content="([^"]+)"/);
+  const map = new Map<string, string[]>();
+  if (!m) return map;
+  for (const part of m[1].split(";")) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+    map.set(tokens[0], tokens.slice(1));
+  }
+  return map;
+}
+
+/** Darf die CSP diese Herkunft in der genannten Direktive? */
+function cspAllows(csp: Map<string, string[]>, origin: string, directive: string): boolean {
+  const sources = csp.get(directive) ?? csp.get("default-src") ?? [];
+  return sources.some((src) => {
+    if (src === "'self'") return false; // externe Herkunft ≠ self
+    if (src.endsWith(":")) return origin.startsWith(src.replace(":", "://").replace("//", "//"));
+    return src === origin;
+  });
+}
+
+/**
+ * Bekannte Ausnahmen: externe Herkunft → Direktive + Begründung.
+ * Eine Ausnahme **muss** eine Begründung haben – sonst schlägt der Test fehl.
+ */
+const DOCUMENTED_EXCEPTIONS: Record<string, { directive: string; reason: string }> = {
+  "https://www.googleapis.com": {
+    directive: "connect-src",
+    reason:
+      "Google-Drive-API (src/lib/driveSync.ts, Jam-Upload). CSP erlaubt derzeit nur 'self' → Upload im Build blockiert. Owner-Entscheidung offen: CSP minimal erweitern ODER Drive-Sync als bewusst deaktiviert dokumentieren.",
+  },
+  "https://accounts.google.com": {
+    directive: "script-src",
+    reason:
+      "Google-Identity-Services-Client (src/lib/driveSync.ts, Sign-in). Benötigt script-src + frame-src. Gleiche Owner-Entscheidung wie googleapis.",
+  },
+};
+
+describe("CSP-Wächter (externe Herkunft vs. Content-Security-Policy)", () => {
+  const origins = collectExternalOrigins(join(root, "src"));
+  const csp = parseCsp();
+
+  it("findet überhaupt externe Herkunft (sonst ist der Wächter wirkungslos)", () => {
+    expect(origins.size).toBeGreaterThan(0);
+  });
+
+  it("jede externe Herkunft ist CSP-erlaubt ODER begründet dokumentiert", () => {
+    const ungedeckt: string[] = [];
+    for (const [origin, files] of origins) {
+      const allowed = cspAllows(csp, origin, "connect-src") || cspAllows(csp, origin, "script-src");
+      const documented = DOCUMENTED_EXCEPTIONS[origin];
+      if (!allowed && !documented) {
+        ungedeckt.push(`${origin} (${[...new Set(files)].join(", ")})`);
+      }
+    }
+    expect(
+      ungedeckt,
+      `Externe Herkunft ohne CSP-Erlaubnis und ohne Begründung: ${ungedeckt.join("; ")}`,
+    ).toEqual([]);
+  });
+
+  it("jede dokumentierte Ausnahme nennt eine nichtleere Begründung", () => {
+    for (const [origin, entry] of Object.entries(DOCUMENTED_EXCEPTIONS)) {
+      expect(entry.reason.trim().length, `Ausnahme ${origin} ohne Begründung`).toBeGreaterThan(20);
+      expect(entry.directive.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("die Ausnahmen betreffen Herkunft, die es im Code wirklich gibt", () => {
+    for (const origin of Object.keys(DOCUMENTED_EXCEPTIONS)) {
+      expect(origins.has(origin), `dokumentierte Ausnahme ${origin} kommt im Code nicht mehr vor`).toBe(true);
+    }
+  });
+
+  it("die CSP selbst ist vorhanden und restriktiv (default-src 'self')", () => {
+    expect(csp.size).toBeGreaterThan(0);
+    expect(csp.get("default-src")).toContain("'self'");
   });
 });

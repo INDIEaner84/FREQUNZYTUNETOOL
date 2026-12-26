@@ -24,7 +24,7 @@ eine andere Session parallel arbeitet (PR#6).
 | Bereich | Stand |
 |---|---|
 | **Anwendungscode** | `google_drive/extracted/` — React 19 + Vite 7 + Tailwind 4 + TypeScript 5.9, PWA, **ohne KI**, **ohne externe Requests** |
-| **Verifiziert** | `tsc --noEmit` = **0 Fehler** · **459/459 Tests** grün (51 Testdateien) · `npm run build` grün (≈2,8 s) · CI Gate grün auf jedem Push |
+| **Verifiziert** | `tsc --noEmit` = **0 Fehler** · **464/464 Tests** grün (51 Testdateien) · `npm run build` grün (≈2,8 s) · CI Gate grün auf jedem Push |
 | **Doku** | `docs/MUSCAL_MASTER_LONG_RUN_2_0.md` = Master-Doku mit ehrlicher Offen-Liste (Stand: Abschluss-Welle) · `docs/HANDOVER_SESSION.md` = **dieses** Dokument · `google_drive/extracted/HANDOVER_2026-12-26.md` = Handover der **Parallel-Session** (PR#6) |
 | **Dev-Preview** | Vite läuft auf `0.0.0.0:5174` (Arena-Preview, aus einer früheren Runde) — **HTTP 200**, die neuen Module (`opfsAudio.ts`, `creative.ts`, `Settings.tsx`, `PianoRoll.tsx`) werden sauber transformiert (keine Transform-Fehler). Port belegt → nicht einfach neu starten, erst den alten Prozess beenden |
 | **Ledger** | Google Doc `1dQtgfok0Uen7Qs89ngcJu7zbeo6eg_Gnu8ex0xRdqcA` (Fortschritts-Ledger, chronologisch) |
@@ -64,7 +64,7 @@ Base `main`, **134 Dateien**, **OPEN / MERGEABLE / NICHT gemergt**, Arbeitsbaum 
 
 | Kennzahl | diese Branch (`arena/c973f30b…`) | PR#6-Branch (`arena/2119af1b…`) |
 |---|---|---|
-| Tests | **459 / 51 Dateien** | **383 / 41 Dateien** |
+| Tests | **464 / 51 Dateien** | **383 / 41 Dateien** |
 | Build | `dist/index.html` 1.515,98 kB (gzip 613,98 kB) | 1.353,20 kB (gzip 484,14 kB) |
 | Mutationstests | — (Tool bringt PR#6 erst mit) | **42/42 getötet** |
 | i18n-Coverage | — | **952/952 (100 %)** |
@@ -153,6 +153,31 @@ for f in public/manifest.webmanifest public/sw.js index.html; do
   git show "pr6-local:google_drive/extracted/$f" > "/tmp/mergesim/$f"; done
 cd /tmp/mergesim && npx vitest run src/lib/__tests__/pwa.test.ts
 ```
+
+#### 2.2.2 Der Wächter, der den CSP-Konflikt überhaupt erst sichtbar macht
+
+Damit die Konflikte nicht erst beim Merge auffallen, ist in `src/lib/__tests__/pwa.test.ts`
+ein **CSP-Wächter** ergänzt (5 Tests, insgesamt dort jetzt 18):
+
+- scannt **alle** Laufzeit-Dateien in `src/` (ohne `__tests__`) nach externen Herkunft
+  → aktuell genau **3 Vorkommen, alle in `src/lib/driveSync.ts`**
+- jede externe Herkunft muss **entweder** von der CSP erlaubt sein **oder** mit
+  Begründung in `DOCUMENTED_EXCEPTIONS` stehen (Begründungspflicht, > 20 Zeichen)
+- die Ausnahmen müssen zu Herkunft passen, die es im Code **wirklich** gibt
+  (keine verwaisten Einträge)
+- die CSP selbst muss vorhanden und restriktiv sein (`default-src 'self'`)
+
+**Der Wächter ist nicht leer — beides nachgewiesen (in einer Kopie des Baums,
+nicht auf dem Branch):**
+
+| Probe | Erwartung | Ergebnis |
+|---|---|---|
+| `https://cdn.example-neu.com` temporär in `src/lib/audio/djmix.ts` injiziert | Fehlschlag | **1 failed** — Meldung nennt Origin **und Datei**: „Externe Herkunft ohne CSP-Erlaubnis und ohne Begründung: https://cdn.example-neu.com (src/lib/audio/djmix.ts)" |
+| PR#6's `index.html` (ohne CSP) eingesetzt | Fehlschlag | **2 failed** — der alte CSP-Test *und* der neue Wächter („expected 0 to be greater than 0") |
+| unser Stand | grün | **18/18** |
+
+→ Eine neue externe Herkunft kann künftig **nicht mehr still** dazukommen, und das
+Entfernen der CSP wird **doppelt** zuverlässig gemeldet.
 
 ### 2.3 Was PR#6 mitbringt (nützlich, nicht duplizieren)
 
@@ -369,12 +394,11 @@ Die Parallel-Session hat 12 eigene Fallstricke dokumentiert
    danach §2.2 Punkte 1–5 abarbeiten und `npm run verify` fahren.
 2. **`icon-1254.png` entscheiden** (987 KB verwaist nach PR#6-Merge) — entweder entfernen oder
    in Manifest + SW-Shell aufnehmen.
-3. **`pwa.test.ts` erweitern** um einen Check, dass **kein** Asset im Repo verwaist liegt
-   (Manifest ↔ `public/` ↔ SW-Shell) — das hätte die Icon-Frage automatisch beantwortet.
-   **Erledigt in der Merge-Simulation:** die vorhandenen Prüfungen haben die beiden
-   Konflikte bereits reproduziert (Szenario A/B in §2.2.1). Offen ist nur der
-   **verwaiste-Asset**-Check (Datei in `public/`, die weder im Manifest noch in der
-   SW-Shell steht) — der würde `icon-1254.png` nach dem Merge automatisch melden.
+3. **CSP-Wächter** — ✅ **erledigt** in dieser Session (`pwa.test.ts`, 5 Tests, in
+   §2.2.2 dokumentiert und mit zwei Proben als wirksam nachgewiesen).
+   **Weiterhin offen:** der **verwaiste-Asset**-Check (Datei in `public/`, die weder im
+   Manifest noch in der SW-Shell steht) — der würde `icon-1254.png` nach dem Merge
+   automatisch melden statt manuell zu entscheiden.
 4. **Crossfade-Hörprobe vorbereiten** (A/B mit gleicher Tonart, gleicher Velocity, nur Stimme
    A vs. B, Pegel-Messung) — damit die `[T]`-Abnahme in einem Durchgang machbar ist.
 5. **Mutationstests/i18n-Check** aus PR#6 übernehmen (dort schon vorhanden) statt neu bauen.
