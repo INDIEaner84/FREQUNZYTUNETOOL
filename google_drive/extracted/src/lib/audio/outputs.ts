@@ -69,6 +69,15 @@ export function cueCandidates(devices: OutputDevice[], mainDeviceId: string): Ou
  * Brücke von einem Knoten des Haupt-Kontexts zu einem zweiten AudioContext mit
  * eigenem Ausgabegerät (Kopfhörer). Wird nur bei Bedarf erzeugt.
  */
+export interface CueDeviceEvent {
+  kind: "device-change" | "device-lost" | "sink-failed";
+  /** Geräte-ID, um die es geht (leer = System-Standard). */
+  deviceId: string;
+  /** Anzahl der aktuell sichtbaren Ausgabegeräte (nur bei device-change/lost). */
+  deviceCount: number;
+  message: string;
+}
+
 export class CueRouter {
   private mainCtx: AudioContext | null = null;
   private source: AudioNode | null = null;
@@ -82,11 +91,67 @@ export class CueRouter {
   private active = false;
   /** Messpunkte für die Uhren-Drift (Haupt- vs. Cue-Kontext). */
   private driftSamples: { main: number; cue: number; at: number }[] = [];
+  /** Meldet Gerätewechsel/-verlust an die App (Toast + Einstellungen). */
+  onEvent: ((e: CueDeviceEvent) => void) | null = null;
+  private watcherInstalled = false;
+  private lastError = "";
+
+  getLastError(): string { return this.lastError; }
+
+  private report(kind: CueDeviceEvent["kind"], deviceId: string, deviceCount: number, message: string): void {
+    this.lastError = kind === "device-change" ? this.lastError : message;
+    try { this.onEvent?.({ kind, deviceId, deviceCount, message }); } catch { /* Callback darf nichts blockieren */ }
+  }
+
+  /**
+   * `devicechange` beobachten: Steckt der Kopfhörer nicht mehr, darf die App
+   * nicht weiter „Cue aktiv" behaupten. Ohne diesen Listener blieb der Zustand
+   * nach Docking/Standby stumm und falsch.
+   */
+  private installDeviceWatcher(): void {
+    if (this.watcherInstalled) return;
+    const md = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    if (!md || typeof md.addEventListener !== "function") return;
+    this.watcherInstalled = true;
+    md.addEventListener("devicechange", () => { void this.handleDeviceChange(); });
+  }
+
+  /** Prüft nach einem Gerätewechsel, ob das gewählte Cue-Gerät noch existiert. */
+  async handleDeviceChange(): Promise<void> {
+    const devices = await listOutputDevices();
+    const wanted = this.deviceId;
+    if (!wanted) {
+      this.report("device-change", "", devices.length, "Ausgabegeräte aktualisiert.");
+      return;
+    }
+    if (devices.some((d) => d.deviceId === wanted)) {
+      this.report("device-change", wanted, devices.length, "Cue-Gerät weiterhin vorhanden.");
+      return;
+    }
+    // Gewähltes Gerät ist verschwunden: auf System-Standard zurückfallen,
+    // aber sichtbar und ohne den Fehler zu verschlucken.
+    this.deviceId = "";
+    this.resetDrift();
+    let fallback = false;
+    if (this.active && this.cueCtx) {
+      const ext = this.cueCtx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+      if (typeof ext.setSinkId === "function") {
+        try { await ext.setSinkId(""); fallback = true; } catch { fallback = false; }
+      }
+    }
+    this.report(
+      "device-lost", wanted, devices.length,
+      fallback
+        ? "Cue-Ausgang verschwunden – auf System-Ausgang zurückgeschaltet."
+        : "Cue-Ausgang verschwunden – Vorhören ist deaktiviert, bitte Gerät neu wählen.",
+    );
+  }
 
   /** Verbindet den Cue-Bus (z. B. Live-DJ-Deck) mit dem Routing. */
   attach(ctx: AudioContext, source: AudioNode): void {
     if (this.mainCtx === ctx && this.source === source && this.tap) return;
     this.dispose(false);
+    this.installDeviceWatcher();
     this.mainCtx = ctx;
     this.source = source;
     const tap = ctx.createGain();
@@ -137,7 +202,8 @@ export class CueRouter {
     try {
       await ext.setSinkId(deviceId);
       return true;
-    } catch {
+    } catch (e) {
+      this.report("sink-failed", deviceId, 0, e instanceof Error ? e.message : "setSinkId fehlgeschlagen");
       return false;
     }
   }

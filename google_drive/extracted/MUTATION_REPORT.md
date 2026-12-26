@@ -4,7 +4,7 @@ Erzeugt von `tools/mutation-check.mjs` (deterministisch, ohne Netzwerk/Dev-Abhä
 Jede Mutation entfernt genau eine reparierte Regel; „getötet" heißt, dass ein echter
 Unit-/Integrations-/E2E-Test rot wurde.
 
-**Mutations-Score: 100 % (24/24 getötet)**
+**Mutations-Score: 100 % (29/29 getötet)**
 
 Keine überlebenden Mutanten.
 
@@ -33,6 +33,11 @@ Keine überlebenden Mutanten.
 | STEM-MUTE | D | Stem-Mute wirkt nicht auf den gemischten Pegel | `src/lib/store.ts` | ✅ getötet |
 | STEM-DOUBLE | D | Bänder und Mitte/Seite werden gleichzeitig summiert (doppelte Energie) | `src/lib/store.ts` | ✅ getötet |
 | DECK-SILENT | D | Deck lädt stillschweigend nichts bei ungültiger Position | `src/lib/store.ts` | ✅ getötet |
+| DITHER-RANDOM | E | Export dithert mit Math.random (nicht reproduzierbar) | `src/lib/audio/wav.ts` | ✅ getötet |
+| DITHER-FIXED-SEED | E | Dither-Seed ignoriert die Exportparameter | `src/lib/audio/render.ts` | ✅ getötet |
+| CONTEXT-GATE | E | Context wird auch während Aufnahme angehalten | `src/lib/audio/render.ts` | ✅ getötet |
+| DEVICE-LOST | E | verschwundenes Cue-Gerät bleibt als gültig stehen | `src/lib/audio/outputs.ts` | ✅ getötet |
+| THROTTLE-OFF | E | Store-Drossel lässt jedes Update durch | `src/lib/audio/liveDj.ts` | ✅ getötet |
 | E2E-STALE | D | Ergebnis landet nach Trackwechsel am falschen Titel | `src/lib/store.ts` | ✅ getötet |
 
 Reproduktion:

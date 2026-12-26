@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { masterBus } from "@/lib/audio/masterBus";
 import { getScenePreset } from "@/lib/audio/scenes";
 import {
-  applySoundScene, setUnifiedTuning, toggleSceneBypass, updateMasterFx,
+  applySoundScene, resumeAudio, setUnifiedTuning, toggleSceneBypass, updateMasterFx,
   updatePartySafe, useApp,
 } from "@/lib/store";
 import { Icon, Led } from "./components";
@@ -68,6 +68,27 @@ export function MasterControlBar({ proDetails = false }: { proDetails?: boolean 
             {activeScene && !safe.fxBypass ? ` · ${activeScene.name}` : ""}
           </span>
         </div>
+
+        {/* AudioContext-Zustand: der Browser kann die Ausgabe jederzeit anhalten.
+            Statt stumm zu bleiben, steht hier der Grund und ein Wiederaufnahme-Knopf. */}
+        {app.audioContextState !== "running" && app.audioContextState !== "unknown" && (
+          <div className="flex items-center gap-1.5" role="status">
+            <Led on={false} color="red" />
+            <span className="num text-[10px] text-rd">
+              {app.audioContextState === "suspended"
+                ? tr("Audio angehalten")
+                : app.audioContextState === "interrupted"
+                  ? tr("Audio unterbrochen")
+                  : tr("Audio geschlossen")}
+            </span>
+            {app.audioContextState !== "closed" && (
+              <button type="button" onClick={() => { void resumeAudio(); }}
+                className="num text-[10px] px-2 h-6 rounded border border-amber bg-amber/16 text-amber hover:brightness-110 transition">
+                {tr("Audio wieder aufnehmen")}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Kompakte Kammerton-Pills */}
         <div className="flex items-center gap-1">

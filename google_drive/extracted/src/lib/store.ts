@@ -43,11 +43,15 @@ import {
   RACK_STAGE_LABELS, runDecisionEngine,
   type ChainSettings, type Decision, type Finding, type ProfileId, type QaCheck, type RackStageId, type RefMatchOptions,
 } from "./audio/rules";
-import { decodeAudioFile, getAudioContext, Player, renderExport, runMastering, downloadBlob, downloadText, type ExportOptions, type VariantId } from "./audio/render";
+import {
+  decodeAudioFile, getAudioContext, onAudioContextStatus, resumeAudioContext, setAudioSuspendGate,
+  Player, renderExport, runMastering, downloadBlob, downloadText,
+  type AudioContextStateName, type ExportOptions, type VariantId,
+} from "./audio/render";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
 import { buildMasterStatus, copyForProcessing, prepareLibraryTransfer } from "./libraryAsset";
-import { encodeWav } from "./audio/wav";
+import { ditherRngFor, encodeWav } from "./audio/wav";
 import { splitStems, STEM_DEFS, type StemId } from "./audio/stems";
 import {
   idb, loadPresets, loadSettings, savePresets, saveSettings,
@@ -227,6 +231,11 @@ export interface AppState {
   deckGrids: Record<DeckId, BeatGrid | null>;
   /** Aktiver manueller Loop je Deck. */
   deckLoops: Record<DeckId, LoopRange | null>;
+  /**
+   * Zustand des gemeinsamen AudioContext (Browser kann ihn jederzeit anhalten:
+   * Autoplay, Hintergrund-Tab, Standby, Gerätewechsel). `unknown` = noch keiner gebaut.
+   */
+  audioContextState: AudioContextStateName;
 }
 
 export const player = new Player();
@@ -299,6 +308,7 @@ let state: AppState = {
   deckCues: { A: [], B: [] },
   deckGrids: { A: null, B: null },
   deckLoops: { A: null, B: null },
+  audioContextState: "unknown",
 };
 
 function emptyCtx() {
@@ -363,6 +373,44 @@ masterBus.setOnChange(() => {
   };
   emit();
 });
+
+/* ---------------- AudioContext-Status & Cue-Geräte ----------------
+ * Der Browser hält den Context bei Tab-Wechsel/Standby an. Vorher blieb die App
+ * stumm und behauptete weiter „läuft". Jetzt: Status im Store, Toast nur bei
+ * echten Übergängen, Wiederaufnahme als Aktion.
+ */
+let lastAudioState: AudioContextStateName = "unknown";
+onAudioContextStatus((st) => {
+  const prev = lastAudioState;
+  lastAudioState = st.state;
+  if (state.audioContextState !== st.state) set({ audioContextState: st.state });
+  // Kein Toast beim ersten Bauen (suspended vor der ersten Geste ist normal).
+  if (prev === "unknown") return;
+  if (st.state === "running" && (prev === "suspended" || prev === "interrupted")) {
+    toast(tr("Audio ist wieder aktiv."), "ok");
+  } else if (st.state === "suspended" || st.state === "interrupted") {
+    if (prev === "running") {
+      toast(tr("Audio wurde vom Browser angehalten – Wiedergabe pausiert. Klick auf „Audio wieder aufnehmen“."), "warn");
+    }
+  } else if (st.state === "closed") {
+    toast(tr("Audio-Ausgabe wurde geschlossen. Seite neu laden, um weiterzuarbeiten."), "err");
+  }
+});
+
+setAudioSuspendGate(() => state.recording || state.busy.active);
+
+cueRouter.onEvent = (e) => {
+  if (e.kind === "device-lost") {
+    // Einstellung bereinigen, damit die App nicht auf ein Geister-Gerät zeigt.
+    if (state.settings.cueOutputId) updateSettings({ cueOutputId: "" });
+    set({ cueEnabled: false });
+    toast(`${tr("Cue-Gerät entfernt:")} ${tr(e.message)}`, "warn");
+    return;
+  }
+  if (e.kind === "sink-failed") {
+    toast(`${tr("Cue-Routing fehlgeschlagen:")} ${e.message}`, "warn");
+  }
+};
 playground.setOnChange(() => {
   state = {
     ...state,
@@ -1361,6 +1409,16 @@ export function setMotionMode(motionMode: AppSettings["motionMode"]): void {
  * AudioContexts; die Brücke läuft über einen MediaStream (siehe `audio/outputs.ts`).
  * Ohne zweiten Ausgang bleibt der Cue-Weg stumm – das wird hier offen gesagt.
  */
+/** Nimmt die Audio-Ausgabe wieder auf (nach Tab-Wechsel, Standby, Autoplay-Lock). */
+export async function resumeAudio(): Promise<boolean> {
+  const ok = await resumeAudioContext("resume");
+  set({ audioContextState: ok ? "running" : state.audioContextState });
+  if (!ok) {
+    toast(tr("Audio konnte nicht gestartet werden. Einmal auf die Seite klicken und erneut versuchen."), "warn");
+  }
+  return ok;
+}
+
 export async function setCueOutput(deviceId: string): Promise<boolean> {
   updateSettings({ cueOutputId: deviceId });
   if (!deviceId) {
@@ -1601,7 +1659,8 @@ export function exportBrainwaveWav(durationSec: number, bitDepth: 16 | 24 | 32):
   const sr = state.track?.sampleRate ?? 44100;
   const dur = Math.min(1800, Math.max(5, durationSec));
   const [L, R] = synthesizeBrainwave(state.brainwaveLayers, dur, sr, Math.min(4, dur * 0.1));
-  const blob = encodeWav([L, R], sr, bitDepth, bitDepth !== 32);
+  const blob = encodeWav([L, R], sr, bitDepth, bitDepth !== 32,
+    ditherRngFor(["brainwave", sr, bitDepth, dur, state.brainwaveLayers.length]));
   downloadBlob(`Indieaner_Brainwave_${dur}s_${bitDepth}bit.wav`, blob);
   toast(`Eigenständige Brainwave-WAV (${dur} s) exportiert.`);
 }
@@ -1954,7 +2013,7 @@ export function exportSingleTransitionWav(index: number): void {
     [sB[0].subarray(0, ov), sB[1].subarray(0, ov)],
     a.transitionOut, sr, a.bpm, b.bpm
   );
-  const blob = encodeWav([L, R], sr, 24, true);
+  const blob = encodeWav([L, R], sr, 24, true, ditherRngFor(["transition", sr, index, a.transitionOut]));
   downloadBlob(`MUSCAL_Transition_${index + 1}to${index + 2}_${a.transitionOut}.wav`, blob);
   toast(`Übergang ${index + 1} → ${index + 2} (${a.transitionOut}) separat als 24-bit WAV exportiert.`);
 }
@@ -1962,7 +2021,7 @@ export function exportSingleTransitionWav(index: number): void {
 export function exportSingleLibraryTrackWav(id: string): void {
   const tr = state.playlist.find((t) => t.id === id);
   if (!tr) return;
-  const blob = encodeWav(tr.channels, tr.sampleRate, 24, true);
+  const blob = encodeWav(tr.channels, tr.sampleRate, 24, true, ditherRngFor(["library-track", tr.id]));
   downloadBlob(`${tr.name.replace(/\.[^.]+$/, "")}_export_24bit.wav`, blob);
   toast(`„${tr.name}“ als 24-bit WAV exportiert.`);
 }
@@ -2044,7 +2103,7 @@ export function transferLoopToStudio(slotId: number): void {
 export function exportLoopSlotWav(slotId: number): void {
   const audio = loopStation.getSlotAudio(slotId);
   if (!audio) return;
-  const blob = encodeWav(audio.channels, audio.sampleRate, 24, true);
+  const blob = encodeWav(audio.channels, audio.sampleRate, 24, true, ditherRngFor(["loop-slot", slotId, audio.sampleRate]));
   downloadBlob(`MUSCAL_${audio.label.replace(/\s+/g, "_")}_24bit.wav`, blob);
   toast(`„${audio.label}“ als 24-bit WAV exportiert.`);
 }
@@ -2856,7 +2915,8 @@ export async function renderPlaylistMixAction(): Promise<void> {
 export function exportPlaylistMixWav(bitDepth: 16 | 24 | 32): void {
   const m = state.mixResult;
   if (!m) { toast("Zuerst den Playlist-Mix rendern.", "warn"); return; }
-  const blob = encodeWav(m.channels, m.sampleRate, bitDepth, bitDepth !== 32);
+  const blob = encodeWav(m.channels, m.sampleRate, bitDepth, bitDepth !== 32,
+    ditherRngFor(["playlist-mix", m.sampleRate, bitDepth, m.duration]));
   const hzTag = state.mixConfig.autoTuneEnabled ? `_${Math.round(state.mixConfig.targetA4Hz)}Hz` : "";
   downloadBlob(`Indieaner_DJMix${hzTag}_${bitDepth}bit.wav`, blob);
   toast(`DJ-Mix als WAV (${bitDepth}-bit) exportiert.`);

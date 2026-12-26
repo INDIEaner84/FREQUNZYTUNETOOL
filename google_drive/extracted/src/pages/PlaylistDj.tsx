@@ -96,6 +96,9 @@ function DeckPanel({ id, deck, active, accentColor, onJumpCue, cues, grid }: {
           peaks={deck.peaks} duration={deck.duration} position={deck.position}
           loopStart={deck.loopStart} loopEnd={deck.loopEnd}
           color={accentColor === "amber" ? "#ffb454" : "#3bd6c6"}
+          /* Playhead liest die Live-Position direkt aus der Engine (rAF),
+             statt auf den nächsten Store-Tick zu warten. */
+          getPosition={() => liveDj.getDeckPosition(id)}
           onSeek={(s) => { if (active) djSeek(s); }}
         />
         <div className="flex justify-between num text-[9.5px] text-dim mt-0.5">

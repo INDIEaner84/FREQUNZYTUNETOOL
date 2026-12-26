@@ -25,6 +25,29 @@ export function computeBeatSyncFactor(selfBpm: number, targetBpm: number): numbe
   return Math.min(1.16, Math.max(0.84, ratio));
 }
 
+/**
+ * Drossel für Store-Meldungen: höchstens alle `minMs` ein Update.
+ * Reine Rechenlogik (kein Timer) – dadurch ohne AudioContext testbar.
+ * Zustandswechsel rufen weiterhin `notify()` direkt auf; nur Fortschritts-Ticks
+ * laufen über diese Drossel.
+ */
+export class EmitThrottle {
+  private last = 0;
+  constructor(readonly minMs = 250) {}
+
+  /** true = jetzt senden (und Zeitstempel setzen), false = noch zu früh. */
+  take(now: number): boolean {
+    if (now - this.last >= this.minMs) { this.last = now; return true; }
+    return false;
+  }
+
+  /** Restzeit bis zum nächsten erlaubten Senden. */
+  waitMs(now: number): number { return Math.max(0, this.minMs - (now - this.last)); }
+
+  /** Zeitstempel setzen, wenn direkt gesendet wurde. */
+  mark(now: number): void { this.last = now; }
+}
+
 export interface DeckEqState {
   lowDb: number;
   midDb: number;
@@ -157,6 +180,9 @@ export class LiveDjPlayer {
   private riserNode: AudioBufferSourceNode | null = null;
 
   private tickHandle: ReturnType<typeof setInterval> | null = null;
+  /** Drosselung der Store-Meldungen: höchstens 4 Hz, sofort bei Zustandswechseln. */
+  private throttle = new EmitThrottle(250);
+  private trailingEmit: ReturnType<typeof setTimeout> | null = null;
   private onChange: (() => void) | null = null;
   private onWillPlay: (() => void) | null = null;
 
@@ -913,6 +939,10 @@ export class LiveDjPlayer {
       globalThis.clearInterval(this.tickHandle);
       this.tickHandle = null;
     }
+    if (this.trailingEmit !== null) {
+      globalThis.clearTimeout(this.trailingEmit);
+      this.trailingEmit = null;
+    }
   }
 
   private tick(): void {
@@ -924,7 +954,7 @@ export class LiveDjPlayer {
         this.finishTransition();
         return;
       }
-      this.notify();
+      this.notifyThrottled();
       return;
     }
 
@@ -1011,5 +1041,38 @@ export class LiveDjPlayer {
     };
   }
 
-  private notify(): void { this.onChange?.(); }
+  /** Sofort melden (Zustandswechsel). */
+  private notify(): void {
+    this.throttle.mark(Date.now());
+    this.emitCount++;
+    this.onChange?.();
+  }
+
+  /**
+   * Gedrosselt melden – für reine Fortschritts-Ticks (Übergang).
+   * Die Animation im UI läuft ohnehin über rAF/`getDeckPosition()`; niemand
+   * braucht 9 volle Store-Updates pro Sekunde für einen Fortschrittsbalken.
+   */
+  private notifyThrottled(): void {
+    const now = Date.now();
+    if (this.throttle.take(now)) { this.notify(); return; }
+    if (this.trailingEmit !== null) return;
+    // Nachlauf, damit der letzte Fortschritt nicht hängen bleibt.
+    this.trailingEmit = globalThis.setTimeout(() => {
+      this.trailingEmit = null;
+      this.notify();
+    }, this.throttle.waitMs(now));
+  }
+
+  /** Live-Position ohne Snapshot-Erzeugung (für rAF-Playheads). */
+  getDeckPosition(id: DeckId): number {
+    const d = this.getDeck(id);
+    return this.deckPosition(d);
+  }
+
+  isDeckPlaying(id: DeckId): boolean { return this.getDeck(id).playing; }
+
+  /** Anzahl Store-Meldungen (nur für Tests/Diagnose). */
+  getEmitCount(): number { return this.emitCount; }
+  private emitCount = 0;
 }

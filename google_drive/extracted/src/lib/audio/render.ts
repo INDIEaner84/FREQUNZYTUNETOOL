@@ -6,13 +6,13 @@
  */
 import { analyzeAudio, type Analysis } from "./analysis";
 import {
-  calcBiquad, dbToLin, linToDb, makeBiquadStates, makeLcg, makeLimiterState,
+  calcBiquad, dbToLin, linToDb, makeBiquadStates, makeLimiterState,
   processBiquad, processCompressor, processLimiter, processTransient, processWidth, sanitize,
   type LimiterState,
 } from "./dsp";
 import { normalizeRackOrder, type ChainSettings } from "./rules";
 import { masterBus } from "./masterBus";
-import { encodeWav, parseWav } from "./wav";
+import { ditherRngFor, encodeWav, parseWav } from "./wav";
 import { encodeFlacAsync } from "./flac";
 import { encodeMp3Async, resolveMp3SampleRate } from "./mp3";
 
@@ -104,8 +104,108 @@ export interface SourceAudio {
 }
 
 let sharedCtx: AudioContext | null = null;
+
+/* ---------------- AudioContext-Lebenszyklus ----------------
+ * Ein Browser kann den Context jederzeit anhalten: Autoplay-Policy, Tab im
+ * Hintergrund, Standby, Gerätewechsel, Safari „interrupted". Vorher fiel das
+ * nirgends auf – die App blieb stumm und zeigte weiter „läuft". Diese Schicht
+ * macht den Zustand sichtbar und bietet eine ehrliche Wiederaufnahme an.
+ */
+export type AudioContextStateName = "running" | "suspended" | "interrupted" | "closed" | "unknown";
+
+export interface AudioContextStatus {
+  state: AudioContextStateName;
+  /** Zeitpunkt der Meldung (Date.now), nicht die Audio-Uhr. */
+  at: number;
+  sampleRate: number;
+  reason: "init" | "statechange" | "visibility" | "resume" | "suspend";
+}
+
+type StatusListener = (s: AudioContextStatus) => void;
+const statusListeners = new Set<StatusListener>();
+let lastStatus: AudioContextStatus = { state: "unknown", at: 0, sampleRate: 0, reason: "init" };
+let suspendGate: (() => boolean) | null = null;
+let lifecycleAttached = false;
+
+function normalizeState(raw: string | undefined): AudioContextStateName {
+  if (raw === "running" || raw === "suspended" || raw === "closed" || raw === "interrupted") return raw;
+  return "unknown";
+}
+
+/** Registriert einen Status-Listener (Rückgabe: Abmeldefunktion). */
+export function onAudioContextStatus(cb: StatusListener): () => void {
+  statusListeners.add(cb);
+  return () => { statusListeners.delete(cb); };
+}
+
+export function getAudioContextStatus(): AudioContextStatus { return lastStatus; }
+
+/**
+ * Gate: Solange es `true` liefert, wird der Context NICHT automatisch
+ * angehalten (z. B. während Aufnahme oder laufendem Export).
+ */
+export function setAudioSuspendGate(fn: (() => boolean) | null): void { suspendGate = fn; }
+
+function emitStatus(state: AudioContextStateName, reason: AudioContextStatus["reason"]): void {
+  lastStatus = {
+    state,
+    at: Date.now(),
+    sampleRate: sharedCtx?.sampleRate ?? 0,
+    reason,
+  };
+  for (const cb of statusListeners) {
+    try { cb(lastStatus); } catch { /* ein Listener darf die anderen nicht blockieren */ }
+  }
+}
+
+/** Versucht, den Context wieder aufzunehmen – und meldet, ob es geklappt hat. */
+export async function resumeAudioContext(reason: AudioContextStatus["reason"] = "resume"): Promise<boolean> {
+  if (!sharedCtx) return false;
+  if (String(sharedCtx.state) === "running") { emitStatus("running", reason); return true; }
+  try {
+    await sharedCtx.resume();
+  } catch {
+    emitStatus(normalizeState(sharedCtx.state), reason);
+    return false;
+  }
+  const stateAfter = String(sharedCtx.state);
+  const ok = stateAfter === "running";
+  emitStatus(normalizeState(sharedCtx.state), reason);
+  return ok;
+}
+
+/** Einmalige Verdrahtung von `statechange` + `visibilitychange`. */
+function attachLifecycle(ctx: AudioContext): void {
+  if (lifecycleAttached) return;
+  lifecycleAttached = true;
+  try {
+    ctx.onstatechange = () => emitStatus(normalizeState(ctx.state), "statechange");
+  } catch { /* Attrappen ohne Setter */ }
+
+  if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      // Nicht anhalten, wenn gerade aufgenommen/gerendert wird.
+      if (suspendGate?.()) return;
+      if (ctx.state !== "running") return;
+      void ctx.suspend().then(
+        () => emitStatus("suspended", "suspend"),
+        () => emitStatus(normalizeState(ctx.state), "suspend"),
+      );
+      return;
+    }
+    // Rückkehr in den Tab: Wiederaufnahme anbieten (Autoplay-Policy kann sie verweigern).
+    if (ctx.state === "running") return;
+    void resumeAudioContext("visibility");
+  });
+}
+
 export function getAudioContext(): AudioContext {
-  if (!sharedCtx) sharedCtx = new AudioContext();
+  if (!sharedCtx) {
+    sharedCtx = new AudioContext();
+    attachLifecycle(sharedCtx);
+    emitStatus(normalizeState(sharedCtx.state), "init");
+  }
   if (sharedCtx.state === "suspended") void sharedCtx.resume();
   return sharedCtx;
 }
@@ -213,9 +313,15 @@ export async function renderExport(
     );
     blob = new Blob([bytes as unknown as BlobPart], { type: "audio/mpeg" });
   } else {
-    // Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM)
+    /* Dither nur bei echter Reduktion der Bit-Tiefe (Float → PCM).
+     * Seed kommt aus den Exportparametern, nicht aus der Zeit: identischer
+     * Input + identische Einstellungen → bitgleiche Datei (Q8). */
     const dither = opts.bitDepth !== 32;
-    blob = encodeWav(work, sr, opts.bitDepth, dither, makeLcg(20260213));
+    const seedParts: Array<string | number> = [
+      "muscal-export", format, opts.bitDepth, sr, opts.ceilingDb ?? "none",
+      opts.targetLufs ?? "none", work.length, work[0]?.length ?? 0,
+    ];
+    blob = encodeWav(work, sr, opts.bitDepth, dither, ditherRngFor(seedParts));
   }
   onProgress?.({ phase: "Integritätsprüfung", fraction: 0.95 });
   const analysis = analyzeAudio(work, sr);

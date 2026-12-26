@@ -5,7 +5,7 @@
  *  - Party-Safe Limiter-Aktivität mit sanftem Glow bei Eingriff
  *  - Deck-Wellenform mit synchronisiertem Playhead & Loop-Bereich
  */
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { masterBus } from "@/lib/audio/masterBus";
 import { useApp } from "@/lib/store";
 import { isReducedMotionPreferred, tcolor } from "./theme";
@@ -146,7 +146,13 @@ export function LiveReactionPanel({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Kompakte Deck-Wellenform mit Playhead, Loop-Zone und Klick-Sprung. */
+/**
+ * Kompakte Deck-Wellenform mit Playhead, Loop-Zone und Klick-Sprung.
+ *
+ * Der Playhead läuft über `getPosition()` in einem rAF-Loop direkt aufs Canvas,
+ * damit die Bewegung nicht an React-Re-Renders (Store-Ticks) hängt. Der
+ * `position`-Prop bleibt als Fallback für Aufrufer ohne Live-Getter.
+ */
 export function DeckWaveform({
   peaks,
   duration,
@@ -155,6 +161,7 @@ export function DeckWaveform({
   loopEnd,
   color,
   onSeek,
+  getPosition,
 }: {
   peaks: { min: Float32Array; max: Float32Array } | null;
   duration: number;
@@ -163,10 +170,12 @@ export function DeckWaveform({
   loopEnd: number;
   color: string;
   onSeek: (sec: number) => void;
+  /** Live-Position in Sekunden (rAF-Playhead, löst kein Re-Render aus). */
+  getPosition?: () => number;
 }) {
   const cvRef = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => {
+  const draw = useCallback((pos: number) => {
     const cv = cvRef.current;
     if (!cv) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -198,7 +207,7 @@ export function DeckWaveform({
     if (peaks && peaks.min.length > 0) {
       const n = peaks.min.length;
       const colW = w / n;
-      const playFrac = duration > 0 ? position / duration : 0;
+      const playFrac = duration > 0 ? pos / duration : 0;
       for (let i = 0; i < n; i++) {
         const played = i / n <= playFrac;
         ctx.fillStyle = played ? color : `${color}66`;
@@ -213,12 +222,30 @@ export function DeckWaveform({
     }
 
     if (duration > 0) {
-      const px = Math.min(1, Math.max(0, position / duration)) * w;
+      const px = Math.min(1, Math.max(0, pos / duration)) * w;
       ctx.strokeStyle = tcolor("ink");
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
     }
-  }, [peaks, duration, position, loopStart, loopEnd, color]);
+  }, [peaks, duration, loopStart, loopEnd, color]);
+
+  // Statischer Fallback: Zeichnen bei Prop-Änderungen.
+  useEffect(() => { draw(position); }, [draw, position]);
+
+  // Live: ~30 fps direkt aufs Canvas, ohne React-State.
+  useEffect(() => {
+    if (!getPosition) return;
+    let raf = 0;
+    let last = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (t - last < 33) return;
+      last = t;
+      draw(getPosition());
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [draw, getPosition]);
 
   return (
     <div className="w-full rounded-md overflow-hidden border border-line cursor-crosshair" style={{ height: 58 }}
@@ -227,6 +254,7 @@ export function DeckWaveform({
         const r = e.currentTarget.getBoundingClientRect();
         onSeek(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration);
       }}>
+
       <canvas ref={cvRef} className="w-full h-full" aria-label={tr("Deck-Wellenform")} />
     </div>
   );

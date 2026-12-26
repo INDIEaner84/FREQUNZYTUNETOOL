@@ -85,6 +85,10 @@ export class FakeAudioContext {
   outputLatency = 0.012;
   destination = new FakeAudioNode();
   audioWorklet = { addModule: async () => undefined };
+  /** Wird von `getAudioContext()` gesetzt (Lebenszyklus-Tests). */
+  onstatechange: (() => void) | null = null;
+  /** Optionales Sink-Routing: Attrappe kann es überschreiben. */
+  async setSinkId(_deviceId: string): Promise<void> { /* Standard: erlaubt */ }
   sources: FakeAudioNode[] = [];
   private createdAt = Date.now();
 
