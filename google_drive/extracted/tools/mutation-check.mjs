@@ -34,6 +34,10 @@ const T = {
   flow: "src/lib/__tests__/mastering.e2e.test.ts",
   settings: "src/lib/__tests__/settingsPersistence.test.ts",
   profiles: "src/lib/audio/__tests__/muscal_intelligence.test.ts",
+  /* Aus dem zusammengeführten Vergleichsstand übernommene Module */
+  songLib: "src/lib/__tests__/songLibrary.test.ts",
+  opfs: "src/lib/__tests__/opfsAudio.test.ts",
+  beatgrid: "src/lib/__tests__/beatgrid.test.ts",
 };
 
 /**
@@ -418,6 +422,33 @@ const MUTATIONS = [
     find: "    if (!stillSameSource()) {",
     replace: "    if (false) {",
     tests: [T.flow],
+  },
+  {
+    id: "SONGID-COLLIDE",
+    area: "H",
+    file: "src/lib/songLibrary.ts",
+    description: "Song-ID hängt nicht mehr von der Quelldatei ab (Kollisionen)",
+    find: "  return `song_${h.toString(36)}`;",
+    replace: "  return \"song_fixed\";",
+    tests: [T.songLib],
+  },
+  {
+    id: "OPFS-ALWAYS-SUPPORTED",
+    area: "H",
+    file: "src/lib/opfsAudio.ts",
+    description: "OPFS wird immer als verfügbar gemeldet (No-Op-Pfad stirbt)",
+    find: "      typeof navigator !== \"undefined\" &&\n      !!navigator.storage &&\n      typeof navigator.storage.getDirectory === \"function\"",
+    replace: "      true",
+    tests: [T.opfs],
+  },
+  {
+    id: "BEATGRID-IGNORE-TEMPOMAP",
+    area: "H",
+    file: "src/lib/audio/beatgrid.ts",
+    description: "Snap ignoriert die Tempo-Map des Songs (nutzt nur Fallback-BPM)",
+    find: "  if (!song?.tempoMap || song.tempoMap.length === 0) return snapToBeat(sec, fallbackBpm);",
+    replace: "  if (true) return snapToBeat(sec, fallbackBpm);",
+    tests: [T.beatgrid],
   },
 ];
 
