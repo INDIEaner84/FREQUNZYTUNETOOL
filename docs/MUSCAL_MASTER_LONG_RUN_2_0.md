@@ -987,10 +987,28 @@ Bewusst offen: visuelle/touch Abnahme im Browser [T]; „In Bibliothek“ ohne s
 **Verifiziert gesamt:** tsc 0 · **429/429 Tests (48 Dateien)** · Build grün.
 Nicht in diesen 10 (unverändert offen): §13.3 (Undo/library), PR#2/#4, Chrome-only (OPFS/setSinkId), [T]-Backlog, H19-Rest, P6.4-Crossfade, P7.5, P8.5.
 
-**Weiterhin offen (mit Begründung), Stand nach Piano Roll + 5 Schritten + Deck-UX:**
-- **Code noch offen:** P6.4-Crossfade (A/B steht), kontextuelle Bibliothek für die verbleibenden Stellen (Mastering-Referenz-Datei-Dialog existiert ✓; PianoRoll/Jam/Academy-Consumer ✓), PWA-Rest-Prüfung. *Erledigt in den letzten 10:* P5.4, P6.2 (2 Spiele), P7.1-Queue, WakeLock, Latenz-Erweiterung, Section-Semantik, Bibliothek-Consumer DJ/Composer/Jam/Academy.
+**Weiterhin offen (mit Begründung), Stand nach Piano Roll + 5 Schritten + Deck-UX + Abschluss-Welle (Crossfade/OPFS/PWA):**
+- **Code noch offen:** nichts, was ohne Owner-Entscheidung oder Gerät umsetzbar wäre. Kontextuelle Bibliothek für die verbleibenden Stellen (Mastering-Referenz-Datei-Dialog existiert ✓; PianoRoll/Jam/Academy-Consumer ✓) – Kern abgeschlossen. *Erledigt in der Abschluss-Welle:* P6.4-Crossfade, P7.2 OPFS-Spiegel, PWA-Rest-Prüfung (Icons/Manifest/SW automatisch getestet).
 - **Nicht testbar hier [T]:** Mobile-DJ-Ein-Deck-Endlayout (Stacking ✓, Endabnahme = echtes Handy), Deck-UX/Touch/DnD-Abnahme, Fehlerbild-Echttest (Browser), Android-Hintergrund (setPositionState ✓, Gerätetest fehlt), MIDI-Clock-Gerätetest, Piano-Roll-Klick/Loop-Abnahme.
-- **Chrome-only:** P7.2 OPFS-Offline-Audio, P7.4 setSinkId-Gerätewahl.
+- **Chrome-only:** P7.4 setSinkId-Gerätewahl (Code war **bereits** implementiert – `masterBus.setOutputDevice` + Settings-UI „Ausgabegeräte suchen“ + `features.setSinkId`-Gate; es fehlt nur die Geräte-Abnahme [T]). P7.2 OPFS ist jetzt implementiert (Chrome/Edge) – ohne OPFS bleibt IndexedDB die Quelle und alle OPFS-Funktionen sind ehrliche No-Ops; Abnahme im echten Chrome [T].
 - **Blockiert/fremd:** Globales Undo + library-Änderungen (§13.3, 4 Dateien unverändert), PR#2/#4 (fremde Branches).
 - **Owner:** H19-Rest (Laya-Navigation, Section-Nutzerlabels, Collab-Jam, PR-Mergereihenfolge, Feature-Freeze-Umfang bis 09.01.2027, Desktop-Wrapper, KI-Freigabe P8.5).
 - **Erledigt, nicht mehr offen:** Piano Roll (P5.1), P2.6 setPositionState, P4.3 Beatgrid, P8.2 Overlay, P8.4 Sound-Erklärung, P5.3 MIDI-Clock, Deck-UX-Kern, PWA (persist/CSP/Router/Update-Dialog ✓).
+
+### ABSCHLUSS-WELLE: Rest-Code (P6.4-Crossfade, P7.2 OPFS, PWA-Rest) — rechnerisch verifiziert [T] = Browser-/Gerätetest offen
+
+| # | Item | Umsetzung | Abnahme |
+|---|---|---|---|
+| 1 | **P6.4-Crossfade (Stimmen A/B)** | `creative.ts` auf **Layer-Architektur** umgebaut (die Doku nannte es „Monosynth“ – der Code war bereits polyphon): `crossfadeGains(t)` = Equal-Power (cos/sin, t=0.5 → 1/√2 ≈ −3 dB, konstante Gesamtleistung). `setVoicePair(a,b)` + `setCrossfadePosition(t)`: beide Stimmen **gleichzeitig**, Pegel getrennt geregelt; `setVoice()` schaltet in den Einzelstimmen-Modus zurück (rückwärtskompatibel). PianoRoll: A/B-Toggle animiert die Crossfade-Position (0–2000 ms, Standard 600 ms), Regler + ms-Anzeige, `requestAnimationFrame` mit Cleanup beim Unmount | 9 Tests ✓ · Hörvergleich [T] |
+| 2 | **P7.2 OPFS-Offline-Audio** | NEU `src/lib/opfsAudio.ts`: `opfsSupported()` (Gate), `saveAudioToOpfs` (WAV-Spiegel nach `/muscal-audio/<id>.wav`), `loadAudioFromOpfs`, `deleteAudioFromOpfs`, `listOpfsAudio`, `clearOpfsAudio`. **IndexedDB bleibt Primärquelle**, OPFS = zusätzlicher Offline-Spiegel (best effort beim Speichern, Aufräumen beim Löschen). Ohne OPFS (Firefox/Safari/Node) ist **jede** Funktion ein ehrliches No-Op (false/null/[]) – nie ein Fehler. Settings-Panel „Offline-Audio-Spiegel (OPFS)“ + Feature-Gate `features.opfs` in der Browser-Funktionsliste | 8 Tests ✓ · echter Chrome [T] |
+| 3 | **PWA-Rest-Prüfung** | Manifest-Icons korrigiert (vorher nur **ein** Icon mit 1254 px): jetzt `icon-192.png` (20 KB), `icon-512.png` (166 KB, per Box-Filter aus der 1254-Quelle erzeugt – reines Python ohne Bildbibliothek), `icon-1254.png` (Original). `sw.js`: Cache `indieaner-v2` → `indieaner-v3`, Precache enthält jetzt alle Icons; `index.html`: Favicon 192 + 512 + Apple-Touch 192. NEU `src/lib/__tests__/pwa.test.ts`: prüft Manifest-JSON, **Pixelgröße jedes Icons gegen das Manifest**, SW-Precache-Abdeckung, keine externen Ressourcen, CSP | 13 Tests ✓ · Installation im Browser [T] |
+
+**Verifiziert gesamt:** tsc 0 · **459/459 Tests (51 Dateien)** · Build grün (dist enthält index.html, manifest.webmanifest, sw.js, 3 Icons).
+**Ehrliche Abgrenzung:** P7.4 (setSinkId) war im Code bereits fertig – die Doku behauptete „offen“; offen ist nur die **Geräte-Abnahme** [T]. Der Crossfade ist rechnerisch belegt (Gains, Layer-Zahl, Position), die **Hörprobe** bleibt [T]. OPFS ist in Chrome/Edge implementiert, die Abnahme mit echter Browser-Quote bleibt [T].
+
+**Weiterhin offen (nach Abschluss-Welle):**
+- **Code noch offen:** nichts, was ohne Owner-Entscheidung oder Gerät umsetzbar wäre.
+- **Nicht testbar hier [T]:** Mobile-DJ-Ein-Deck-Endlayout (Endabnahme = echtes Handy), Deck-UX/Touch/DnD-Abnahme, Fehlerbild-Echttest (Browser), Android-Hintergrund (setPositionState ✓, Gerätetest fehlt), MIDI-Clock-Gerätetest, Piano-Roll-Klick/Loop-Abnahme, Crossfade-Hörprobe, OPFS-Abnahme in Chrome, PWA-Installation, Ausgabegeräte-Abnahme.
+- **Chrome-only:** P7.4 setSinkId-Gerätewahl (Code ✓, Abnahme [T]).
+- **Blockiert/fremd:** Globales Undo + library-Änderungen (§13.3, 4 Dateien unverändert), PR#2/#4 (fremde Branches).
+- **Owner:** H19-Rest (Laya-Navigation, Section-Nutzerlabels, Collab-Jam, PR-Mergereihenfolge, Feature-Freeze-Umfang bis 09.01.2027, Desktop-Wrapper, KI-Freigabe P8.5), P7.5 Cross-Device (Infrastruktur-Vorbehalt), P8.5 Audio Intelligence (nur bei KI-Freigabe).

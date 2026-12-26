@@ -13,6 +13,7 @@ export interface AppFeatures {
   storageEstimate: boolean;
   installPrompt: boolean;
   setSinkId: boolean;
+  opfs: boolean;
 }
 
 export function detectFeatures(): AppFeatures {
@@ -28,5 +29,6 @@ export function detectFeatures(): AppFeatures {
     storageEstimate: !!nav && !!nav.storage && "estimate" in nav.storage,
     installPrompt: !!win && "onbeforeinstallprompt" in win,
     setSinkId: typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype,
+    opfs: !!nav && !!nav.storage && "getDirectory" in nav.storage,
   };
 }

@@ -1,8 +1,15 @@
 /* Indieaner Mastering Studio – Service Worker (Offline-App-Shell).
  * Strategie: App-Shell precachen (Cache-First), gleiche-Origin-GETs laufend
  * nachcachen (Stale-While-Revalidate). Keine externen Abhängigkeiten. */
-const CACHE = "indieaner-v2";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-512.png"];
+const CACHE = "indieaner-v3";
+const SHELL = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-1254.png",
+];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(

@@ -8,6 +8,7 @@ import type { ControllerMapping } from "@/lib/composer/controllerMapping";
 import type { SongObject } from "@/lib/songLibrary";
 import type { LearningState } from "@/lib/learning/types";
 import type { TransitionRecipe } from "@/lib/audio/djmix";
+import { deleteAudioFromOpfs } from "@/lib/opfsAudio";
 
 /** Gültige Theme-IDs (Theme Engine) – für Fallback bei ungültigen Werten. */
 const VALID_THEMES = new Set<string>(THEMES.map((t) => t.id));
@@ -137,6 +138,7 @@ export const idb = {
   deleteProject: async (id: string) => {
     await tx("projects", "readwrite", (s) => void s.delete(id));
     try { await tx("audio", "readwrite", (s) => void s.delete(id)); } catch { /* kein Audio gespeichert */ }
+    try { await deleteAudioFromOpfs(id); } catch { /* OPFS nicht verfügbar – still */ }
   },
   putAudio: (a: StoredAudio) => tx("audio", "readwrite", (s) => void s.put(a)),
   getAudio: (id: string) => tx<StoredAudio>("audio", "readonly", (s) => s.get(id) as IDBRequest<StoredAudio>),

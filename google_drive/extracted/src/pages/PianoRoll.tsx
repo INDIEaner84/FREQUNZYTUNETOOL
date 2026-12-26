@@ -30,10 +30,12 @@ export default function PianoRoll() {
   const [patternId, setPatternId] = useState("");
   const [playing, setPlaying] = useState(false);
   const [takeId, setTakeId] = useState("");
-  /** P6.4: Stimmen-A/B (Vergleich beim Anspielen; Crossfade folgt – Monosynth). */
+  /** P6.4: Stimmen-A/B mit Crossfade (Equal-Power, beide Stimmen gleichzeitig). */
   const [voiceA, setVoiceA] = useState<SynthVoiceId>("keys");
   const [voiceB, setVoiceB] = useState<SynthVoiceId>("pad");
   const [voiceSlot, setVoiceSlot] = useState<"A" | "B">("A");
+  const [crossfadeMs, setCrossfadeMs] = useState(600);
+  const crossfadeAnimRef = useRef<number | null>(null);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
   const [octaveView, setOctaveView] = useState<"auto" | "low" | "high">("auto");
   const timersRef = useRef<number[]>([]);
@@ -72,8 +74,40 @@ export default function PianoRoll() {
   }, []);
 
   const applyVoice = useCallback(() => {
-    creativeSynth.setVoice(voiceSlot === "A" ? voiceA : voiceB);
+    creativeSynth.setVoicePair(voiceA, voiceB);
+    if (crossfadeAnimRef.current === null) {
+      creativeSynth.setCrossfadePosition(voiceSlot === "A" ? 0 : 1);
+    }
   }, [voiceSlot, voiceA, voiceB]);
+
+  /** P6.4: Slot-Wechsel mit Crossfade-Animation (0 ms = sofort, wie bisher). */
+  const toggleSlot = useCallback(() => {
+    const next = voiceSlot === "A" ? "B" : "A";
+    setVoiceSlot(next);
+    const from = creativeSynth.getCrossfadePosition();
+    const to = next === "A" ? 0 : 1;
+    if (crossfadeAnimRef.current !== null) cancelAnimationFrame(crossfadeAnimRef.current);
+    if (crossfadeMs <= 0 || from === to) {
+      crossfadeAnimRef.current = null;
+      creativeSynth.setCrossfadePosition(to);
+      return;
+    }
+    const start = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / crossfadeMs);
+      creativeSynth.setCrossfadePosition(from + (to - from) * k);
+      if (k < 1) {
+        crossfadeAnimRef.current = requestAnimationFrame(step);
+      } else {
+        crossfadeAnimRef.current = null;
+      }
+    };
+    crossfadeAnimRef.current = requestAnimationFrame(step);
+  }, [voiceSlot, crossfadeMs]);
+
+  useEffect(() => () => {
+    if (crossfadeAnimRef.current !== null) cancelAnimationFrame(crossfadeAnimRef.current);
+  }, []);
 
   const onCell = useCallback((note: number, step: number) => {
     if (!project || !pattern) return;
@@ -207,7 +241,7 @@ export default function PianoRoll() {
               disabled={!pattern || events.length === 0}>
               {playing ? "■ Stopp" : "▶ Loop"}
             </Btn>
-            <span className="flex items-center gap-1 text-[10px] text-dim" title="P6.4: Stimmen-A/B – Vergleich beim Anspielen (Crossfade folgt)">
+            <span className="flex items-center gap-1 text-[10px] text-dim" title="P6.4: Stimmen-A/B mit Crossfade (Equal-Power) – beide Stimmen spielen gleichzeitig, der Regler bestimmt die Übergangszeit">
               <select aria-label="Stimme A" value={voiceA} onChange={(e) => setVoiceA(e.target.value as SynthVoiceId)}
                 className="num text-[10.5px] bg-panel2 border border-line rounded px-1 h-7 text-ink">
                 {(["keys", "pad", "bass", "bell"] as SynthVoiceId[]).map((v) => <option key={v} value={v}>A: {v}</option>)}
@@ -216,12 +250,16 @@ export default function PianoRoll() {
                 className="num text-[10.5px] bg-panel2 border border-line rounded px-1 h-7 text-ink">
                 {(["keys", "pad", "bass", "bell"] as SynthVoiceId[]).map((v) => <option key={v} value={v}>B: {v}</option>)}
               </select>
-              <button type="button" onClick={() => setVoiceSlot((s2) => (s2 === "A" ? "B" : "A"))}
+              <button type="button" onClick={toggleSlot}
                 className={`num text-[10.5px] px-1.5 h-7 rounded border transition ${
                   voiceSlot === "A" ? "border-teal text-teal bg-teal/10" : "border-amber text-amber bg-amber/10"
                 }`} title="Aktive Stimme umschalten">
                 {voiceSlot}
               </button>
+              <input type="range" aria-label="Crossfade-Zeit" min={0} max={2000} step={100} value={crossfadeMs}
+                onChange={(e) => setCrossfadeMs(Number(e.target.value))}
+                className="w-16 accent-teal" title={`Crossfade-Zeit: ${crossfadeMs} ms (0 = sofort)`} />
+              <span className="num text-[9.5px] w-9 text-right">{crossfadeMs} ms</span>
             </span>
             <Btn className="h-7 text-[11px]" onClick={onExportMidi}
               disabled={!pattern || events.length === 0}

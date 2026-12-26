@@ -44,6 +44,7 @@ import { recordSongLearning } from "./songLibrary";
 import { getScenePreset, NEUTRAL_FX, type MasterFxParams, type SceneId } from "./audio/scenes";
 import { analyzeTuning, applyPrecisionTuning, centsFromRatio, type PitchMode, type TuningAnalysis } from "./audio/tuning";
 import { encodeWav } from "./audio/wav";
+import { saveAudioToOpfs } from "./opfsAudio";
 import {
   idb, loadPresets, loadSettings, savePresets, saveSettings,
   type AppSettings, type PresetEntry, type StoredAudio, type StoredPartySession, type StoredProject,
@@ -929,6 +930,8 @@ export async function saveProject(includeAudio: boolean): Promise<void> {
     if (includeAudio) {
       const audio: StoredAudio = { id, sampleRate: t.sampleRate, channels: t.channels };
       await idb.putAudio(audio);
+      // P7.2: OPFS-Spiegel (best effort, Chrome-only – Fehler still, IDB bleibt Quelle)
+      void saveAudioToOpfs(id, t.sampleRate, t.channels);
     }
     await refreshProjects();
     toast(includeAudio ? "Projekt gespeichert (inkl. Audiodaten, lokal in IndexedDB)." : "Projekt gespeichert (nur Metadaten & Einstellungen).");

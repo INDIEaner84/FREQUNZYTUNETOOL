@@ -6,6 +6,7 @@ import { getAudioContext } from "@/lib/audio/render";
 import { GLOSSARY_LIST, type GlossaryCategory } from "@/lib/glossary";
 import { storageEstimate, storagePersist } from "@/lib/storage";
 import { detectFeatures } from "@/lib/features";
+import { clearOpfsAudio, listOpfsAudio, opfsSupported } from "@/lib/opfsAudio";
 import { PRO_MAX_FREE_PROJECTS, PRO_PRICE_HINT, STRIPE_PAYMENT_LINK } from "@/lib/licensing";
 import { setHelpLevel, setLearningTourStep, setMotionMode, setPage, toast, updateSettings, useApp } from "@/lib/store";
 import { useLicense } from "@/lib/useLicense";
@@ -92,6 +93,8 @@ function FeatureStatus() {
     ["Media-Controls (System-Tasten)", f.mediaSession],
     ["Dauerhafter Speicher", f.storagePersist],
     ["Wake Lock (Bildschirm an)", f.wakeLock],
+    ["OPFS (Offline-Audio-Spiegel)", f.opfs],
+    ["Ausgabegerät-Wahl (setSinkId)", f.setSinkId],
   ];
   return (
     <div className="mt-3 pt-2 border-t border-line/60">
@@ -124,6 +127,20 @@ export default function Settings() {
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const [selectedSink, setSelectedSink] = useState(masterBus.getSinkId());
   const sinkSupported = masterBus.supportsSinkSelection();
+  const [opfsIds, setOpfsIds] = useState<string[]>([]);
+  const [opfsMsg, setOpfsMsg] = useState("");
+  const refreshOpfs = async () => {
+    if (!opfsSupported()) { setOpfsMsg("OPFS ist in diesem Browser nicht verfügbar."); return; }
+    const ids = await listOpfsAudio();
+    setOpfsIds(ids);
+    setOpfsMsg(`${ids.length} Datei(en) gefunden.`);
+  };
+  const wipeOpfs = async () => {
+    if (!opfsSupported()) { setOpfsMsg("OPFS ist in diesem Browser nicht verfügbar."); return; }
+    const ok = await clearOpfsAudio();
+    setOpfsIds([]);
+    setOpfsMsg(ok ? "OPFS-Spiegel geleert (IndexedDB-Projekte bleiben erhalten)." : "Leeren nicht möglich.");
+  };
   const [glossQuery, setGlossQuery] = useState("");
 
   const loadAudioOutputs = async () => {
@@ -445,6 +462,30 @@ export default function Settings() {
             Die App-Shell wird beim ersten Besuch gecacht und startet danach offline. Audioprojekte liegen in IndexedDB
             und sind ohne Internet verfügbar. Installation je nach Browser: Menü → „Installieren“ bzw. „Zum Startbildschirm hinzufügen“.
           </p>
+        </div>
+      </Panel>
+
+      <Panel title="Offline-Audio-Spiegel (OPFS)" icon="layers" tone="text-teal">
+        <div className="p-3.5 grid gap-3 text-[11.5px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] text-mut">OPFS (Origin Private File System):</span>
+            <span className={`num text-[11px] px-2 py-0.5 rounded border ${opfsSupported() ? "border-[#2c6b49] text-grn" : "border-line text-mut"}`}>
+              {opfsSupported() ? "unterstützt (Chrome/Edge)" : "nicht verfügbar (Browser-Limit)"}
+            </span>
+            <Btn onClick={() => void refreshOpfs()}>Spiegel auflisten</Btn>
+            <Btn kind="danger" onClick={() => void wipeOpfs()}>Spiegel leeren</Btn>
+          </div>
+          <p className="text-[10.5px] text-dim leading-relaxed">
+            Gespeicherte Projekte liegen primär in IndexedDB. Zusätzlich wird jedes Projekt mit Audio als WAV-Datei in das
+            OPFS gespiegelt – vom Browser verwaltete, schnelle Offline-Datei (Chrome/Edge). Ohne OPFS bleibt IndexedDB
+            die einzige Quelle; alle Funktionen sind dann ehrliche No-Ops.
+          </p>
+          {opfsIds.length > 0 && (
+            <p className="num text-[10.5px] text-mut">
+              {opfsIds.length} Datei(en) im Spiegel{opfsIds.length > 8 ? ` · ${opfsIds.slice(0, 8).join(", ")}${opfsIds.length > 8 ? " …" : ""}` : ` · ${opfsIds.join(", ")}`}
+            </p>
+          )}
+          {opfsMsg && <p className="text-[10.5px] text-teal">{opfsMsg}</p>}
         </div>
       </Panel>
 
