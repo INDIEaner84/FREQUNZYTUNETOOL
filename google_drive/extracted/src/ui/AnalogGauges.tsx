@@ -9,6 +9,7 @@
  * `html[data-motion="reduced"]` (global, siehe index.css).
  */
 import type { CSSProperties } from "react";
+import { tr } from "@/i18n";
 
 const needleStyle: CSSProperties = { transition: "transform var(--hw-transition, 120ms)" };
 
@@ -87,7 +88,7 @@ export function PeakBar({ rms, peak, label = "Peak / RMS" }: { rms: number; peak
         </div>
         <span className={`num text-[10px] w-9 text-right ${clip ? "text-rd" : "text-mut"}`}>{(p * 100).toFixed(0)}%</span>
       </div>
-      <span className="num text-[9.5px] text-dim">Sample Peak &amp; RMS aus dem laufenden Analyser-Pfad</span>
+      <span className="num text-[9.5px] text-dim">{tr("Sample Peak & RMS aus dem laufenden Analyser-Pfad")}</span>
     </div>
   );
 }
@@ -120,7 +121,7 @@ export function Oscilloscope({ samples, label = "OSC" }: { samples: Float32Array
           <polyline points={pts.join(" ")} fill="none" stroke="var(--vst-lcd-fg)" strokeWidth="1.7" strokeLinejoin="round" />
         )}
         {!pts.length && (
-          <text x={W / 2} y={MID + 3} textAnchor="middle" fontSize="9" fill="var(--vst-lcd-dim)" fontFamily="var(--font-mono, monospace)">kein Signal</text>
+          <text x={W / 2} y={MID + 3} textAnchor="middle" fontSize="9" fill="var(--vst-lcd-dim)" fontFamily="var(--font-mono, monospace)">{tr("kein Signal")}</text>
         )}
       </svg>
       <span className="num text-[9.5px] text-mut">{label} · Zeitbereich ±1 · fftSize-Samples</span>
@@ -168,7 +169,7 @@ export function TuningNeedle({ cents, label = "TUNING" }: { cents: number | null
   const tone = !has ? "var(--color-mut)" : Math.abs(c) <= 5 ? "var(--color-grn)" : Math.abs(c) <= 15 ? "var(--color-amber)" : "var(--color-rd)";
   const angle = (c / 50) * 46; // ±46°
   return (
-    <div className="flex flex-col gap-1" role="meter" aria-label="Stimmung in Cent"
+    <div className="flex flex-col gap-1" role="meter" aria-label={tr("Stimmung in Cent")}
       aria-valuemin={-50} aria-valuemax={50} aria-valuenow={has ? Math.round(c) : undefined}
       aria-valuetext={has ? `${c > 0 ? "+" : ""}${c.toFixed(1)} Cent` : "keine Analyse"}>
       <svg viewBox="0 0 200 74" className="w-full max-w-[220px]">

@@ -14,6 +14,7 @@ import {
 } from "@/lib/practiceFeatures";
 import { idb } from "@/lib/storage";
 import { Btn, Hint, Panel, Toggle } from "@/ui/components";
+import { tr } from "@/i18n";
 
 const fmt = (s: number): string => {
   const sec = Math.max(0, Math.round(s));
@@ -133,12 +134,10 @@ export default function PracticeRoom() {
 
   if (!song) {
     return (
-      <Panel title="Üben · PracticePassage">
+      <Panel title={tr("Üben · PracticePassage")}>
         <Hint>
           Noch kein Song gewählt. Öffne den Kontext-Tab{" "}
-          <button type="button" className="underline text-amber" onClick={() => setPage("musik")}>
-            Musikbibliothek
-          </button>{" "}
+          <button type="button" className="underline text-amber" onClick={() => setPage("musik")}> {tr("Musikbibliothek")} </button>{" "}
           und wähle dort einen Song – er erscheint hier als Übungsgrundlage.
         </Hint>
       </Panel>
@@ -147,21 +146,21 @@ export default function PracticeRoom() {
 
   return (
     <div className="grid gap-4">
-      <Panel title="Üben · PracticePassage" right={
+      <Panel title={tr("Üben · PracticePassage")} right={
         <span className="num text-[10.5px] text-dim">
           {song.meta.title}{song.meta.durationSec > 0 ? ` · ${fmt(song.meta.durationSec)}` : ""}
         </span>
       }>
         <div className="flex flex-wrap items-end gap-3 mb-3">
           <label className="grid gap-1">
-            <span className="text-[10px] text-dim uppercase tracking-wider">Song</span>
+            <span className="text-[10px] text-dim uppercase tracking-wider">{tr("Song")}</span>
             <select value={songId ?? ""} onChange={(e) => setSongId(e.target.value || null)}
               className="bg-bg border border-line rounded px-2 py-1.5 text-[12px] text-ink">
               {app.songs.map((s) => <option key={s.id} value={s.id}>{s.meta.title}</option>)}
             </select>
           </label>
           <label className="grid gap-1">
-            <span className="text-[10px] text-dim uppercase tracking-wider">Deck</span>
+            <span className="text-[10px] text-dim uppercase tracking-wider">{tr("Deck")}</span>
             <span className="flex gap-1">
               {(["A", "B"] as const).map((id) => (
                 <button key={id} type="button" onClick={() => setDeckId(id)}
@@ -181,9 +180,7 @@ export default function PracticeRoom() {
         {/* Passage wählen */}
         <div className="border-t border-line/60 pt-3">
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
-            <span className="text-[10px] text-dim uppercase tracking-wider mr-1">
-              Passage:
-            </span>
+            <span className="text-[10px] text-dim uppercase tracking-wider mr-1"> {tr("Passage:")} </span>
             {song.sections.length > 0 ? song.sections.map((sec) => {
               const active = passageNorm != null
                 && Math.abs(passageNorm.fromSec - sec.startSec) < 0.01
@@ -198,19 +195,15 @@ export default function PracticeRoom() {
                 </button>
               );
             }) : (
-              <span className="text-[11px] text-dim">Keine Abschnitte – manuell wählen:</span>
+              <span className="text-[11px] text-dim">{tr("Keine Abschnitte – manuell wählen:")}</span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-1.5 text-[11px] text-mut">
-              Von (s)
-              <input type="number" min={0} step={0.5} value={passage.fromSec}
+            <label className="flex items-center gap-1.5 text-[11px] text-mut"> {tr("Von (s)")} <input type="number" min={0} step={0.5} value={passage.fromSec}
                 onChange={(e) => setPassage((p) => ({ ...p, fromSec: Number(e.target.value) }))}
                 className="w-20 bg-bg border border-line rounded px-1.5 py-1 num text-[11px] text-ink" />
             </label>
-            <label className="flex items-center gap-1.5 text-[11px] text-mut">
-              Bis (s)
-              <input type="number" min={0} step={0.5} value={passage.toSec}
+            <label className="flex items-center gap-1.5 text-[11px] text-mut"> {tr("Bis (s)")} <input type="number" min={0} step={0.5} value={passage.toSec}
                 onChange={(e) => setPassage((p) => ({ ...p, toSec: Number(e.target.value) }))}
                 className="w-20 bg-bg border border-line rounded px-1.5 py-1 num text-[11px] text-ink" />
             </label>
@@ -225,23 +218,20 @@ export default function PracticeRoom() {
         {/* Übungs-Steuerung */}
         <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-line/60">
           {!running ? (
-            <Btn kind="primary" disabled={!passageNorm} onClick={startPractice}>▶ Passage üben</Btn>
+            <Btn kind="primary" disabled={!passageNorm} onClick={startPractice}>{tr("▶ Passage üben")}</Btn>
           ) : (
-            <Btn kind="ghost" onClick={stopPractice}>■ Stopp &amp; Reset</Btn>
+            <Btn kind="ghost" onClick={stopPractice}>{tr("■ Stopp & Reset")}</Btn>
           )}
-          <span title="Tempo startet bei 0,8× und steigt je Wiederholung um 0,05 bis 1,0×">
+          <span title={tr("Tempo startet bei 0,8× und steigt je Wiederholung um 0,05 bis 1,0×")}>
             <Toggle on={ramp} onChange={(v) => { setRamp(v); if (!v) djResetDeckRate(deckId); }}
-              label="Tempo-Rampe" />
+              label={tr("Tempo-Rampe")} />
           </span>
-          <span className="flex items-center gap-1.5 text-[11px] text-mut">
-            Auto-Fade nach
-            <input type="number" min={1} max={99} value={stopAfter}
+          <span className="flex items-center gap-1.5 text-[11px] text-mut"> {tr("Auto-Fade nach")} <input type="number" min={1} max={99} value={stopAfter}
               onChange={(e) => setStopAfter(Math.max(1, Number(e.target.value) || 1))}
               className="w-14 bg-bg border border-line rounded px-1.5 py-1 num text-[11px] text-ink" />
-            <Toggle on={autoFade} onChange={setAutoFade} label="Wdh." />
+            <Toggle on={autoFade} onChange={setAutoFade} label={tr("Wdh.")} />
           </span>
-          <span className="ml-auto num text-[11px] text-mut">
-            Wiederholungen: <span className="text-ink font-semibold">{wraps}</span>
+          <span className="ml-auto num text-[11px] text-mut"> {tr("Wiederholungen:")} <span className="text-ink font-semibold">{wraps}</span>
             {ramp && <span className="text-dim"> · Rate {nextRampRate(wraps, true).toFixed(2)}×</span>}
             {running && passageNorm && (
               <span className="text-dim"> · Pos {fmt(deck.position)}</span>
@@ -262,17 +252,17 @@ export default function PracticeRoom() {
       </Panel>
 
       {/* Audio + MIDI synchron: Song-MIDI-Referenzen mit Passagen-Bezug */}
-      <Panel title="Audio + Song-MIDI" right={
-        <Btn kind="ghost" onClick={() => setPage("creative")}>Im Kreativ Studio öffnen</Btn>
+      <Panel title={tr("Audio + Song-MIDI")} right={
+        <Btn kind="ghost" onClick={() => setPage("creative")}>{tr("Im Kreativ Studio öffnen")}</Btn>
       }>
         {midiRows.length === 0 ? (
-          <Hint>Der Song hat noch keine Pattern-Referenzen (midiRefs). Lege im Kreativ Studio Patterns an und verknüpfe sie über die Song-Bibliothek.</Hint>
+          <Hint>{tr("Der Song hat noch keine Pattern-Referenzen (midiRefs). Lege im Kreativ Studio Patterns an und verknüpfe sie über die Song-Bibliothek.")}</Hint>
         ) : (
           <div className="grid gap-1">
             <div className="flex text-[9.5px] text-dim uppercase tracking-wider">
-              <span className="flex-1">Pattern</span>
-              <span className="w-24 text-right">ab (s)</span>
-              <span className="w-28 text-right">in Passage?</span>
+              <span className="flex-1">{tr("Pattern")}</span>
+              <span className="w-24 text-right">{tr("ab (s)")}</span>
+              <span className="w-28 text-right">{tr("in Passage?")}</span>
             </div>
             {midiRows.map((r) => (
               <div key={r.patternId} className="flex items-center text-[11.5px] border-t border-line/40 py-1">

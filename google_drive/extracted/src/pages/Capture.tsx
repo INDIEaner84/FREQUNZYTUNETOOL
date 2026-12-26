@@ -20,6 +20,7 @@ import {
 } from "@/lib/store";
 import { Btn, Hint, Icon, Led, Metric, Panel, Segmented } from "@/ui/components";
 import { Oscilloscope, TapeCounter, VuMeter } from "@/ui/AnalogGauges";
+import { tr } from "@/i18n";
 
 const SPECTRUM_BINS = 16;
 
@@ -131,12 +132,12 @@ export default function Capture() {
 
   return (
     <div className="grid gap-4">
-      <Panel title="External Audio Capture (EAI)" icon="wave" tone="text-amber"
-        right={<span className="num text-[10.5px] text-mut">Digital · kein Mikrofon · unveränderter Pfad</span>}>
+      <Panel title={tr("External Audio Capture (EAI)")} icon="wave" tone="text-amber"
+        right={<span className="num text-[10.5px] text-mut">{tr("Digital · kein Mikrofon · unveränderter Pfad")}</span>}>
         <div className="p-3.5 grid gap-3">
           {/* Quelle */}
           <div className="flex flex-wrap items-center gap-3">
-            <span className="num text-[10.5px] text-mut">Quelle</span>
+            <span className="num text-[10.5px] text-mut">{tr("Quelle")}</span>
             <Segmented small value="browser-tab" onChange={() => { /* Desktop folgt (Spec) */ }}
               options={[
                 { id: "browser-tab", label: "Browser-Tab / Fenster" },
@@ -144,7 +145,7 @@ export default function Capture() {
               ]} />
             <span className="ml-auto flex items-center gap-2 num text-[11px]">
               <Led on={recording} color="red" />
-              {recording ? <span className="text-rd font-bold">REC</span> : <span className="text-dim">BEREIT</span>}
+              {recording ? <span className="text-rd font-bold">REC</span> : <span className="text-dim">{tr("BEREIT")}</span>}
             </span>
           </div>
 
@@ -180,12 +181,12 @@ export default function Capture() {
           {(recording || !!pcm) && (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                <Metric label="Sample-Rate" value={String(recording ? session!.info.sampleRate : (pcm?.sampleRate ?? 0))} unit="Hz" />
-                <Metric label="Kanäle" value={String(recording ? session!.info.channelCount : (pcm?.channelCount ?? 0))} />
-                <Metric label="Dauer" value={durLabel || fmtTimeShort(totalSec)} />
-                <Metric label="Sample Peak" value={(recording ? metrics.samplePeak : 1).toFixed(3)} tone={metrics.samplePeak >= 0.999 ? "text-rd" : "text-grn"} />
+                <Metric label={tr("Sample-Rate")} value={String(recording ? session!.info.sampleRate : (pcm?.sampleRate ?? 0))} unit="Hz" />
+                <Metric label={tr("Kanäle")} value={String(recording ? session!.info.channelCount : (pcm?.channelCount ?? 0))} />
+                <Metric label={tr("Dauer")} value={durLabel || fmtTimeShort(totalSec)} />
+                <Metric label={tr("Sample Peak")} value={(recording ? metrics.samplePeak : 1).toFixed(3)} tone={metrics.samplePeak >= 0.999 ? "text-rd" : "text-grn"} />
                 <Metric label="RMS" value={(recording ? metrics.rms : 0).toFixed(3)} />
-                <Metric label="Clipping" value={String(metrics.clippedSamples)} unit="Smp" tone={metrics.clippedSamples > 0 ? "text-amber" : ""} />
+                <Metric label={tr("Clipping")} value={String(metrics.clippedSamples)} unit="Smp" tone={metrics.clippedSamples > 0 ? "text-amber" : ""} />
               </div>
 
               {/* Pegel */}
@@ -207,7 +208,7 @@ export default function Capture() {
               </div>
 
               {/* Spektrum (16 Bins, Live) */}
-              <div className="flex items-end gap-1 h-12 pt-1" aria-label="Live-Frequenzanzeige">
+              <div className="flex items-end gap-1 h-12 pt-1" aria-label={tr("Live-Frequenzanzeige")}>
                 {bins.map((v, i) => (
                   <div key={i} className="flex-1 rounded-t-sm" style={{ height: `${Math.max(4, v * 100)}%`, background: "var(--color-teal)", opacity: 0.85 }} />
                 ))}
@@ -234,7 +235,7 @@ export default function Capture() {
                 <span>Dropouts: {metrics.droppedBlocks}</span>
                 <span>Ungültige Samples: {metrics.invalidSamples}</span>
                 <span>Frames: {metrics.positionSamples.toLocaleString("de-DE")}</span>
-                {recording && <span className="text-amber">Analyse läuft parallel – Original bleibt unverändert</span>}
+                {recording && <span className="text-amber">{tr("Analyse läuft parallel – Original bleibt unverändert")}</span>}
               </div>
             </>
           )}
@@ -243,56 +244,42 @@ export default function Capture() {
 
       {/* Auf nach dem Stop: Übernahme & Export */}
       {pcm && !recording && (
-        <Panel title="Capture übernehmen & exportieren" icon="save" tone="text-teal">
+        <Panel title={tr("Capture übernehmen & exportieren")} icon="save" tone="text-teal">
           <div className="p-3.5 grid gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <input value={trackName} onChange={(e) => setTrackName(e.target.value)}
-                aria-label="Dateiname des Captures"
+                aria-label={tr("Dateiname des Captures")}
                 className="h-8 px-2 rounded border border-black/60 bg-bg text-[11.5px] text-ink outline-none focus:border-amber/60 min-w-56 flex-1" />
               <Btn kind="primary" onClick={() => {
                 adoptCaptureAsTrack(trackName || "EAI_Capture.wav", pcm.channels, pcm.sampleRate);
               }}>
-                <Icon name="note" size={13} className="inline mr-1.5 -mt-0.5" />
-                In Bibliothek (Track-Registry)
-              </Btn>
+                <Icon name="note" size={13} className="inline mr-1.5 -mt-0.5" /> {tr("In Bibliothek (Track-Registry)")} </Btn>
               <Btn onClick={() => {
                 adoptCaptureForStudio(trackName || "EAI_Capture.wav", pcm.channels, pcm.sampleRate);
               }}>
-                <Icon name="sliders" size={13} className="inline mr-1.5 -mt-0.5" />
-                Für Mastering laden
-              </Btn>
+                <Icon name="sliders" size={13} className="inline mr-1.5 -mt-0.5" /> {tr("Für Mastering laden")} </Btn>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
-              <span className="num text-[10.5px] text-mut">WAV-Export</span>
+              <span className="num text-[10.5px] text-mut">{tr("WAV-Export")}</span>
               <Segmented small value={wavDepth} onChange={(v) => setWavDepth(v as "16" | "24" | "32")}
                 options={[{ id: "16", label: "16 bit" }, { id: "24", label: "24 bit" }, { id: "32", label: "32-float" }]} />
               <Btn onClick={downloadWav}>
-                <Icon name="folder" size={13} className="inline mr-1.5 -mt-0.5" />
-                WAV laden
-              </Btn>
+                <Icon name="folder" size={13} className="inline mr-1.5 -mt-0.5" /> {tr("WAV laden")} </Btn>
               <span className="num text-[10px] text-dim">
                 {pcm.sampleRate} Hz · {pcm.channelCount} Kanal · {fmtTimeShort(totalSec)} · verlustfreier PCM-Pfad
               </span>
             </div>
 
-            <Hint>
-              Metadaten des Exports entsprechen den tatsächlichen Aufnahmeparametern
-              (Capture-Rate, Kanalzahl, Dauer). In der Bibliothek wird der volle
-              Analyse-Befund (BPM, Tonart, LUFS, Stimmung) wie bei jedem Import erzeugt.
-            </Hint>
+            <Hint> {tr("Metadaten des Exports entsprechen den tatsächlichen Aufnahmeparametern (Capture-Rate, Kanalzahl, Dauer). In der Bibliothek wird der volle Analyse-Befund (BPM, Tonart, LUFS, Stimmung) wie bei jedem Import erzeugt.")} </Hint>
           </div>
         </Panel>
       )}
 
       {/* Desktop-Loopback: Spezifikation statt leerer Versprechen */}
-      <Panel title="Desktop-Loopback (PipeWire) – vorbereitet" icon="headphones" tone="text-mut">
+      <Panel title={tr("Desktop-Loopback (PipeWire) – vorbereitet")} icon="headphones" tone="text-mut">
         <div className="p-3.5 grid gap-2 text-[11.5px] text-mut">
-          <p>
-            Der systemweite Modus (Spotify, Spiele, andere Fenster) benötigt eine native
-            PipeWire-Monitor-Quelle und liegt außerhalb einer reinen Browser-PWA – es
-            werden <b className="text-ink">keine Systemrechte vorausgesetzt und keine
-            Systemänderungen vorgenommen</b>.
+          <p> {tr("Der systemweite Modus (Spotify, Spiele, andere Fenster) benötigt eine native PipeWire-Monitor-Quelle und liegt außerhalb einer reinen Browser-PWA – es werden")} <b className="text-ink">{tr("keine Systemrechte vorausgesetzt und keine Systemänderungen vorgenommen")}</b>.
           </p>
           <p className="num text-[10.5px] text-dim">
             Spezifikation &amp; Schnittstellenplan: docs/EAI_CAPTURE.md · Beide Modi teilen

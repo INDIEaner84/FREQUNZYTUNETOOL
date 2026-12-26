@@ -19,6 +19,7 @@ import {
 } from "@/lib/store";
 import { Btn, Hint, Panel } from "@/ui/components";
 import { TrackPicker } from "@/ui/TrackPicker";
+import { tr } from "@/i18n";
 
 const INSTRUMENT_LABELS: Record<string, string> = {
   piano: "Klavier",
@@ -72,10 +73,10 @@ export default function Academy() {
 
   return (
     <div className="grid gap-4">
-      <Panel title="Academy – Übungskatalog" right={
+      <Panel title={tr("Academy – Übungskatalog")} right={
         <span className="flex items-center gap-2">
           <button type="button" onClick={() => void connectMidi()}
-            title="MIDI-Keyboard für die Spiele verbinden (bestehende MidiEngine)"
+            title={tr("MIDI-Keyboard für die Spiele verbinden (bestehende MidiEngine)")}
             className={`num text-[10px] px-2 py-1 rounded border transition ${
               midiEngine ? "border-teal text-teal bg-[#142c2a]" : "border-line text-mut hover:text-ink"
             }`}>
@@ -129,8 +130,7 @@ export default function Academy() {
       {exercise && exercise.status === "spielbar" && <ExerciseRunner ex={exercise} midiNote$={midiNote$} />}
       {exercise && exercise.status === "kern-da" && (
         <Panel title={`${exercise.title} – Kern vorhanden`}>
-          <Hint>
-            Der Bewertungskern liegt fertig in <code>src/lib/learning/reconstruction.ts</code>
+          <Hint> {tr("Der Bewertungskern liegt fertig in")} <code>src/lib/learning/reconstruction.ts</code>
             (spektral + parameter, zweigliedrig). Das vollständige Spiel-UI wird separat
             ausgeliefert – hier wird nichts simuliert.
           </Hint>
@@ -158,18 +158,18 @@ function ProgressPanel({ exerciseId }: { exerciseId: string }) {
   const [songPickerOpen, setSongPickerOpen] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-3 num text-[10.5px] text-mut mt-3 pt-3 border-t border-line/60">
-      <span>Fortschritt:</span>
-      {!rec ? <span className="text-dim">noch kein Versuch</span> : (
+      <span>{tr("Fortschritt:")}</span>
+      {!rec ? <span className="text-dim">{tr("noch kein Versuch")}</span> : (
         <>
-          <span>Versuche <span className="text-ink">{rec.attempts}</span></span>
-          <span>Best <span className="text-ink">{rec.bestScore}</span></span>
-          <span>Letzt <span className="text-ink">{rec.lastScore}</span></span>
-          <span>Serie <span className="text-ink">{rec.streak}</span></span>
-          <span>Stufe <span className="text-amber">{rec.level}</span></span>
+          <span>{tr("Versuche")} <span className="text-ink">{rec.attempts}</span></span>
+          <span>{tr("Best")} <span className="text-ink">{rec.bestScore}</span></span>
+          <span>{tr("Letzt")} <span className="text-ink">{rec.lastScore}</span></span>
+          <span>{tr("Serie")} <span className="text-ink">{rec.streak}</span></span>
+          <span>{tr("Stufe")} <span className="text-amber">{rec.level}</span></span>
         </>
       )}
-      {app.songContext.songId && <span className="text-dim">· wird am Song verankert</span>}
-      <Btn className="h-7 text-[11px]" onClick={() => setSongPickerOpen(true)}>Übungssong wählen</Btn>
+      {app.songContext.songId && <span className="text-dim">{tr("· wird am Song verankert")}</span>}
+      <Btn className="h-7 text-[11px]" onClick={() => setSongPickerOpen(true)}>{tr("Übungssong wählen")}</Btn>
       {songPickerOpen && (
         <TrackPicker target="A" tracks={app.playlist}
           onPick={(i) => {
@@ -228,19 +228,17 @@ function TimingGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { curre
   }, [running, bpm]);
 
   return (
-    <Panel title="Beat-Timing" right={
+    <Panel title={tr("Beat-Timing")} right={
       <span className="num text-[10.5px] text-dim">{bpm} BPM</span>
     }>
       <div className="flex flex-wrap items-center gap-3">
         <Btn kind={running ? "ghost" : "primary"} onClick={toggle}>
           {running ? "■ Metronom stoppen" : "▶ Metronom starten"}
         </Btn>
-        <label className="flex items-center gap-2 text-[11px] text-mut">
-          BPM
-          <input type="range" min={60} max={180} value={bpm}
+        <label className="flex items-center gap-2 text-[11px] text-mut"> BPM <input type="range" min={60} max={180} value={bpm}
             onChange={(e) => setBpm(Number(e.target.value))} className="w-36" />
         </label>
-        <Btn kind="ghost" disabled={!running} onClick={tap}>Tap (Leertaste)</Btn>
+        <Btn kind="ghost" disabled={!running} onClick={tap}>{tr("Tap (Leertaste)")}</Btn>
       </div>
       {last && (
         <p className="mt-3 text-[12.5px]">
@@ -250,10 +248,7 @@ function TimingGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { curre
           <span className="text-dim"> ({last.direction})</span>
         </p>
       )}
-      <p className="text-[10.5px] text-dim mt-2">
-        Fenster: ≤30 ms perfekt, ≤65 ms gut, ≤115 ms knapp – identisch zum bestehenden
-        Rhythmustrainer-Scoring (evaluateRhythmTap, eine Quelle).
-      </p>
+      <p className="text-[10.5px] text-dim mt-2"> {tr("Fenster: ≤30 ms perfekt, ≤65 ms gut, ≤115 ms knapp – identisch zum bestehenden Rhythmustrainer-Scoring (evaluateRhythmTap, eine Quelle).")} </p>
       <ProgressPanel exerciseId={ex.id} />
     </Panel>
   );
@@ -287,12 +282,12 @@ function PitchGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { curren
   }, [target]);
 
   return (
-    <Panel title="Tonhöhe treffen" right={
+    <Panel title={tr("Tonhöhe treffen")} right={
       <span className="num text-[10.5px] text-dim">Ziel: {NOTE_NAMES[target % 12]}{4 + Math.floor(target / 12) - 5}</span>
     }>
       <div className="flex flex-wrap items-center gap-3">
-        <Btn kind="primary" onClick={playTarget}>🔊 Ziel anhören</Btn>
-        <span className="text-[11.5px] text-mut">Dann die Note auf dem Piano antworten (±50 Cent).</span>
+        <Btn kind="primary" onClick={playTarget}>{tr("🔊 Ziel anhören")}</Btn>
+        <span className="text-[11.5px] text-mut">{tr("Dann die Note auf dem Piano antworten (±50 Cent).")}</span>
       </div>
       <div className="flex mt-3 rounded overflow-hidden border border-line">
         {PIANO_MIDIS.map((m, i) => (
@@ -374,7 +369,7 @@ function SeqGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { current:
   };
 
   return (
-    <Panel title="Sequenz merken" right={
+    <Panel title={tr("Sequenz merken")} right={
       <span className="num text-[10.5px] text-dim">Stufe {level} · {seqLen} Noten</span>
     }>
       <div className="flex flex-wrap items-center gap-3">
@@ -479,9 +474,9 @@ function WrongNoteGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { cu
   };
 
   return (
-    <Panel title="Falscher Ton" right={<span className="num text-[10.5px] text-dim">Stufe {level} · {count} Töne</span>}>
+    <Panel title={tr("Falscher Ton")} right={<span className="num text-[10.5px] text-dim">Stufe {level} · {count} Töne</span>}>
       <div className="flex flex-wrap items-center gap-3">
-        <Btn kind="primary" onClick={build}>▶ Neue Runde</Btn>
+        <Btn kind="primary" onClick={build}>{tr("▶ Neue Runde")}</Btn>
         <span className="text-[11.5px] text-mut">
           {notes.length === 0 && `Klicke den Ton, der nicht zu ${keyName} gehört.`}
           {notes.length > 0 && score === null && "Höre dir die Töne an (Klick zum Anspielen) und wähle den Fremdklang."}
@@ -542,33 +537,30 @@ function InstrumentGame({ ex }: { ex: AcademyExercise }) {
   };
 
   return (
-    <Panel title="Klangquelle lesen" right={<span className="num text-[10.5px] text-dim">Stufe {level}</span>}>
+    <Panel title={tr("Klangquelle lesen")} right={<span className="num text-[10.5px] text-dim">Stufe {level}</span>}>
       {!ready ? (
-        <p className="text-[11.5px] text-dim">
-          Braucht einen analysierten Studio-Track mit mindestens zwei Klangquellen-Hypothesen
-          (Import → Analyse). Dann erscheinen hier echte Messwerte.
-        </p>
+        <p className="text-[11.5px] text-dim"> {tr("Braucht einen analysierten Studio-Track mit mindestens zwei Klangquellen-Hypothesen (Import → Analyse). Dann erscheinen hier echte Messwerte.")} </p>
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 num text-[10.5px]">
             <div className="border border-line rounded px-2 py-1.5 bg-panel2">
-              <div className="text-dim">Onsets</div>
+              <div className="text-dim">{tr("Onsets")}</div>
               <div className="text-ink">{music!.onsetRate.toFixed(1)}/s</div>
             </div>
             <div className="border border-line rounded px-2 py-1.5 bg-panel2">
-              <div className="text-dim">Schwerpunkt</div>
+              <div className="text-dim">{tr("Schwerpunkt")}</div>
               <div className="text-ink">{Math.round(analysis!.spectralCentroid)} Hz</div>
             </div>
             <div className="border border-line rounded px-2 py-1.5 bg-panel2">
-              <div className="text-dim">Flatness</div>
+              <div className="text-dim">{tr("Flatness")}</div>
               <div className="text-ink">{analysis!.spectralFlatnessDb.toFixed(1)} dB</div>
             </div>
             <div className="border border-line rounded px-2 py-1.5 bg-panel2">
-              <div className="text-dim">Regelmäßigkeit</div>
+              <div className="text-dim">{tr("Regelmäßigkeit")}</div>
               <div className="text-ink">{Math.round(music!.regularity * 100)} %</div>
             </div>
           </div>
-          <p className="text-[11.5px] text-mut mt-2">Welche Klangquelle dominiert laut Heuristik?</p>
+          <p className="text-[11.5px] text-mut mt-2">{tr("Welche Klangquelle dominiert laut Heuristik?")}</p>
           <div className="flex flex-wrap gap-2 mt-1">
             {options.map((o) => (
               <button key={o} type="button" disabled={score !== null} onClick={() => pick(o)}

@@ -92,6 +92,10 @@ describe("i18n (DE/EN)", () => {
       "Mastering wird vorbereitet …", "Playlist-Mixdown startet …",
       "Profilvergleich: Rendering läuft …", "Referenz wird analysiert …",
       "Brainwave-Ebenen werden eingemischt …", "Start",
+      // Workspace-/Navigationslabels der neuen i18n-Batch (gerendert via tr(label))
+      "DJ MIX", "PRO", "External Audio", "Jam Machine",
+      "Kreativ & Jam", "Kreativ Studio", "Master · QA · Kreativ · Jam",
+      "Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI",
     ]);
     const used = new Set(trKeys().map(({ key }) => key));
     const orphans = Object.keys(EN).filter((key) => !used.has(key) && !DYNAMIC.has(key));

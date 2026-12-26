@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BpmCounter, Oscilloscope, PeakBar, TapeCounter, TuningNeedle, VuMeter } from "@/ui/AnalogGauges";
+import { tr } from "@/i18n";
 
 describe("AnalogGauges – funktionale Studio-Anzeigen", () => {
   it("VuMeter zeigt den übergebenen dB-Wert mit Skala −20…+3 und aria meter", () => {
@@ -52,14 +53,16 @@ describe("AnalogGauges – funktionale Studio-Anzeigen", () => {
     expect(none).not.toContain("rotate("); // keine Nadel ohne Daten
   });
 
-  it("Oscilloscope zeichnet die übergebene Welle oder 'kein Signal'", () => {
+  it("Oscilloscope zeichnet die übergebene Welle oder den Leerhinweis", () => {
+    // Sprachneutral prüfen: der sichtbare Text kommt aus der i18n-Tabelle.
+    const leerText = tr("kein Signal");
     const empty = renderToStaticMarkup(<Oscilloscope samples={null} />);
-    expect(empty).toContain("kein Signal");
+    expect(empty).toContain(leerText);
     const wave = new Float32Array(2048);
     for (let i = 0; i < wave.length; i++) wave[i] = Math.sin(i / 8) * 0.5;
     const html = renderToStaticMarkup(<Oscilloscope samples={wave} />);
     expect(html).toContain("<polyline");
-    expect(html).not.toContain("kein Signal");
+    expect(html).not.toContain(leerText);
     // Punktkoordinaten liegen innerhalb des ViewBox (±1 skaliert)
     const pts = html.match(/points="([^"]+)"/)?.[1] ?? "";
     expect(pts.split(" ").length).toBeGreaterThan(50);

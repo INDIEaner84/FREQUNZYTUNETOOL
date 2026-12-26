@@ -19,6 +19,7 @@ import { exportMidi } from "@/lib/composer/midiExport";
 import { Icon, Panel, Segmented, Btn } from "@/ui/components";
 import { setReferenceFromTrack, toast, useApp } from "@/lib/store";
 import { TrackPicker } from "@/ui/TrackPicker";
+import { tr } from "@/i18n";
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteLabel = (n: number): string => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
@@ -196,92 +197,83 @@ export default function PianoRoll() {
 
   return (
     <div className="space-y-3">
-      <Panel title="Piano Roll" icon="note" term="live_auto_dj"
+      <Panel title={tr("Piano Roll")} icon="note" term="live_auto_dj"
         right={
           <div className="flex flex-wrap items-center gap-2">
             {project && project.patterns.length > 0 && (
               <select value={patternId} onChange={(e) => { stopLoop(); setPatternId(e.target.value); }}
                 className="num text-[11px] bg-panel2 border border-line rounded px-2 h-7 text-ink"
-                aria-label="Pattern wählen">
+                aria-label={tr("Pattern wählen")}>
                 {project.patterns.map((p) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.kind})</option>
                 ))}
               </select>
             )}
-            <Btn className="h-7 text-[11px]" title="UX: Audio-Referenz aus der Bibliothek laden (Owner: Composer → Referenz)"
-              onClick={() => setRefPickerOpen(true)}>
-              Referenz
-            </Btn>
+            <Btn className="h-7 text-[11px]" title={tr("UX: Audio-Referenz aus der Bibliothek laden (Owner: Composer → Referenz)")}
+              onClick={() => setRefPickerOpen(true)}> {tr("Referenz")} </Btn>
             {project && project.takes.length > 0 && (
               <>
-                <select aria-label="Take wählen" value={takeId}
+                <select aria-label={tr("Take wählen")} value={takeId}
                   onChange={(e) => setTakeId(e.target.value)}
                   className="num text-[11px] bg-panel2 border border-line rounded px-2 h-7 text-ink">
-                  <option value="">Take…</option>
+                  <option value="">{tr("Take…")}</option>
                   {project.takes.map((t) => (
                     <option key={t.id} value={t.id}>
                       Take {t.id.replace(/^take-\d+-/, "")} ({t.events.length} N.)
                     </option>
                   ))}
                 </select>
-                <Btn className="h-7 text-[11px]" disabled={!takeId} title="P5.4: Take als neues Pattern übernehmen (Take bleibt erhalten)"
-                  onClick={onTakeToPattern}>
-                  → Pattern
-                </Btn>
+                <Btn className="h-7 text-[11px]" disabled={!takeId} title={tr("P5.4: Take als neues Pattern übernehmen (Take bleibt erhalten)")}
+                  onClick={onTakeToPattern}> {tr("→ Pattern")} </Btn>
               </>
             )}
             <Segmented small value={octaveView} onChange={(v) => setOctaveView(v as "auto" | "low" | "high")}
               options={[{ id: "low", label: "Tief" }, { id: "auto", label: "Auto" }, { id: "high", label: "Hoch" }]} />
             <Btn className="h-7 text-[11px]" onClick={undo} disabled={!pattern || (pattern?.currentVersion ?? 0) === 0}
-              title="Versionenzeiger zurück (löscht nichts)">
-              ↩ Undo
-            </Btn>
+              title={tr("Versionenzeiger zurück (löscht nichts)")}> {tr("↩ Undo")} </Btn>
             <Btn kind={playing ? "danger" : "primary"} className="h-7 text-[11px]"
               onClick={() => (playing ? stopLoop() : startLoop())}
               disabled={!pattern || events.length === 0}>
               {playing ? "■ Stopp" : "▶ Loop"}
             </Btn>
-            <span className="flex items-center gap-1 text-[10px] text-dim" title="P6.4: Stimmen-A/B mit Crossfade (Equal-Power) – beide Stimmen spielen gleichzeitig, der Regler bestimmt die Übergangszeit">
-              <select aria-label="Stimme A" value={voiceA} onChange={(e) => setVoiceA(e.target.value as SynthVoiceId)}
+            <span className="flex items-center gap-1 text-[10px] text-dim" title={tr("P6.4: Stimmen-A/B mit Crossfade (Equal-Power) – beide Stimmen spielen gleichzeitig, der Regler bestimmt die Übergangszeit")}>
+              <select aria-label={tr("Stimme A")} value={voiceA} onChange={(e) => setVoiceA(e.target.value as SynthVoiceId)}
                 className="num text-[10.5px] bg-panel2 border border-line rounded px-1 h-7 text-ink">
                 {(["keys", "pad", "bass", "bell"] as SynthVoiceId[]).map((v) => <option key={v} value={v}>A: {v}</option>)}
               </select>
-              <select aria-label="Stimme B" value={voiceB} onChange={(e) => setVoiceB(e.target.value as SynthVoiceId)}
+              <select aria-label={tr("Stimme B")} value={voiceB} onChange={(e) => setVoiceB(e.target.value as SynthVoiceId)}
                 className="num text-[10.5px] bg-panel2 border border-line rounded px-1 h-7 text-ink">
                 {(["keys", "pad", "bass", "bell"] as SynthVoiceId[]).map((v) => <option key={v} value={v}>B: {v}</option>)}
               </select>
               <button type="button" onClick={toggleSlot}
                 className={`num text-[10.5px] px-1.5 h-7 rounded border transition ${
                   voiceSlot === "A" ? "border-teal text-teal bg-teal/10" : "border-amber text-amber bg-amber/10"
-                }`} title="Aktive Stimme umschalten">
+                }`} title={tr("Aktive Stimme umschalten")}>
                 {voiceSlot}
               </button>
-              <input type="range" aria-label="Crossfade-Zeit" min={0} max={2000} step={100} value={crossfadeMs}
+              <input type="range" aria-label={tr("Crossfade-Zeit")} min={0} max={2000} step={100} value={crossfadeMs}
                 onChange={(e) => setCrossfadeMs(Number(e.target.value))}
                 className="w-16 accent-teal" title={`Crossfade-Zeit: ${crossfadeMs} ms (0 = sofort)`} />
               <span className="num text-[9.5px] w-9 text-right">{crossfadeMs} ms</span>
             </span>
             <Btn className="h-7 text-[11px]" onClick={onExportMidi}
               disabled={!pattern || events.length === 0}
-              title="Aktuelles Pattern als Standard-MIDI exportieren">
+              title={tr("Aktuelles Pattern als Standard-MIDI exportieren")}>
               .mid
             </Btn>
           </div>
         }>
         <div className="px-3.5 pb-3">
           {!project || project.patterns.length === 0 ? (
-            <p className="text-[11px] text-dim">
-              Kein Composer-Projekt gefunden. Lege zuerst im Kreativ Studio ein Pattern an – es erscheint hier zum
-              Bearbeiten (gleicher Speicher, keine zweite Datenbank).
-            </p>
+            <p className="text-[11px] text-dim"> {tr("Kein Composer-Projekt gefunden. Lege zuerst im Kreativ Studio ein Pattern an – es erscheint hier zum Bearbeiten (gleicher Speicher, keine zweite Datenbank).")} </p>
           ) : !pattern || !ver ? (
-            <p className="text-[11px] text-dim">Pattern wählen.</p>
+            <p className="text-[11px] text-dim">{tr("Pattern wählen.")}</p>
           ) : (
             <>
               <p className="text-[10.5px] text-dim mb-2">
                 {steps} Schritte (16tel) · {bars} Takte · {tempo} BPM · {events.length} Noten ·
                 Version {pattern.currentVersion + 1}/{pattern.versions.length} –
-                <span className="text-teal"> jede Änderung hängt eine neue Version an, nichts wird überschrieben.</span>
+                <span className="text-teal"> {tr("jede Änderung hängt eine neue Version an, nichts wird überschrieben.")}</span>
               </p>
               <div className="overflow-x-auto border border-line rounded">
                 <div className="grid" style={{ gridTemplateColumns: `44px repeat(${steps}, minmax(18px, 1fr))`, minWidth: 44 + steps * 18 }}>

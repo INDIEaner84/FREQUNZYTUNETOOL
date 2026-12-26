@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { buildSuggestion, acceptanceMessage, type Suggestion } from "@/lib/assistant/suggestions";
 import { describeSound } from "@/lib/audio/soundWords";
 import { Icon, Btn } from "@/ui/components";
+import { tr } from "@/i18n";
 
 interface Props {
   open: boolean;
@@ -47,19 +48,18 @@ export function SuggestionOverlay({ open, onClose, analysis }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-20 px-4" role="dialog" aria-label="Vorschläge">
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-20 px-4" role="dialog" aria-label={tr("Vorschläge")}>
       <div className="bg-panel border border-line rounded-lg w-full max-w-md shadow-2xl">
         <div className="flex items-center justify-between px-4 py-3 border-b border-line">
           <h2 className="text-sm font-semibold text-ink flex items-center gap-1.5">
-            <Icon name="info" size={14} className="text-teal" /> Vorschläge – Übernahme nur per Klick
-          </h2>
-          <button type="button" onClick={onClose} aria-label="Schließen" className="text-mut hover:text-ink">✕</button>
+            <Icon name="info" size={14} className="text-teal" /> {tr("Vorschläge – Übernahme nur per Klick")} </h2>
+          <button type="button" onClick={onClose} aria-label={tr("Schließen")} className="text-mut hover:text-ink">✕</button>
         </div>
         <div className="p-4 space-y-3">
           <input value={query} onChange={(e) => { setQuery(e.target.value); setApproved(false); setResult(null); }}
-            placeholder="Was brauchst du? z. B. „Synth-Sound erklären“, „Übergang vorschlagen“"
+            placeholder={tr("Was brauchst du? z. B. „Synth-Sound erklären“, „Übergang vorschlagen“")}
             className="w-full bg-panel2 border border-line rounded px-3 h-9 text-[12.5px] text-ink placeholder:text-dim"
-            autoFocus aria-label="Vorschlag anfragen" />
+            autoFocus aria-label={tr("Vorschlag anfragen")} />
           {suggestion && (
             <div className="border border-line rounded p-3 bg-panel2 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -75,10 +75,10 @@ export function SuggestionOverlay({ open, onClose, analysis }: Props) {
             </div>
           )}
           {query.trim().length >= 3 && !suggestion && (
-            <p className="text-[11.5px] text-dim">Kein Vorschlag für diese Anfrage (regelbasiert, ohne KI geraten).</p>
+            <p className="text-[11.5px] text-dim">{tr("Kein Vorschlag für diese Anfrage (regelbasiert, ohne KI geraten).")}</p>
           )}
           {result && <p className="text-[11.5px] text-teal" role="status">{result}</p>}
-          <p className="text-[10px] text-dim">Nichts wird automatisch geändert – jede Übernahme ist ein bewusster Klick (§20).</p>
+          <p className="text-[10px] text-dim">{tr("Nichts wird automatisch geändert – jede Übernahme ist ein bewusster Klick (§20).")}</p>
         </div>
       </div>
     </div>

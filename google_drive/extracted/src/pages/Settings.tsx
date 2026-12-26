@@ -63,7 +63,7 @@ function SpeicherSektion() {
   };
   const pct = info && info.quota > 0 ? Math.min(100, Math.round((info.usage / info.quota) * 1000) / 10) : null;
   return (
-    <Panel title="Lokaler Speicher (IndexedDB)" icon="folder" tone="text-teal">
+    <Panel title={tr("Lokaler Speicher (IndexedDB)")} icon="folder" tone="text-teal">
       <button type="button" className="num text-[11px] text-mut hover:text-ink" onClick={() => setOpen((o) => !o)}>
         {open ? "▾" : "▸"} Speicherverbrauch {info ? `(${fmtBytes(info.usage)} von ${fmtBytes(info.quota)})` : "…"}
       </button>
@@ -74,10 +74,8 @@ function SpeicherSektion() {
               <div className="h-full bg-teal" style={{ width: `${Math.max(1, pct)}%` }} />
             </div>
           )}
-          <p className="text-[10.5px] text-dim leading-snug">
-            Alle Songs, Patterns und Lernstände liegen lokal in diesem Browser. Es werden keine Daten hochgeladen.
-          </p>
-          <Btn className="text-[11px]" onClick={() => void doPersist()}>Dauerhafte Speicherung anfragen</Btn>
+          <p className="text-[10.5px] text-dim leading-snug"> {tr("Alle Songs, Patterns und Lernstände liegen lokal in diesem Browser. Es werden keine Daten hochgeladen.")} </p>
+          <Btn className="text-[11px]" onClick={() => void doPersist()}>{tr("Dauerhafte Speicherung anfragen")}</Btn>
           {persistState && <p className="text-[10.5px] text-teal">{persistState}</p>}
           <FeatureStatus />
         </div>
@@ -101,14 +99,14 @@ function FeatureStatus() {
   ];
   return (
     <div className="mt-3 pt-2 border-t border-line/60">
-      <p className="text-[10px] uppercase tracking-wider text-dim mb-1">Browser-Funktionen (transparent: was dieser Browser kann)</p>
+      <p className="text-[10px] uppercase tracking-wider text-dim mb-1">{tr("Browser-Funktionen (transparent: was dieser Browser kann)")}</p>
       {rows.map(([label, ok]) => (
         <div key={label} className="flex items-center justify-between text-[10.5px] py-0.5">
           <span className="text-mut">{label}</span>
           <span className={ok ? "text-teal" : "text-dim"}>{ok ? "✓ verfügbar" : "× nicht verfügbar"}</span>
         </div>
       ))}
-      {!f.midi && <p className="text-[10px] text-dim mt-1">Ohne MIDI bleiben alle anderen Funktionen uneingeschränkt nutzbar.</p>}
+      {!f.midi && <p className="text-[10px] text-dim mt-1">{tr("Ohne MIDI bleiben alle anderen Funktionen uneingeschränkt nutzbar.")}</p>}
     </div>
   );
 }
@@ -377,7 +375,7 @@ export default function Settings() {
               <input type="number" step={0.5} value={s.maxEqDb}
                 onChange={(e) => updateSettings({ maxEqDb: parseFloat(e.target.value) || 3 })}
                 className="num bg-panel2 border border-line2 rounded px-2.5 h-8 w-24 text-[13px]" />
-              <span className="text-[11px] text-mut">{tr("dB")}</span>
+              <span className="text-[11px] text-mut">dB</span>
             </div>
           </label>
           <label className="block">
@@ -386,7 +384,7 @@ export default function Settings() {
               <input type="number" step={0.5} value={s.maxGainDb}
                 onChange={(e) => updateSettings({ maxGainDb: parseFloat(e.target.value) || 6 })}
                 className="num bg-panel2 border border-line2 rounded px-2.5 h-8 w-24 text-[13px]" />
-              <span className="text-[11px] text-mut">{tr("dB")}</span>
+              <span className="text-[11px] text-mut">dB</span>
             </div>
           </label>
           <label className="block">
@@ -581,15 +579,15 @@ export default function Settings() {
         </div>
       </Panel>
 
-      <Panel title="Offline-Audio-Spiegel (OPFS)" icon="layers" tone="text-teal">
+      <Panel title={tr("Offline-Audio-Spiegel (OPFS)")} icon="layers" tone="text-teal">
         <div className="p-3.5 grid gap-3 text-[11.5px]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[12px] text-mut">OPFS (Origin Private File System):</span>
+            <span className="text-[12px] text-mut">{tr("OPFS (Origin Private File System):")}</span>
             <span className={`num text-[11px] px-2 py-0.5 rounded border ${opfsSupported() ? "border-[#2c6b49] text-grn" : "border-line text-mut"}`}>
               {opfsSupported() ? "unterstützt (Chrome/Edge)" : "nicht verfügbar (Browser-Limit)"}
             </span>
-            <Btn onClick={() => void refreshOpfs()}>Spiegel auflisten</Btn>
-            <Btn kind="danger" onClick={() => void wipeOpfs()}>Spiegel leeren</Btn>
+            <Btn onClick={() => void refreshOpfs()}>{tr("Spiegel auflisten")}</Btn>
+            <Btn kind="danger" onClick={() => void wipeOpfs()}>{tr("Spiegel leeren")}</Btn>
           </div>
           <p className="text-[10.5px] text-dim leading-relaxed">
             Gespeicherte Projekte liegen primär in IndexedDB. Zusätzlich wird jedes Projekt mit Audio als WAV-Datei in das

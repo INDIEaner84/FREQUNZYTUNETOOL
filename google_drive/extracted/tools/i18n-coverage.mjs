@@ -40,6 +40,17 @@ const NOISE = [
   /^node tools\//, // Shell-Befehle bleiben unübersetzt
 ];
 
+/**
+ * Technische Labels, Einheiten und Fachbegriffe – bewusst NICHT übersetzbar.
+ * Sie stehen international fest (dB, Hz, RMS, CUE …) und würden in der
+ * Übersetzungstabelle nur Rauschen erzeugen. Deshalb zählen sie nicht als
+ * offene Oberfläche – die Messung bildet damit die echte Lücke ab.
+ */
+const TECH_LABELS = new Set([
+  "dB", "BPM", "Hz", "kHz", "ms", "s", "%", "Smp", "RMS", "Peak", "REC", "CUE",
+  "Snap", "MID", "MIDI", "OS", "QA", "A/B", "L/R", "FFT",
+]);
+
 const TEXT_PROPS = /(label|title|sub|hint|desc|placeholder|aria-label|alt|empty|unit|text)=/;
 const usedKeys = new Map(); // key -> files
 const missingKeys = new Map();
@@ -88,6 +99,7 @@ function inTrCall(line, index) {
 function isProse(text) {
   if (!text) return false;
   if (!/[A-Za-zÄÖÜäöüß]/.test(text)) return false;
+  if (TECH_LABELS.has(text.trim())) return false; // Einheiten/Fachbegriffe
   if (NOISE.some((re) => re.test(text))) return false;
   if (/^[a-z0-9_\-.$:[\]/]+$/.test(text)) return false; // Bezeichner/Pfade/Tokens
   if (/^(true|false|null|undefined)$/.test(text)) return false;

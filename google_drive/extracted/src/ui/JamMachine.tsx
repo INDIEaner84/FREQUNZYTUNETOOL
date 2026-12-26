@@ -475,8 +475,8 @@ export default function JamMachine() {
       <Panel title={`Akkord-Engine · ${NOTE_LABELS[rootPc]} ${SCALE_DEFS[scale].label} · A4 ${activeA4.toFixed(1)} Hz`}
         icon="note" tone="text-amber">
       <div className="px-3.5 pb-1 flex flex-wrap items-center gap-2">
-        <Btn className="h-7 text-[11px]" onClick={() => setBegleitOpen(true)} title="UX: Begleittrack aus der Bibliothek als Song-Anker">Begleittrack wählen</Btn>
-        {app.songContext.songId && <span className="text-[10px] text-dim">· Song verankert</span>}
+        <Btn className="h-7 text-[11px]" onClick={() => setBegleitOpen(true)} title={tr("UX: Begleittrack aus der Bibliothek als Song-Anker")}>{tr("Begleittrack wählen")}</Btn>
+        {app.songContext.songId && <span className="text-[10px] text-dim">{tr("· Song verankert")}</span>}
         {begleitOpen && (
           <TrackPicker target="A" tracks={app.playlist}
             onPick={(i) => {
