@@ -11,9 +11,11 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 |---|---|
 | Läuft die App? | **Ja.** Dev-Server antwortet mit HTTP 200, App rendert (jsdom-Boot-Test grün), Produktions-Build erfolgreich. |
 | Typecheck | **0 Fehler** (`tsc --noEmit`) |
-| Tests | **195 Tests / 19 Dateien — alle grün, warnungsfrei** (Laufzeit ~23 s) |
-| Produktions-Build | **OK** — 93 Module, `dist/index.html` **1.145 kB (gzip 411 kB)**, Single-File inkl. Schriften |
-| Umfang | **25.561 Zeilen** TypeScript/TSX in `src/` |
+| Tests | **383 Tests / 41 Dateien — alle grün** (Stand 2026-12-26, Laufzeit ~97 s) |
+| Produktions-Build | **OK** — `dist/index.html` **1.353,20 kB (gzip 484,14 kB)**, Single-File inkl. Schriften |
+| Mutationen / i18n | **42/42 getötet** · **952/952 (100 %)** übersetzt |
+| Übergabe an die nächste Session | **[`HANDOVER_2026-12-26.md`](HANDOVER_2026-12-26.md)** – Stand, Prüfbefehle, Landkarte, Fallstricke |
+| Umfang | **36.682 Zeilen** TypeScript/TSX in `src/` (Stand 2026-12-26) |
 | Reifegrad | Feature-seitig weit fortgeschritten; **alle P1- und P3-Punkte des ersten Durchgangs sind umgesetzt** (siehe § 6). Dauerhaft offen bleiben nur die inhaltlich bewusst ausgeschlossenen P2-Punkte. |
 
 ---
@@ -90,7 +92,8 @@ Alle Angaben sind in diesem Workspace tatsächlich gemessen, nicht aus den Beric
 
 ## 4. Messprotokoll (Reproduktion)
 
-Nach Umsetzung aller P1-/P3-Punkte (2026-12-24, gleicher Tag):
+Erster Durchgang, historischer Lauf (2026-12-24; aktueller Stand: §4d/§4e und
+[`HANDOVER_2026-12-26.md`](HANDOVER_2026-12-26.md)):
 
 ```bash
 cd google_drive/extracted
@@ -217,6 +220,9 @@ Mutationen dafür ergänzt (33 → **42**), alle getötet: `PRESET-LOAD-UNCHECKE
 Messstand danach: `tsc` 0 · **383 Tests / 41 Dateien** grün · Mutationen
 **42/42 (100 %)** · i18n **952 / 952** · Build `dist/index.html` 1.353,20 kB
 (gzip 484,14 kB) · `npm run verify` grün.
+
+Übergabe für die nächste Session (Stand, Prüfbefehle, Landkarte, offene Punkte,
+Fallstricke): [`HANDOVER_2026-12-26.md`](HANDOVER_2026-12-26.md).
 
 Nicht behoben, weil bewusst so: `.sort()` auf der Bibliothek mutiert keine
 Store-Daten (nur Kopien), und die verbleibenden `catch {}`-Stellen schlucken
