@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
-import { pageFromHash, setPage as setPageId, toast as appToast } from "@/lib/store";
+import { pageFromHash, restoreLastPartySession, setPage as setPageId, toast as appToast } from "@/lib/store";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -54,6 +54,11 @@ function announceUpdate(): void {
 }
 
 export { UPDATE_EVENT };
+
+/* Auto-Restore: die zuletzt gespeicherte Party-Session wiederherstellen, damit
+ * Playlist-Reihenfolge und Position einen Neustart überleben. Ohne gespeicherte
+ * Session passiert nichts; Fehler bleiben still – die App startet normal. */
+void restoreLastPartySession().catch(() => { /* IndexedDB optional – still */ });
 
 /* URL-Router: Hash-Routing – Back/Forward/Refresh behalten die Seite. */
 const applyHashRoute = (): void => {

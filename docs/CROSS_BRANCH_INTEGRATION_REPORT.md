@@ -152,7 +152,7 @@ gesetzt, damit der Vorzustand jederzeit erreichbar ist.
 | Prüfung | vor dem Merge (`647ad35`) | nach dem Merge (`1443e73` + Tests) |
 |---|---|---|
 | `tsc --noEmit` | 0 Fehler | 0 Fehler |
-| Vitest | 383 Tests / 41 Dateien | **699 Tests / 78 Dateien** |
+| Vitest | 383 Tests / 41 Dateien | **699 Tests / 78 Dateien** → final **710 Tests / 79 Dateien** |
 | E2E (`mastering.e2e`) | 9/9 | 9/9 |
 | Mutationstest | 42/42 (100 %) | **45/45 (100 %)** |
 | i18n-Schlüssel | 952/952 | **955/955 (0 fehlend)** |
@@ -184,7 +184,7 @@ zunächst nur deutsch sind.
 | DAW-Timeline | **teilweise** | Composer-Module (Projekte, Patterns, Takes, Sections, MIDI-Export) und Piano-Roll sind da; eine freie Arrangement-Timeline mit Spur-Editing fehlt |
 | Jogwheel / NRPN | **nicht implementiert** | `midiCc.ts` und UI sagen es ausdrücklich; nur 7-Bit-CC, Pitch-Bend, Noten |
 | UI-Exportklick | **funktionsfähig (automatisiert geprüft)** | `downloadBlob` + `downloads[]`-Protokoll in `domHarness`, E2E deckt WAV/JSON ab; ein echter Browser-Download wurde nicht von Hand geprüft |
-| Restdeutsch im EN-Modus | **offen, gemessen** | 202 sichtbare Texte ohne `tr()` (82,5 % Abdeckung), Schwerpunkt PlaylistDj/CreativeMode und die neuen Seiten |
+| Restdeutsch im EN-Modus | **offen, gemessen** | 53 sichtbare Texte ohne `tr()` (95,9 % Abdeckung), ausschließlich in der geschützten `CreativeMode.tsx` (§17.2) |
 | Stripe-Zahlungslink | **vorbereitet, extern blockiert** | `VITE_STRIPE_PAYMENT_LINK` muss gesetzt werden; ohne Wert kein Kauf-Button-Ziel |
 | Google-Client-ID (Drive-Sync) | **vorbereitet, extern blockiert** | `VITE_GOOGLE_CLIENT_ID`; ohne Wert macht die App keinen Google-Request (CSP erlaubt die Origins nur für diesen Fall) |
 | GitHub Pages | **vorbereitet, extern blockiert** | `.github/workflows/deploy-studio.yml` baut mit `--base=./`; Repository-Settings → Pages → „GitHub Actions“ muss der Owner einmalig setzen |
@@ -282,11 +282,11 @@ entschieden. Die Aufgabe verschob sich damit von „zusammenführen" zu
 | Prüfung | Ergebnis |
 |---|---|
 | `tsc --noEmit` | **0 Fehler** |
-| Vitest | **701/701** (78 Dateien) → mit den neuen Orphan-Tests **705/705** |
+| Vitest | **701/701** (78 Dateien) → mit den neuen Orphan-Tests **705/705** → mit der Playlist-Persistenz **710/710** (79 Dateien) |
 | E2E | **9/9** |
 | Mutationstest | **45/45** (100 %) |
-| i18n-Schlüssel | **0 fehlend** (955/955) · Oberfläche 82,5 % |
-| Build | ✓ `dist/index.html` **1.530,02 kB** (gzip 539,12 kB) |
+| i18n-Schlüssel | **0 fehlend** (955/955) · Oberfläche 82,5 % → **95,9 %** (1255/1308) |
+| Build | ✓ `dist/index.html` **1.530,02 kB** (gzip 539,12 kB) → **1.553,37 kB** (gzip 548,75 kB) |
 | Alle 18 Seiten (jsdom-Mount) | **18/18** ohne Absturz |
 | Dev-Preview | 18/18 Module **HTTP 200**, 0 Transform-Fehler |
 | Feature-Erhalt beider Stränge | 17/17 Prüfpunkte **erhalten** (Crossfade, OPFS, CSP, SW-v4, maskable-Icon, setSinkId, MIDI-CC, Stems, FLAC, i18n, Cue/Grid) |
@@ -314,7 +314,8 @@ entschieden. Die Aufgabe verschob sich damit von „zusammenführen" zu
 
 ## 17 · Dritte Stufe: echte Browser-Abnahme und i18n-Runde
 
-Stand: `d23e427` → `cda1547` (Browser-Abnahme) → `34887e7` (i18n-Runde) auf
+Stand: `d23e427` → `cda1547` (Browser-Abnahme) → `34887e7` (i18n-Runde) →
+`c35519e` (zweite i18n-Runde) → Playlist-Persistenz (§18) auf
 `arena/c973f30b-frequnzytunetool`. Auslöser war die Owner-Anweisung „go alles".
 
 ### 17.1 Browser-Abnahme (`cda1547`)
@@ -329,14 +330,25 @@ Das Ergebnis ist als **Werkzeug** im Repo abgelegt: `tools/browser-smoke.mjs`
 `vite preview`, fährt 17 Routen ab und prüft PWA, Service Worker und echte
 Downloads — **ohne neue Projektabhängigkeit** (ohne Browser/Modul: sauberer Skip).
 
-**37/37 Prüfungen grün, 0 Konsolenfehler, 5 echte Download-Artefakte**
+**39/39 Prüfungen grün, 0 Konsolenfehler, 5 echte Download-Artefakte**
 (Master-FLAC 5,7 MB, Stem-WAV 11,1 MB, Analysebericht, Cue-Sheet, Mix-WAV 11,0 MB).
+Die zwei zusätzlichen Prüfungen sind der **echte Neustart-Nachweis** der
+Playlist-Persistenz (§18): Session im Party-Modus sichern, Seite komplett neu
+laden, Wiederherstellung gegen die in IndexedDB gelesenen Track-Namen prüfen.
 Messwerte und Grenzen: [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.md) §10.
 
 ### 17.2 i18n-Runde (`34887e7`)
 
-Die 202 sichtbaren Texte ohne `tr()` sind auf **47** reduziert
-(82,5 % → **96,0 %** Oberflächenabdeckung, 1128 benutzte Schlüssel, 0 fehlend).
+Die 202 sichtbaren Texte ohne `tr()` sind in zwei Runden auf **53** reduziert
+(82,5 % → **95,9 %** Oberflächenabdeckung, **1255** benutzte Schlüssel, **0 fehlend**).
+
+Die zweite i18n-Runde ist der Stand von Commit `c35519e`: sie überführt die
+verbliebenen **Rohliterale in JSX-Ausdrücken** in `tr()` und ergänzt die
+zugehörigen EN-Einträge. Der Scanner (`tools/i18n-coverage.mjs`) unterscheidet
+dabei echte sichtbare Texte von **technischen Einheiten** (`dB`, `bit`, `Hz`)
+und **internen Vergleichswerten** (Enum-, Deck- und Quiz-Schlüssel) — diese
+bleiben bewusst unverändert. `Studio.tsx` nutzt deshalb wieder die feste
+Einheit `"bit"` statt `tr("bit")`.
 
 * **154 Texte** in 10 Dateien in `tr()` gefasst, **169 EN-Einträge** ergänzt.
 * Technische Einheiten (`dB`, `BPM`, `Hz`, `RMS`, `Peak`, `CUE`, `REC`, `Snap`)
@@ -345,9 +357,13 @@ Die 202 sichtbaren Texte ohne `tr()` sind auf **47** reduziert
 * **Nebenbefund behoben:** `TrackPicker.tsx` shadowte den i18n-Import mit einer
   lokalen Variablen `tr` — bei einem späteren `tr("…")` im Callback wäre das ein
   Runtime-Fehler geworden.
-* Die **47 verbleibenden Texte liegen ausschließlich in `CreativeMode.tsx`** —
+* Die **53 verbleibenden Texte liegen ausschließlich in `CreativeMode.tsx`** —
   einer der vier **§13.3-geschützten Dateien**. Sie wurde **nicht angefasst** und
   bleibt bis zur Owner-Freigabe liegen.
+* Ein breiter Auto-Wrapper erfasste zunächst auch **TypeScript-Typ-Literale** und
+  **interne Vergleichswerte** (`app.page === tr("hilfe")`). Ein systematischer
+  Audit hat die Logik in jedem Fall wiederhergestellt; die betroffenen Wraps
+  wurden zurückgenommen. Übersetzungen dürfen **keine Logik** verändern.
 
 ### 17.3 Was das für den Strang bedeutet
 
@@ -355,3 +371,43 @@ Der Strang ist damit nicht mehr nur „automatisiert grün", sondern **im echten
 Browser abgenommen**: gemountet, navigiert, PWA-fähig, exportierend. Offen bleibt
 ausschließlich, was ein **Gerät** braucht (Hören, MIDI-Hardware, Touch, weitere
 Browser) — das ist in §8 des Testberichts als `[T]` ausgewiesen.
+
+## 18 · Vierte Stufe: Playlist überlebt den Neustart
+
+### 18.1 Ausgangslage
+
+Die Party-Session-Persistenz existierte bereits (`src/lib/storage.ts` mit
+`StoredPartySession`, `saveCurrentPartySession` / `resumePartySession` /
+`refreshPartySessions` in `src/lib/store.ts`). **Explizit gesichert** wurde sie
+bisher nur — ein Neustart verlor die Playlist, der User musste die Session von
+Hand wiederherstellen.
+
+### 18.2 Umsetzung
+
+* `restoreLastPartySession()` in `src/lib/store.ts` wählt die **neueste**
+  gespeicherte Session und delegiert an `resumePartySession`. Die Funktion ist
+  bewusst **additiv**: die Kernlogik von `resumePartySession` bleibt
+  unverändert.
+* `src/main.tsx` ruft den Restore beim App-Start **einmal** auf.
+* **Ehrliche Semantik:** Ohne gespeicherte Session passiert nichts — kein leerer
+  Zustand, kein Raten. Fehler bleiben still, die App startet normal.
+* Die **Arbeitsansicht des Users bleibt unangetastet**: `resumePartySession`
+  schaltet in den Party-Modus, das darf ein automatischer Start nicht. Der
+  Modus wird deshalb nach dem Restore zurückgesetzt.
+* Der User bekommt einen **eigenen, übersetzbaren Hinweis**
+  („Letzte Session automatisch wiederhergestellt."), statt den deutschen
+  Resume-Toast zu sehen. `resumePartySession` bekommt dafür einen optionalen
+  Parameter `quiet` — seine Kernlogik bleibt unverändert.
+
+### 18.3 Nachweis
+
+| Ebene | Ergebnis |
+|---|---|
+| Unit/Integration (`playlistRestore.test.ts`) | **5/5** — Reihenfolge inkl. Audio-Daten, ehrliches `false` ohne Session, neueste Session gewinnt, gelöschte Session bleibt gelöscht, übersetzbarer User-Hinweis |
+| Browser (`tools/browser-smoke.mjs`) | **2/2** — Session sichern, Seite komplett neu laden, Wiederherstellung gegen die **aus IndexedDB gelesenen** Track-Namen prüfen (**4/4 Tracks sichtbar**) |
+| Gesamtlauf | Vitest **710/710** (79 Dateien) · E2E **9/9** · Mutation **45/45** · Build ✓ · Browser **39/39**, 0 Konsolenfehler |
+
+Der Browser-Test prüft bewusst **nicht** über eine Text-Heuristik, sondern liest
+die erwartete Reihenfolge direkt aus dem IndexedDB-Store `sessions` der Datenbank
+`indieaner-studio` und vergleicht sie mit dem DOM nach dem Neustart.
+

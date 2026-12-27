@@ -3455,7 +3455,7 @@ export async function saveCurrentPartySession(customName?: string): Promise<void
   }
 }
 
-export async function resumePartySession(id: string): Promise<void> {
+export async function resumePartySession(id: string, opts?: { quiet?: boolean }): Promise<void> {
   try {
     const ses = await idb.getSession(id);
     if (!ses) { toast("Session nicht gefunden.", "err"); return; }
@@ -3489,9 +3489,39 @@ export async function resumePartySession(id: string): Promise<void> {
       experienceMode: "party",
       dj: liveDj.getSnapshot(),
     });
-    toast(`Session „${ses.name}“ exakt bei ${fmtTimeShort(ses.positionSec)} fortgesetzt.`);
+    if (!opts?.quiet) toast(`Session „${ses.name}“ exakt bei ${fmtTimeShort(ses.positionSec)} fortgesetzt.`);
   } catch {
     toast("Session konnte nicht wiederhergestellt werden.", "err");
+  }
+}
+
+/**
+ * Auto-Restore: stellt die **zuletzt gespeicherte** Party-Session beim App-Start
+ * wieder her, damit Reihenfolge und Position der Playlist einen Neustart
+ * überleben. Ehrlich: ohne gespeicherte Session passiert nichts (kein leerer
+ * Zustand, kein Raten). Fehler bleiben still – die App startet normal.
+ *
+ * Bewusst additiv: `resumePartySession` bleibt unverändert, diese Funktion
+ * wählt nur aus und delegiert.
+ */
+export async function restoreLastPartySession(): Promise<boolean> {
+  try {
+    const list = await idb.listSessions();
+    if (list.length === 0) return false;
+    const newest = list.reduce((a, b) => (b.savedAt > a.savedAt ? b : a));
+    if (!newest?.id) return false;
+    // Die Arbeitsansicht des Users bleibt unangetastet: `resumePartySession`
+    // schaltet in den Party-Modus, das darf ein automatischer Start nicht.
+    const keepMode = state.experienceMode;
+    // `quiet`: der eigene Startup-Hinweis unten ersetzt den Resume-Toast.
+    await resumePartySession(newest.id, { quiet: true });
+    if (state.experienceMode !== keepMode) set({ experienceMode: keepMode });
+    // Erfolg nur melden, wenn die Playlist danach wirklich gefüllt ist.
+    if (state.playlist.length === 0) return false;
+    toast(tr("Letzte Session automatisch wiederhergestellt."));
+    return true;
+  } catch {
+    return false;
   }
 }
 

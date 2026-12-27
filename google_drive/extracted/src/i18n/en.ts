@@ -457,6 +457,7 @@ export const EN: Record<string, string> = {
 
   // ---- Projekte ------------------------------------------------------------
   "Aktuelle Party-Session speichern": "Save the current party session",
+  "Letzte Session automatisch wiederhergestellt.": "The last session was restored automatically.",
   "Aktuelles Projekt speichern": "Save the current project",
   "Alles bleibt auf diesem Gerät: Kein Audio verlässt den Browser. Projekte überleben einen Browser-Neustart und sind auch offline verfügbar (Service-Worker-Cache der App-Shell).":
     "Everything stays on this device: no audio leaves the browser. Projects survive a browser restart and are available offline (service-worker cache of the app shell).",

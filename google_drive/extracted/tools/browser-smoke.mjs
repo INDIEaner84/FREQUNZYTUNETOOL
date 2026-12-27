@@ -282,6 +282,74 @@ try {
     }
   }
 
+  /* 3b) Playlist ueberlebt einen Neustart (Auto-Restore der Party-Session) */
+  // In den Party-Modus (MUSIK), Tracks erzeugen, Session sichern, neu laden.
+  await page.getByRole("tab", { name: "MUSIK" }).click();
+  await page.waitForTimeout(1200);
+
+  const demoBtn = page.getByRole("button", { name: /3-track demo set|demo-set/i }).first();
+  let sessionSaved = false;
+  let savedDetail = "";
+  if (await demoBtn.count()) {
+    await demoBtn.click();
+    // 3 Demo-Tracks werden synthetisiert und analysiert -> Playlist gefuellt.
+    await page.waitForTimeout(9000);
+    const before = await page.evaluate(() => document.querySelector("#root")?.innerText || "");
+    const hasTracks = !/— keine musik —|— no music —/i.test(before);
+
+    await page.getByRole("button", { name: /Sessions \(/ }).first().click();
+    await page.waitForTimeout(700);
+    const saveBtn = page.getByRole("button", { name: /aktuelle session lokal sichern|save the current session/i }).first();
+    if (await saveBtn.count()) {
+      await saveBtn.click();
+      await page.waitForTimeout(2000);
+      const savedToast = await page.evaluate(() => /session .* gespeichert|session .* saved/i.test(document.querySelector("#root")?.innerText || ""));
+      sessionSaved = savedToast && hasTracks;
+      savedDetail = savedToast ? "Session gespeichert" : "kein Save-Toast";
+    } else {
+      savedDetail = "Sichern-Button nicht gefunden";
+    }
+  } else {
+    savedDetail = "Demo-Set-Button nicht gefunden";
+  }
+  record("Party-Session gespeichert", sessionSaved, savedDetail);
+
+  // Erwartete Reihenfolge direkt aus IndexedDB lesen (Referenz, kein DOM-Raten).
+  const expected = await page.evaluate(async () => {
+    const db = await new Promise((res, rej) => {
+      const rq = indexedDB.open("indieaner-studio", 8);
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error);
+    });
+    const all = await new Promise((res) => {
+      const rq = db.transaction("sessions", "readonly").objectStore("sessions").getAll();
+      rq.onsuccess = () => res(rq.result || []);
+      rq.onerror = () => res([]);
+    });
+    if (!all.length) return null;
+    const newest = all.reduce((a, b) => (b.savedAt > a.savedAt ? b : a));
+    return { count: all.length, names: (newest.tracks || []).map((t) => t.name) };
+  });
+
+  // "Neustart": Seite komplett neu laden – IndexedDB bleibt erhalten.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(5000);
+  await page.getByRole("tab", { name: "MUSIK" }).click();
+  await page.waitForTimeout(1500);
+  const after = await page.evaluate(() => document.querySelector("#root")?.innerText || "");
+  const stillEmpty = /— keine musik —|— no music —/i.test(after);
+  // Jeder erwartete Track-Name muss nach dem Neustart sichtbar sein.
+  const found = expected ? expected.names.filter((n) => after.includes(n)).length : 0;
+  const restored = !!expected && !stillEmpty && found === expected.names.length && expected.names.length > 0;
+  record("Playlist nach Neustart wiederhergestellt", restored,
+    expected
+      ? `${found}/${expected.names.length} Tracks sichtbar${stillEmpty ? " (Playlist leer)" : ""}`
+      : "keine Session in IndexedDB");
+
+  // Zurueck in den PRO-Modus (Crossfade-Regler und Help-Center liegen dort).
+  await page.getByRole("tab", { name: "PRO" }).click();
+  await page.waitForTimeout(1200);
+
   /* 4) Navigation, Crossfade, Theme, Hilfe */
   await page.evaluate(() => { location.hash = "#/roll"; });
   await page.waitForTimeout(1000);

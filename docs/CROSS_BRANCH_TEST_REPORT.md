@@ -83,17 +83,17 @@ zu einem Testlauf — Fallstrick 4 der Parallel-Session).
 | # | Prüfung | Befehl | Ergebnis |
 |---|---|---|---|
 | 1 | **Typecheck** | `npx tsc --noEmit` | **0 Fehler** |
-| 2 | **Unit-/Integrationstests** | `npx vitest run` | **701 passed / 78 Dateien** (24,9 s → nach Ergänzung der Orphan-Tests **705**) |
+| 2 | **Unit-/Integrationstests** | `npx vitest run` | **701 passed / 78 Dateien** (24,9 s → nach Ergänzung der Orphan-Tests **705** → mit der Playlist-Persistenz **710/710**, 79 Dateien) |
 | 3 | **E2E-Skript** | `npm run test:e2e` | **9/9 passed** (10,3 s) |
 | 4 | **Mutationstests** | `npm run mutation` | **45/45 getötet = 100 %** (≈ 3 min 52 s) |
-| 5 | **i18n-Schlüssel** | `npm run i18n` | **0 fehlend (100 %)** · Oberfläche **1128/1175 = 96,0 %** (nach der i18n-Runde, §11) |
-| 6 | **Production-Build** | `npm run build` | **✓ 3,12 s** · `dist/index.html` **1.543,27 kB** (gzip **544,83 kB**) |
+| 5 | **i18n-Schlüssel** | `npm run i18n` | **0 fehlend (100 %)** · Oberfläche **1255/1308 = 95,9 %** (nach der zweiten i18n-Runde `c35519e`, §11) — die 53 offenen Texte liegen ausschließlich in der geschützten `CreativeMode.tsx` |
+| 6 | **Production-Build** | `npm run build` | **✓ 3,08 s** · `dist/index.html` **1.553,37 kB** (gzip **548,75 kB**) |
 | 7 | **Seiten-Render (jsdom)** | `npx vitest run src/lib/__tests__/pages.all.render.test.ts` | **18/18 Seiten** mounten ohne Absturz |
 | 8 | **PWA-Konsistenz + CSP-Wächter + Orphan-Prüfung** | `npx vitest run src/lib/__tests__/pwa.test.ts` | **22/22** |
 | 9 | **Kernfunktionen** | crossfade + opfs + pwa + midiCc + stems + cue_grid + cue_devices | **69/69** |
 | 10 | **Dev-Preview (HTTP)** | `curl` gegen `0.0.0.0:5174` | **18/18 Module HTTP 200, 0 Transform-Fehler** |
 | 11 | **CI** | GitHub Actions | **CI Gate grün** auf `761c4e5` und `d23e427` (Run `52007144428`) |
-| 12 | **Browser-Abnahme (echt)** | `npm run test:browser` (Chromium 158) | **37/37 Prüfungen grün, 0 Konsolenfehler**, 5 echte Downloads (§10) |
+| 12 | **Browser-Abnahme (echt)** | `npm run test:browser` (Chromium 158) | **39/39 Prüfungen grün, 0 Konsolenfehler**, 5 echte Downloads (§10) — inklusive **echtem Neustart-Nachweis** der Playlist (§12) |
 
 **Abweichungen zu den Angaben des Parallel-Berichts (nachgemessen, nicht übernommen):**
 
@@ -228,7 +228,7 @@ Orphan-Test macht sie jetzt überprüfbar.
 ## 7 · Automatisiert geprüft vs. tatsächlich ausgeführt
 
 **Automatisiert belegt (in diesem Lauf gemessen):**
-Typecheck · 705 Tests in jsdom/fake-indexeddb · 9 E2E-Szenarien · 45 Mutationen ·
+Typecheck · 710 Tests in jsdom/fake-indexeddb · 9 E2E-Szenarien · 45 Mutationen ·
 i18n-Schlüsselabdeckung · Build · PWA-/CSP-/Asset-Konsistenz · Mounten aller
 18 Seiten · HTTP-Auslieferung aller Module durch den Dev-Server ·
 **echte Browser-Abnahme in Chromium 158** (17 Routen, PWA, Service Worker,
@@ -263,17 +263,17 @@ Touch, andere Browser).
 
 | # | Problem | Wirkung | Priorität |
 |---|---|---|---|
-| 1 | **47 sichtbare Texte in `CreativeMode.tsx` ohne `tr()`** — Datei ist §13.3-geschützt, wurde bewusst nicht angefasst | Restdeutsch im EN-Modus auf der Kreativ-Studio-Seite | mittel (Owner-Freigabe nötig) |
+| 1 | **53 sichtbare Texte in `CreativeMode.tsx` ohne `tr()`** — Datei ist §13.3-geschützt, wurde bewusst nicht angefasst | Restdeutsch im EN-Modus auf der Kreativ-Studio-Seite | mittel (Owner-Freigabe nötig) |
 | 2 | **Restdeutsch in `en.ts`/Rohliteralen** (z. B. „Mitten“, „Höhen“, „Referenz laden“) | sichtbar im EN-Modus | mittel |
 | 3 | **Audio-Ergebnis nicht gehört** — Renderer und Exporte sind verifiziert, Klang/Latenz nicht | Höreindruck unbestätigt | Gerät `[T]` |
 | 4 | **Nur Chromium 158 geprüft** — Safari/Firefox, iOS/Android, Touch | plattformübergreifende Lücken | Gerät `[T]` |
-| 5 | **Playlist-Reihenfolge** wird über Neustart nicht dauerhaft gespeichert | Sessions nur | niedrig |
+| 5 | ~~**Playlist-Reihenfolge** wird über Neustart nicht dauerhaft gespeichert~~ — **erledigt**: Auto-Restore beim Start, nachgewiesen im Browser (§12) | — | erledigt |
 | 6 | **Externe Schalter offen** (`VITE_STRIPE_PAYMENT_LINK`, `VITE_GOOGLE_CLIENT_ID`, GitHub Pages) | Monetarisierung/Cloud-Sync nicht scharf | Owner-Freigabe |
 
 **Erledigt seit der ersten Fassung dieses Berichts:** die 202 sichtbaren Texte
-(→ 96,0 %, §11), der fehlende Browser-Abnahmepfad (→ Chromium 158, 37/37, §10),
-der Shadowing-Kollisionsfehler in `TrackPicker` und die fehlenden EN-Einträge der
-Navigationslabels.
+(→ 95,9 %, §11), der fehlende Browser-Abnahmepfad (→ Chromium 158, 39/39, §10),
+der Shadowing-Kollisionsfehler in `TrackPicker`, die fehlenden EN-Einträge der
+Navigationslabels und die **Playlist-Persistenz über Neustarts** (§12).
 
 ---
 
@@ -282,7 +282,7 @@ Navigationslabels.
 1. **Owner-Höreabnahme** auf dem integrierten Stand: Master-Export, Stems,
    DJ-Mix und Brainwave-Render tatsächlich **anhören** — der Renderer ist
    automatisiert verifiziert, das Ohr nicht (`[T]`, Gerät).
-2. **§13.3-Freigabe für `CreativeMode.tsx`**: die letzten 47 sichtbaren Texte
+2. **§13.3-Freigabe für `CreativeMode.tsx`**: die letzten 53 sichtbaren Texte
    sind der einzige verbliebene i18n-Rest. Der Owner entscheidet, ob die Datei
    freigegeben wird (aktuell ausdrücklich geschützt).
 3. **Weitere Geräteabnahme**: Safari/Firefox, Touch-Geräte, MIDI-Controller,
@@ -331,7 +331,7 @@ optional geladen, ohne Browser oder Modul wird sauber **übersprungen** (Exit 0)
 
 ### 10.3 Messwerte (Production-Preview, Chromium 158 headless)
 
-**37 von 37 Prüfungen grün, 0 Konsolenfehler.**
+**39 von 39 Prüfungen grün, 0 Konsolenfehler.**
 
 | Prüfung | Ergebnis |
 |---|---|
@@ -346,6 +346,8 @@ optional geladen, ohne Browser oder Modul wird sauber **übersprungen** (Exit 0)
 | Theme-Cycler | `retro-lcd → amber-studio` |
 | Help-Center-Suche „Crossfade" | 5 Treffer |
 | OPFS-Hinweis in den Einstellungen | sichtbar |
+| Party-Session sichern | Toast „Session gespeichert" |
+| **Playlist nach echtem Neustart** | **4/4 Tracks sichtbar** (Referenz aus IndexedDB, §12) |
 
 **Echte Downloads (der Punkt, den kein Unit-Test abdecken kann):**
 
@@ -371,24 +373,33 @@ Cue-Sheet und Mix-WAV sichern.
 
 ---
 
-## 11 · i18n-Runde: 202 sichtbare Texte → 96,0 % (Neu, [`34887e7`])
+## 11 · i18n-Runden: 202 sichtbare Texte → 95,9 % (Neu, [`34887e7`] + [`c35519e`])
 
-| Kennzahl | vorher | nachher |
-|---|---|---|
-| Oberflächenabdeckung | 82,5 % (955/1157) | **96,0 % (1128/1175)** |
-| benutzte Schlüssel | 955 | 1128 |
-| fehlende EN-Einträge | 0 | 0 (100 %) |
-| in `tr()` gefasste Texte | — | **154** in 10 Dateien |
-| neue EN-Einträge | — | **169** |
+| Kennzahl | vorher | nachher | nach der zweiten Runde (`c35519e`) |
+|---|---|---|---|
+| Oberflächenabdeckung | 82,5 % (955/1157) | **96,0 % (1128/1175)** | **95,9 % (1255/1308)** |
+| benutzte Schlüssel | 955 | 1128 | **1255** |
+| fehlende EN-Einträge | 0 | 0 (100 %) | **0 (100 %)** |
+| in `tr()` gefasste Texte | — | **154** in 10 Dateien | **+ Rohliterale in JSX-Ausdrücken** (30 freigegebene Dateien) |
+| neue EN-Einträge | — | **169** | **+ Batch 2** |
 
 **Abgrenzung:** technische Einheiten und Fachbegriffe (`dB`, `BPM`, `Hz`, `RMS`,
 `Peak`, `CUE`, `REC`, `Snap`) werden **bewusst nicht** übersetzt — sie stehen
 international fest. Das Coverage-Tool zählt sie jetzt als Rauschen, damit die
 Quote die **echte** Lücke abbildet statt technischer Labels zu zählen.
 
-**Was offen bleibt:** `src/pages/CreativeMode.tsx` enthält noch **47** sichtbare
+**Was offen bleibt:** `src/pages/CreativeMode.tsx` enthält noch **53** sichtbare
 Texte ohne `tr()`. Diese Datei gehört zu den **§13.3-geschützten Dateien** und
 wurde **nicht angefasst** — sie bleibt bis zur Owner-Freigabe liegen.
+
+**Zweite Runde (`c35519e`):** Der Scanner wurde erweitert, um **Rohliterale in
+JSX-Ausdrücken** zu erkennen, und um **technische Einheiten** sowie **interne
+Vergleichswerte** (Enum-, Deck- und Quiz-Schlüssel) korrekt auszufiltern.
+Ein breiter Auto-Wrapper erfasste dabei zunächst auch **TypeScript-Typ-Literale**
+und **interne Vergleichswerte** (`app.page === tr("hilfe")`) — ein systematischer
+Audit hat die Logik in jedem Fall wiederhergestellt. Übersetzungen dürfen
+**keine Logik oder bedingte Auswahl** verändern; `Studio.tsx` nutzt deshalb
+wieder die feste Einheit `"bit"` statt `tr("bit")`.
 
 **Nebenbefund (behoben):** `TrackPicker.tsx` hatte eine lokale Variable `tr`
 (der Track), die den i18n-Import shadowte. Bei einem künftigen `tr("…")` im
@@ -396,8 +407,32 @@ Callback wäre das ein Runtime-Fehler geworden — die Variable heißt jetzt `tr
 
 ---
 
+## 12 · Playlist überlebt den Neustart (Neu)
+
+Die Party-Session-Persistenz existierte bereits, wurde aber nur **explizit**
+gesichert — ein Neustart verlor die Playlist. Neu ist der **Auto-Restore** beim
+App-Start.
+
+| Ebene | Prüfung | Ergebnis |
+|---|---|---|
+| Unit/Integration | `playlistRestore.test.ts` | **5/5** — Reihenfolge inkl. Audio-Daten, ehrliches `false` ohne Session, neueste Session gewinnt, gelöschte Session bleibt gelöscht, übersetzbarer User-Hinweis |
+| Browser (echt) | `tools/browser-smoke.mjs` | **2/2** — Session sichern, Seite komplett neu laden, Wiederherstellung prüfen (**4/4 Tracks sichtbar**) |
+
+Der Browser-Test vergleicht **nicht** über eine Text-Heuristik: Er liest die
+erwartete Reihenfolge direkt aus dem IndexedDB-Store `sessions` der Datenbank
+`indieaner-studio` und vergleicht sie nach dem Neustart mit dem DOM.
+
+**Ehrliche Semantik:** Ohne gespeicherte Session passiert beim Start nichts —
+kein leerer Zustand, kein Raten. Fehler bleiben still, die App startet normal.
+Die **Arbeitsansicht des Users bleibt unangetastet**: `resumePartySession`
+schaltet in den Party-Modus, das darf ein automatischer Start nicht — der Modus
+wird nach dem Restore zurückgesetzt.
+
+---
+
 <sub>Alle Zahlen sind Messwerte aus den Läufen dieses Berichts (Arbeitsbaum
-`arena/c973f30b-frequnzytunetool`; Stände `d23e427` → `cda1547` → `34887e7`).
+`arena/c973f30b-frequnzytunetool`; Stände `d23e427` → `cda1547` → `34887e7` →
+`c35519e`).
 Die Browser-Abnahme in §10 ist eine **automatisiert ausgeführte Messung** in
 Chromium 158 — sie ist kein Geräte-/Hörtest und wird nicht als solcher
 behauptet.</sub>
