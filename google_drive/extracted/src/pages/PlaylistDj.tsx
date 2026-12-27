@@ -566,7 +566,7 @@ export default function PlaylistDj() {
                 </div>
                 <Btn kind="blue" disabled={list.length < 2 || djSnap.transitioning}
                   onClick={djTriggerTransitionNow} className="w-full justify-center mt-2.5 h-8 text-[11.5px]">
-                  <Icon name="shuffle" size={12} /> {djSnap.transitioning ? `Übergang (${Math.round(djSnap.transitionProgress * 100)} %)` : "Übergang jetzt!"}
+                  <Icon name="shuffle" size={12} /> {djSnap.transitioning ? `Übergang (${Math.round(djSnap.transitionProgress * 100)} %)` : tr("Übergang jetzt!")}
                 </Btn>
               </div>
               <div className="grid gap-1">

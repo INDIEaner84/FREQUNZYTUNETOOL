@@ -70,15 +70,15 @@ export function RackPanel() {
                   <span className="num text-[9.5px] text-dim w-3">{idx + 1}</span>
                   <Led on={on} color={id === "limiter" ? "red" : "amber"} />
                   <span className={`font-display text-[10.5px] font-semibold tracking-tight ${on ? "text-ink" : "text-dim line-through"}`}>
-                    {RACK_STAGE_LABELS[id]}
+                    {tr(RACK_STAGE_LABELS[id])}
                   </span>
                   <div className="flex flex-col">
-                    <button type="button" aria-label={`${RACK_STAGE_LABELS[id]} nach vorne schieben`} disabled={idx === 0}
+                    <button type="button" aria-label={tr("{stage} nach vorne schieben", { stage: RACK_STAGE_LABELS[id] })} disabled={idx === 0}
                       onClick={() => moveRackStage(id, -1)}
                       className="text-dim hover:text-ink disabled:opacity-25 leading-none px-0.5">
                       <Icon name="up" size={11} />
                     </button>
-                    <button type="button" aria-label={`${RACK_STAGE_LABELS[id]} nach hinten schieben`} disabled={idx === order.length - 1}
+                    <button type="button" aria-label={tr("{stage} nach hinten schieben", { stage: RACK_STAGE_LABELS[id] })} disabled={idx === order.length - 1}
                       onClick={() => moveRackStage(id, 1)}
                       className="text-dim hover:text-ink disabled:opacity-25 leading-none px-0.5">
                       <Icon name="down" size={11} />

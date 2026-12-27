@@ -23,7 +23,7 @@ function chainSummary(json: string): { eq: string[]; dyn: string; lim: string } 
     });
     if (c.highShelf.on && Math.abs(c.highShelf.gainDb) > 0.05) eq.push(`HighShelf ${c.highShelf.gainDb.toFixed(1)} dB`);
     return {
-      eq: eq.length ? eq : ["linear (kein EQ-Eingriff)"],
+      eq: eq.length ? eq : [tr("linear (kein EQ-Eingriff)")],
       dyn: c.comp.on ? `Kompressor ${c.comp.ratio.toFixed(1)}:1 · Threshold ${c.comp.thresholdDb} dB · Attack ${c.comp.attackMs} ms · Release ${c.comp.releaseMs} ms` : "Kompressor umgangen (Bypass)",
       lim: c.limiter.on ? `Limiter Ceiling ${c.limiter.ceilingDb.toFixed(1)} dBTP · Lookahead ${c.limiter.lookaheadMs} ms · Release ${c.limiter.releaseMs} ms` : "Limiter umgangen (Bypass)",
     };

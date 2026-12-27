@@ -149,7 +149,7 @@ export function TapeCounter({ seconds, label = "TAPE" }: { seconds: number; labe
 export function BpmCounter({ bpm, label = "TEMPO" }: { bpm: number | null | undefined; label?: string }) {
   const shown = bpm && Number.isFinite(bpm) && bpm > 0 ? Math.round(bpm) : null;
   return (
-    <div className="flex flex-col gap-1 items-stretch" role="status" aria-label={shown ? `Tempo ${shown} BPM` : "Tempo nicht analysiert"}>
+    <div className="flex flex-col gap-1 items-stretch" role="status" aria-label={shown ? `Tempo ${shown} BPM` : tr("Tempo nicht analysiert")}>
       <div className="vst-lcd px-2.5 py-1.5 text-center">
         <span className="num font-bold tracking-[0.14em] text-[17px]">{shown ? String(shown).padStart(3, "0") : "---"}</span>
         <span className="num text-[9px] ml-1 opacity-80">BPM</span>

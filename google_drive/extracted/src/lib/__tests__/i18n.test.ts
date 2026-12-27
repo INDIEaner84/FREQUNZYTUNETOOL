@@ -98,6 +98,11 @@ describe("i18n (DE/EN)", () => {
       "Üben", "PracticePassage – Abschnitt wiederholen, Tempo-Rampe, Audio + Song-MIDI",
       // Deck-Bezeichner (intern, identisch in beiden Sprachen)
       "A", "B",
+      // Sortierlabels der Playlist: interner Enum-Schluessel bleibt, die Anzeige
+      // laeuft ueber tr(v) -> tauchen nie als Literal im Quelltext auf.
+      "Reihenfolge", "Energie ↓", "Lautheit ↑", "Kompatibilität", "Name A–Z",
+      // Rack-Stufen: Anzeige ueber tr(RACK_STAGE_LABELS[id])
+      "EQ & Highpass", "Compressor", "Transient", "Stereo M/S", "Brickwall-Limiter",
       // Antwortoptionen des Klangquellen-Quizzes: interner Wert, Anzeige via tr(o)
       "Flächen / Pads", "Schlagzeug / Percussion",
       "Harmonisches Instrument (Keys/Gitarre/Synth)", "Gesang (unklar)",

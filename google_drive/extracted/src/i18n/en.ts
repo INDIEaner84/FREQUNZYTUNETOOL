@@ -458,6 +458,62 @@ export const EN: Record<string, string> = {
   // ---- Projekte ------------------------------------------------------------
   "Aktuelle Party-Session speichern": "Save the current party session",
   "Letzte Session automatisch wiederhergestellt.": "The last session was restored automatically.",
+  "{n} Titel · {min} Min · Ø {bpm} BPM · Ø Energie {e} %":
+    "{n} titles · {min} min · Ø {bpm} BPM · Ø energy {e} %",
+  "Rack-Reihenfolge geändert: {stages}": "Rack order changed: {stages}",
+  " (Achtung: Limiter nicht letzte Stufe!)": " (Warning: limiter is not the last stage!)",
+  // Sortierlabels der Playlist (interne Enum-Schlüssel bleiben, Anzeige wird uebersetzt)
+  "Reihenfolge": "Order",
+  "Energie ↓": "Energy ↓",
+  "Lautheit ↑": "Loudness ↑",
+  "Kompatibilität": "Compatibility",
+  "Name A–Z": "Name A–Z",
+  "{n} Titel": "{n} titles",
+  "{n} Vorschläge": "{n} suggestions",
+  // Rack-Stufen (Anzeige + aria-labels)
+  "EQ & Highpass": "EQ & highpass",
+  "Compressor": "Compressor",
+  "Transient": "Transient",
+  "Stereo M/S": "Stereo M/S",
+  "Brickwall-Limiter": "Brickwall limiter",
+  "{stage} nach vorne schieben": "Move {stage} up",
+  "{stage} nach hinten schieben": "Move {stage} down",
+  "Klicke den Ton, der nicht zu {key} gehört.": "Click the note that does not belong to {key}.",
+  "✓ Treffer – der Fremdklang war richtig erkannt.": "✓ Correct – you identified the odd note.",
+  "✕ Nicht der Fremdklang. Zu {key} gehört die Skala ohne {note}.":
+    "✕ Not the odd note. {key} belongs to the scale without {note}.",
+  "Ich möchte Musik hören": "I want to listen to music",
+  "Aufgeräumter Party Mode (Easy), Klang-Szenen, 432 Hz & entspannte Wiedergabe.":
+    "Tidy party mode (easy), sound scenes, 432 Hz & relaxed playback.",
+  "Ich möchte ein DJ-Set erstellen": "I want to create a DJ set",
+  "DJ Mode mit Mix-Dramaturgie, Mix-Persönlichkeiten, erklärbaren Übergängen & WAV-Export.":
+    "DJ mode with mix dramaturgy, mix personalities, explainable transitions & WAV export.",
+  "Playlist automatisch mixen": "Mix the playlist automatically",
+  "Zwei Decks, Live Auto-DJ, Beat-Sync, EQ-Drehregler & Zufalls-Übergänge.":
+    "Two decks, live auto-DJ, beat sync, EQ knobs & random transitions.",
+  "Eigene Musik & Loops erzeugen": "Create my own music & loops",
+  "Creative Mode mit 4-Slot Loop Station, Keyboard, Akkord-Pads & Frequency Playground.":
+    "Creative mode with a 4-slot loop station, keyboard, chord pads & frequency playground.",
+  "Einen Track mastern": "Master a track",
+  "Studio / Pro mit Spotify-, SoundCloud- & Club-Profilen, 432-Hz-Tuning, A/B & QA.":
+    "Studio / Pro with Spotify, SoundCloud & club profiles, 432 Hz tuning, A/B & QA.",
+  "Rhythmus & Gehör trainieren": "Train rhythm & ear",
+  "Metronom-Tap-Trainer (ms-genau) & Musical Challenge (Call-and-Response, 1–4 Spieler).":
+    "Metronome tap trainer (millisecond-accurate) & musical challenge (call-and-response, 1–4 players).",
+  " · noch nicht gespielt": " · not played yet",
+  "Browser-Freigabe erforderlich (expliziter Klick, kein Hintergrund)":
+    "Browser permission required (explicit click, no background)",
+  "Dateien über + oder Drag & Drop importieren": "Import files via + or drag & drop",
+  "Loop Aus": "Loop off",
+  "Übergang jetzt!": "Transition now!",
+  "Passage zu kurz (min. 0,1 s)": "Passage too short (min. 0.1 s)",
+  "linear (kein EQ-Eingriff)": "linear (no EQ action)",
+  "Keine technischen Auffälligkeiten erkannt.": "No technical issues detected.",
+  "Tempo nicht analysiert": "Tempo not analysed",
+  "Dateigröße": "File size",
+  "Bit-Tiefe Quelle": "Source bit depth",
+  "Ist-Kammerton": "Detected concert pitch",
+  "Highpass (12 dB/Okt)": "Highpass (12 dB/oct)",
   "Aktuelles Projekt speichern": "Save the current project",
   "Alles bleibt auf diesem Gerät: Kein Audio verlässt den Browser. Projekte überleben einen Browser-Neustart und sind auch offline verfügbar (Service-Worker-Cache der App-Shell).":
     "Everything stays on this device: no audio leaves the browser. Projects survive a browser restart and are available offline (service-worker cache of the app shell).",

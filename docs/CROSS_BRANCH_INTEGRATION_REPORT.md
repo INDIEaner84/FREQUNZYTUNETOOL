@@ -184,7 +184,7 @@ zunächst nur deutsch sind.
 | DAW-Timeline | **teilweise** | Composer-Module (Projekte, Patterns, Takes, Sections, MIDI-Export) und Piano-Roll sind da; eine freie Arrangement-Timeline mit Spur-Editing fehlt |
 | Jogwheel / NRPN | **nicht implementiert** | `midiCc.ts` und UI sagen es ausdrücklich; nur 7-Bit-CC, Pitch-Bend, Noten |
 | UI-Exportklick | **funktionsfähig (automatisiert geprüft)** | `downloadBlob` + `downloads[]`-Protokoll in `domHarness`, E2E deckt WAV/JSON ab; ein echter Browser-Download wurde nicht von Hand geprüft |
-| Restdeutsch im EN-Modus | **offen, gemessen** | 53 sichtbare Texte ohne `tr()` (95,9 % Abdeckung), ausschließlich in der geschützten `CreativeMode.tsx` (§17.2) |
+| Restdeutsch im EN-Modus | **offen, gemessen** | 66 sichtbare Texte ohne `tr()` (95,1 % Abdeckung), ausschließlich in der geschützten `CreativeMode.tsx` (§17.2) |
 | Stripe-Zahlungslink | **vorbereitet, extern blockiert** | `VITE_STRIPE_PAYMENT_LINK` muss gesetzt werden; ohne Wert kein Kauf-Button-Ziel |
 | Google-Client-ID (Drive-Sync) | **vorbereitet, extern blockiert** | `VITE_GOOGLE_CLIENT_ID`; ohne Wert macht die App keinen Google-Request (CSP erlaubt die Origins nur für diesen Fall) |
 | GitHub Pages | **vorbereitet, extern blockiert** | `.github/workflows/deploy-studio.yml` baut mit `--base=./`; Repository-Settings → Pages → „GitHub Actions“ muss der Owner einmalig setzen |
@@ -285,8 +285,8 @@ entschieden. Die Aufgabe verschob sich damit von „zusammenführen" zu
 | Vitest | **701/701** (78 Dateien) → mit den neuen Orphan-Tests **705/705** → mit der Playlist-Persistenz **710/710** (79 Dateien) |
 | E2E | **9/9** |
 | Mutationstest | **45/45** (100 %) |
-| i18n-Schlüssel | **0 fehlend** (955/955) · Oberfläche 82,5 % → **95,9 %** (1255/1308) |
-| Build | ✓ `dist/index.html` **1.530,02 kB** (gzip 539,12 kB) → **1.553,37 kB** (gzip 548,75 kB) |
+| i18n-Schlüssel | **0 fehlend** (955/955) · Oberfläche 82,5 % → **95,1 %** (1290/1356) |
+| Build | ✓ `dist/index.html` **1.530,02 kB** (gzip 539,12 kB) → **1.556,69 kB** (gzip 550,04 kB) |
 | Alle 18 Seiten (jsdom-Mount) | **18/18** ohne Absturz |
 | Dev-Preview | 18/18 Module **HTTP 200**, 0 Transform-Fehler |
 | Feature-Erhalt beider Stränge | 17/17 Prüfpunkte **erhalten** (Crossfade, OPFS, CSP, SW-v4, maskable-Icon, setSinkId, MIDI-CC, Stems, FLAC, i18n, Cue/Grid) |
@@ -339,8 +339,15 @@ Messwerte und Grenzen: [`CROSS_BRANCH_TEST_REPORT.md`](CROSS_BRANCH_TEST_REPORT.
 
 ### 17.2 i18n-Runde (`34887e7`)
 
-Die 202 sichtbaren Texte ohne `tr()` sind in zwei Runden auf **53** reduziert
-(82,5 % → **95,9 %** Oberflächenabdeckung, **1255** benutzte Schlüssel, **0 fehlend**).
+Die 202 sichtbaren Texte ohne `tr()` sind in drei Runden auf **66** reduziert
+(82,5 % → **95,1 %** Oberflächenabdeckung, **1290** benutzte Schlüssel, **0 fehlend**).
+
+Die dritte Runde erweitert den Scanner um **mehrzeilige JSX-Ausdrücke** und prüft
+den `tr()`-Kontext zeilenübergreifend. Dadurch wurden 22 weitere echte Lücken
+sichtbar (u. a. Home, PartyMode, Studio, Presets, Academy, SignalFlowChain,
+WelcomeAssistant, RackPanel) — alle behoben, inklusive der **Label-Records**,
+deren interner Enum-Schlüssel unverändert bleibt. Ein EN-Modus-Scan über alle
+17 Routen findet **keinen deutschen Rest** mehr im sichtbaren Text.
 
 Die zweite i18n-Runde ist der Stand von Commit `c35519e`: sie überführt die
 verbliebenen **Rohliterale in JSX-Ausdrücken** in `tr()` und ergänzt die

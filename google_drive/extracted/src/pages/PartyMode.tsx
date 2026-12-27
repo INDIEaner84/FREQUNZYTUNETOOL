@@ -121,7 +121,7 @@ function PartyDeck({ id, deck, active, accent }: {
               className={`num text-[9.5px] px-1.5 h-5 rounded transition disabled:opacity-35 ${
                 deck.eq.loopBeats === b && b > 0 ? "bg-teal text-[#091f1d] font-bold" : "text-mut hover:text-ink"
               }`}>
-              {b === 0 ? "Loop Aus" : `${b}B`}
+              {b === 0 ? tr("Loop Aus") : `${b}B`}
             </button>
           ))}
         </div>

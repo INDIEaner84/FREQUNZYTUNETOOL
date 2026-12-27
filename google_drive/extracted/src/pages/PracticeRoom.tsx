@@ -210,7 +210,7 @@ export default function PracticeRoom() {
             <span className="num text-[10.5px] text-dim">
               {passageNorm
                 ? `${fmt(passageNorm.fromSec)} → ${fmt(passageNorm.toSec)} (${(passageNorm.toSec - passageNorm.fromSec).toFixed(1)} s)`
-                : "Passage zu kurz (min. 0,1 s)"}
+                : tr("Passage zu kurz (min. 0,1 s)")}
             </span>
           </div>
         </div>

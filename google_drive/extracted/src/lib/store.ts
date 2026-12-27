@@ -777,7 +777,9 @@ export function moveRackStage(stage: RackStageId, dir: -1 | 1): void {
   [next[idx], next[target]] = [next[target], next[idx]];
   set({ chain: { ...state.chain, rackOrder: next }, master: null });
   persistMasterState();
-  toast(`Rack-Reihenfolge geändert: ${next.map((id) => RACK_STAGE_LABELS[id]).join(" → ")}${next[next.length - 1] !== "limiter" ? " (Achtung: Limiter nicht letzte Stufe!)" : ""}`);
+  const stages = next.map((id) => tr(RACK_STAGE_LABELS[id])).join(" → ");
+  const warn = next[next.length - 1] !== "limiter" ? tr(" (Achtung: Limiter nicht letzte Stufe!)") : "";
+  toast(tr("Rack-Reihenfolge geändert: {stages}", { stages }) + warn);
 }
 
 export function resetRackOrder(): void {

@@ -525,7 +525,7 @@ export default function Studio() {
               </div>
               <div className={`text-[11.5px] rounded-md border px-2.5 py-2 ${app.track.findings.some((f) => f.severity === "kritisch") ? "border-[#77303a] bg-[#321a1e]/50 text-rd" : app.track.findings.length ? "border-[#6e5a24] bg-[#2e2512]/50 text-amber" : "border-[#2c6b49] bg-[#12291e]/50 text-grn"}`}>
                 {app.track.findings.length === 0
-                  ? "Keine technischen Auffälligkeiten erkannt."
+                  ? tr("Keine technischen Auffälligkeiten erkannt.")
                   : `${app.track.findings.length} Befund(e): ${app.track.findings.slice(0, 2).map((f) => f.title).join(" · ")}${app.track.findings.length > 2 ? " …" : ""}`}
               </div>
               {app.track.music && (

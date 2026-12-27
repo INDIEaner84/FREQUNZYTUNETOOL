@@ -148,7 +148,7 @@ export default function Home() {
             <div className="num text-[10px] truncate vst-lcd-dim relative z-10">
               {heroTrack
                 ? `${heroTrack.artist ?? "Lokal"} · ${heroTrack.bpm} BPM · ${heroTrack.keyName} ${heroTrack.keyMode} (${heroTrack.camelot.code}) · ${heroTrack.mood}`
-                : "Dateien über + oder Drag & Drop importieren"}
+                : tr("Dateien über + oder Drag & Drop importieren")}
             </div>
             <div className="vst-progress relative z-10">
               <div style={{ width: `${posFrac * 100}%` }} />
@@ -220,7 +220,9 @@ export default function Home() {
             <button type="button" className={`vst-tab ${leftTab === "playlist" ? "on" : ""}`} onClick={() => setLeftTab("playlist")}> {tr("Playlist")} </button>
             <button type="button" className={`vst-tab ${leftTab === "queue" ? "on" : ""}`} onClick={() => setLeftTab("queue")}> {tr("Queue to Tracks")} </button>
             <span className="ml-auto num text-[10px] text-mut">
-              {leftTab === "playlist" ? `${tracks.length} Titel` : `${upNext.length} Vorschläge`}
+              {leftTab === "playlist"
+                ? tr("{n} Titel", { n: tracks.length })
+                : tr("{n} Vorschläge", { n: upNext.length })}
             </span>
             <span className="vst-screw" />
           </div>
@@ -234,7 +236,7 @@ export default function Home() {
               aria-label={tr("Sortierung der Playlist")}
               className="h-6 rounded border border-black/60 bg-bg text-[10.5px] text-ink outline-none">
               {Object.entries(PLAYLIST_SORT_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+                <option key={k} value={k}>{tr(v)}</option>
               ))}
             </select>
             <button type="button" onClick={() => setFavOnly((v) => !v)}
@@ -420,7 +422,10 @@ export default function Home() {
 
           <div className="px-3 py-1.5 num text-[10px] border-b border-black/40"
             style={{ color: "var(--vst-lcd-dim)" }}>
-            {stats.count} Titel · {stats.minutes} Min · Ø {Math.round(stats.avgBpm)} BPM · Ø Energie {Math.round(stats.avgEnergy * 100)} %
+            {tr("{n} Titel · {min} Min · Ø {bpm} BPM · Ø Energie {e} %", {
+              n: stats.count, min: stats.minutes,
+              bpm: Math.round(stats.avgBpm), e: Math.round(stats.avgEnergy * 100),
+            })}
           </div>
 
           <div className="p-2 max-h-[430px] overflow-y-auto grid gap-0.5">

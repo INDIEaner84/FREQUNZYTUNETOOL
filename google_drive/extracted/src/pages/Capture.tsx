@@ -167,7 +167,7 @@ export default function Capture() {
                 ? `nimmt auf · Limit ${fmtTimeShort(EAI_MAX_CAPTURE_SEC)}`
                 : pcm
                   ? `letztes Capture: ${fmtTimeShort(totalSec)}`
-                  : "Browser-Freigabe erforderlich (expliziter Klick, kein Hintergrund)"}
+                  : tr("Browser-Freigabe erforderlich (expliziter Klick, kein Hintergrund)")}
             </span>
           </div>
 

@@ -87,7 +87,7 @@ zu einem Testlauf — Fallstrick 4 der Parallel-Session).
 | 3 | **E2E-Skript** | `npm run test:e2e` | **9/9 passed** (10,3 s) |
 | 4 | **Mutationstests** | `npm run mutation` | **45/45 getötet = 100 %** (≈ 3 min 52 s) |
 | 5 | **i18n-Schlüssel** | `npm run i18n` | **0 fehlend (100 %)** · Oberfläche **1255/1308 = 95,9 %** (nach der zweiten i18n-Runde `c35519e`, §11) — die 53 offenen Texte liegen ausschließlich in der geschützten `CreativeMode.tsx` |
-| 6 | **Production-Build** | `npm run build` | **✓ 3,08 s** · `dist/index.html` **1.553,37 kB** (gzip **548,75 kB**) |
+| 6 | **Production-Build** | `npm run build` | **✓ 3,08 s** · `dist/index.html` **1.556,69 kB** (gzip **550,04 kB**) |
 | 7 | **Seiten-Render (jsdom)** | `npx vitest run src/lib/__tests__/pages.all.render.test.ts` | **18/18 Seiten** mounten ohne Absturz |
 | 8 | **PWA-Konsistenz + CSP-Wächter + Orphan-Prüfung** | `npx vitest run src/lib/__tests__/pwa.test.ts` | **22/22** |
 | 9 | **Kernfunktionen** | crossfade + opfs + pwa + midiCc + stems + cue_grid + cue_devices | **69/69** |
@@ -263,7 +263,7 @@ Touch, andere Browser).
 
 | # | Problem | Wirkung | Priorität |
 |---|---|---|---|
-| 1 | **53 sichtbare Texte in `CreativeMode.tsx` ohne `tr()`** — Datei ist §13.3-geschützt, wurde bewusst nicht angefasst | Restdeutsch im EN-Modus auf der Kreativ-Studio-Seite | mittel (Owner-Freigabe nötig) |
+| 1 | **66 sichtbare Texte in `CreativeMode.tsx` ohne `tr()`** — Datei ist §13.3-geschützt, wurde bewusst nicht angefasst | Restdeutsch im EN-Modus auf der Kreativ-Studio-Seite | mittel (Owner-Freigabe nötig) |
 | 2 | **Restdeutsch in `en.ts`/Rohliteralen** (z. B. „Mitten“, „Höhen“, „Referenz laden“) | sichtbar im EN-Modus | mittel |
 | 3 | **Audio-Ergebnis nicht gehört** — Renderer und Exporte sind verifiziert, Klang/Latenz nicht | Höreindruck unbestätigt | Gerät `[T]` |
 | 4 | **Nur Chromium 158 geprüft** — Safari/Firefox, iOS/Android, Touch | plattformübergreifende Lücken | Gerät `[T]` |
@@ -271,7 +271,7 @@ Touch, andere Browser).
 | 6 | **Externe Schalter offen** (`VITE_STRIPE_PAYMENT_LINK`, `VITE_GOOGLE_CLIENT_ID`, GitHub Pages) | Monetarisierung/Cloud-Sync nicht scharf | Owner-Freigabe |
 
 **Erledigt seit der ersten Fassung dieses Berichts:** die 202 sichtbaren Texte
-(→ 95,9 %, §11), der fehlende Browser-Abnahmepfad (→ Chromium 158, 39/39, §10),
+(→ 95,1 %, §11), der fehlende Browser-Abnahmepfad (→ Chromium 158, 39/39, §10),
 der Shadowing-Kollisionsfehler in `TrackPicker`, die fehlenden EN-Einträge der
 Navigationslabels und die **Playlist-Persistenz über Neustarts** (§12).
 
@@ -282,7 +282,7 @@ Navigationslabels und die **Playlist-Persistenz über Neustarts** (§12).
 1. **Owner-Höreabnahme** auf dem integrierten Stand: Master-Export, Stems,
    DJ-Mix und Brainwave-Render tatsächlich **anhören** — der Renderer ist
    automatisiert verifiziert, das Ohr nicht (`[T]`, Gerät).
-2. **§13.3-Freigabe für `CreativeMode.tsx`**: die letzten 53 sichtbaren Texte
+2. **§13.3-Freigabe für `CreativeMode.tsx`**: die letzten 66 sichtbaren Texte
    sind der einzige verbliebene i18n-Rest. Der Owner entscheidet, ob die Datei
    freigegeben wird (aktuell ausdrücklich geschützt).
 3. **Weitere Geräteabnahme**: Safari/Firefox, Touch-Geräte, MIDI-Controller,
@@ -377,8 +377,8 @@ Cue-Sheet und Mix-WAV sichern.
 
 | Kennzahl | vorher | nachher | nach der zweiten Runde (`c35519e`) |
 |---|---|---|---|
-| Oberflächenabdeckung | 82,5 % (955/1157) | **96,0 % (1128/1175)** | **95,9 % (1255/1308)** |
-| benutzte Schlüssel | 955 | 1128 | **1255** |
+| Oberflächenabdeckung | 82,5 % (955/1157) | **96,0 % (1128/1175)** | **95,9 % (1255/1308)** → **95,1 % (1290/1356)** |
+| benutzte Schlüssel | 955 | 1128 | **1255** → **1290** |
 | fehlende EN-Einträge | 0 | 0 (100 %) | **0 (100 %)** |
 | in `tr()` gefasste Texte | — | **154** in 10 Dateien | **+ Rohliterale in JSX-Ausdrücken** (30 freigegebene Dateien) |
 | neue EN-Einträge | — | **169** | **+ Batch 2** |
@@ -388,7 +388,19 @@ Cue-Sheet und Mix-WAV sichern.
 international fest. Das Coverage-Tool zählt sie jetzt als Rauschen, damit die
 Quote die **echte** Lücke abbildet statt technischer Labels zu zählen.
 
-**Was offen bleibt:** `src/pages/CreativeMode.tsx` enthält noch **53** sichtbare
+**Dritte Runde (Scanner-Erweiterung):** Der Scanner erfasst jetzt auch
+**mehrzeilige JSX-Ausdrücke** (`{cond ?\n  "Text"\n  : "Text"}`) und prüft den
+`tr()`-Kontext **zeilenübergreifend**. Vorher blieb genau diese Textform
+unsichtbar — 22 echte Lücken in 10 Dateien wurden dadurch gefunden und behoben
+(Home, PartyMode, PlaylistDj, Studio, PracticeRoom, Capture, Presets, Academy,
+SignalFlowChain, AnalogGauges, WelcomeAssistant, RackPanel). Zusätzlich wurden
+**Label-Records** (`PLAYLIST_SORT_LABELS`, `RACK_STAGE_LABELS`) an ihren
+Anzeigestellen übersetzt — der interne Enum-Schlüssel bleibt unverändert.
+
+**Browser-Nachweis:** ein EN-Modus-Scan über alle 17 Routen findet **keinen
+deutschen Rest** mehr im sichtbaren Text.
+
+**Was offen bleibt:** `src/pages/CreativeMode.tsx` enthält noch **66** sichtbare
 Texte ohne `tr()`. Diese Datei gehört zu den **§13.3-geschützten Dateien** und
 wurde **nicht angefasst** — sie bleibt bis zur Owner-Freigabe liegen.
 

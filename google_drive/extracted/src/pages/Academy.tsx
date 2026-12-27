@@ -113,7 +113,7 @@ export default function Academy() {
                 </div>
                 <div className="num text-[10px] text-dim mb-1.5">
                   {INSTRUMENT_LABELS[ex.instrument] ?? ex.instrument} · Stufe {ex.level}
-                  {rec ? ` · Best ${rec.bestScore} · ${rec.attempts} Versuche` : " · noch nicht gespielt"}
+                  {rec ? ` · Best ${rec.bestScore} · ${rec.attempts} Versuche` : tr(" · noch nicht gespielt")}
                 </div>
                 <p className="text-[11px] text-mut leading-snug">{ex.howTo}</p>
               </button>
@@ -478,9 +478,11 @@ function WrongNoteGame({ ex, midiNote$ }: { ex: AcademyExercise; midiNote$: { cu
       <div className="flex flex-wrap items-center gap-3">
         <Btn kind="primary" onClick={build}>{tr("▶ Neue Runde")}</Btn>
         <span className="text-[11.5px] text-mut">
-          {notes.length === 0 && `Klicke den Ton, der nicht zu ${keyName} gehört.`}
+          {notes.length === 0 && tr("Klicke den Ton, der nicht zu {key} gehört.", { key: keyName })}
           {notes.length > 0 && score === null && tr("Höre dir die Töne an (Klick zum Anspielen) und wähle den Fremdklang.")}
-          {score !== null && (score === 100 ? "✓ Treffer – der Fremdklang war richtig erkannt." : `✕ Nicht der Fremdklang. Zu ${keyName} gehört die Skala ohne ${picked !== null ? NOTE_NAMES[picked % 12] : "?"}.`)}
+          {score !== null && (score === 100
+            ? tr("✓ Treffer – der Fremdklang war richtig erkannt.")
+            : tr("✕ Nicht der Fremdklang. Zu {key} gehört die Skala ohne {note}.", { key: keyName, note: picked !== null ? NOTE_NAMES[picked % 12] : "?" }))}
         </span>
       </div>
       {notes.length > 0 && (

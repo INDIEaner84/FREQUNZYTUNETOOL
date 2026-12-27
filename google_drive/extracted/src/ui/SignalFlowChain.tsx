@@ -66,7 +66,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
       parameters: [
         { name: "Dateiname", value: t?.name ?? "–" },
         { name: "Container", value: t?.container ?? "–" },
-        { name: "Dateigröße", value: t?.fileSize ? `${(t.fileSize / 1e6).toFixed(2)} MB` : t ? "Synthetisch / RAM" : "–" },
+        { name: tr("Dateigröße"), value: t?.fileSize ? `${(t.fileSize / 1e6).toFixed(2)} MB` : t ? "Synthetisch / RAM" : "–" },
       ],
       documentation: "Liest lokale Audiodateien per File-API ein, ohne das Original zu verändern oder hochzuladen.",
       targetPage: "studio",
@@ -83,7 +83,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
       outputSummary: t ? `${t.channels.length} Kanal/Kanäle · 32-bit Float Verarbeitungskopie` : "–",
       parameters: [
         { name: "Sample-Rate", value: t ? `${t.sampleRate} Hz` : "–" },
-        { name: "Bit-Tiefe Quelle", value: t?.bitDepth ? `${t.bitDepth}-bit` : t ? "Browser-Codec" : "–" },
+        { name: tr("Bit-Tiefe Quelle"), value: t?.bitDepth ? `${t.bitDepth}-bit` : t ? "Browser-Codec" : "–" },
         { name: "Dauer", value: t ? `${t.duration.toFixed(2)} s` : "–" },
       ],
       documentation: "Nativer RIFF/WAVE-Parser (8/16/24/32-bit PCM & IEEE Float) bzw. lokaler Web-Audio-Decoder.",
@@ -138,7 +138,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
       inputSummary: tu ? `Gemessen A4 = ${tu.detectedA4Hz.toFixed(2)} Hz` : "Standard 440 Hz",
       outputSummary: app.masterTuningMode !== "original" ? `Umstimmung auf ${app.masterTargetHz.toFixed(2)} Hz (${app.masterPitchMode})` : "Unveränderte Tonhöhe",
       parameters: [
-        { name: "Ist-Kammerton", value: tu ? `${tu.detectedA4Hz.toFixed(2)} Hz (${Math.round(tu.confidence * 100)} %)` : "–" },
+        { name: tr("Ist-Kammerton"), value: tu ? `${tu.detectedA4Hz.toFixed(2)} Hz (${Math.round(tu.confidence * 100)} %)` : "–" },
         { name: "Ziel-Kammerton", value: app.masterTuningMode !== "original" ? `${app.masterTargetHz.toFixed(2)} Hz` : "Original beibehalten" },
         { name: "Verfahren", value: app.masterPitchMode === "varispeed" ? "64-Tap Blackman-Harris Sinc" : "WSOLA Tempo-Lock" },
       ],
@@ -157,7 +157,7 @@ export function buildSignalFlowNodes(app: AppState): SignalFlowNode[] {
       outputSummary: `HP ${c.highpass.on ? `${c.highpass.freq} Hz` : "Aus"} · LowShelf ${c.lowShelf.gainDb.toFixed(1)} dB · HighShelf ${c.highShelf.gainDb.toFixed(1)} dB`,
       parameters: [
         { name: "Input Gain", value: `${c.inputGainDb >= 0 ? "+" : ""}${c.inputGainDb.toFixed(1)} dB` },
-        { name: "Highpass (12 dB/Okt)", value: c.highpass.on ? `${c.highpass.freq} Hz` : "Bypass" },
+        { name: tr("Highpass (12 dB/Okt)"), value: c.highpass.on ? `${c.highpass.freq} Hz` : "Bypass" },
         { name: "Low / High Shelf", value: `${c.lowShelf.gainDb.toFixed(1)} dB / ${c.highShelf.gainDb.toFixed(1)} dB` },
         { name: "Bell-Bänder 1–3", value: c.bands.map((b) => `${b.on ? b.gainDb.toFixed(1) : tr("Aus")} dB`).join(" · ") },
       ],

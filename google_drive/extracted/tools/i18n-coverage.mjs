@@ -91,6 +91,41 @@ for (const file of files) {
   // 2) sichtbare Texte: JSX-Textknoten (nur .tsx – in .ts ist ">" Code)
   if (!file.endsWith(".tsx")) continue;
   const lines = src.split("\n");
+  // 2a) Mehrzeilige JSX-Ausdrücke: der zeilenweise Scan sieht nur, was in
+  //     EINER Zeile steht. Ein `{cond ?\n  "Text"\n  : "Text"}` über mehrere
+  //     Zeilen blieb dadurch unsichtbar – genau dort lauern die Lücken.
+  //     Deshalb werden zusaetzlich alle `{-Ausdruecke}` ueber Zeilengrenzen
+  //     hinweg betrachtet.
+  const multiLineSpans = [];
+  for (const m of src.matchAll(/\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g)) {
+    const expr = m[1];
+    multiLineSpans.push([m.index, m.index + m[0].length]);
+    if (expr.includes("tr(") || expr.includes("className")) continue;
+    if (!/[\u00C4\u00D6\u00DC\u00E4\u00F6\u00FC\u00DF]/.test(expr) && !DE_WORDS.test(expr)) continue;
+    // Kommentare und reine Code-Fragmente aussortieren.
+    if (/^\s*\/\//.test(expr)) continue;
+    const startLine = src.slice(0, m.index).split("\n").length;
+    for (const sm of expr.matchAll(/"([^"]{4,})"/g)) {
+      const text = sm[1].trim();
+      if (!isProse(text)) continue;
+      if (isCssClass(text)) continue;
+      if (TECH_VALUE.test(text)) continue;
+      if (enKeys.has(text)) continue;
+      if (!/[\u00C4\u00D6\u00DC\u00E4\u00F6\u00FC\u00DF]/.test(text) && !DE_WORDS.test(text)) continue;
+      const before = expr.slice(Math.max(0, sm.index - 8), sm.index);
+      const after = expr.slice(sm.index + sm[0].length, sm.index + sm[0].length + 8);
+      if (/[=!]==\s*$/.test(before) || /^\s*[=!]==/.test(after)) continue;
+      // Regex-Schluckfehler: der "Ausdruck" ist Code, kein Text (z. B. wenn die
+      // Klammer-Ebene nicht aufgeht). Solche Fragmente enthalten newlines.
+      if (/\n/.test(text)) continue;
+      // `.replace("…", …)` / `.split("…")`: das Literal ist ein Such-Muster,
+      // kein sichtbarer Text (z. B. "Abschnitt " als Strip-Praefix).
+      const callBefore = expr.slice(Math.max(0, sm.index - 20), sm.index);
+      if (/\.(replace|split|startsWith|endsWith|includes|indexOf|trim|match)\s*\(\s*$/.test(callBefore)) continue;
+      untranslated.push({ file: rel, line: startLine, text });
+    }
+  }
+  let lineOffset = 0;
   lines.forEach((line, i) => {
     const trimmed = line.trim();
     if (trimmed.startsWith("*") || trimmed.startsWith("//") || trimmed.startsWith("/*")) return;
@@ -98,17 +133,20 @@ for (const file of files) {
     for (const m of line.matchAll(/>([^<>{}]+)</g)) {
       const text = m[1].trim();
       if (!isProse(text)) continue;
-      (inTrCall(line, m.index) ? translated : untranslated).push({ file: rel, line: i + 1, text });
+      (inTrCall(src, m.index, lineOffset) ? translated : untranslated).push({ file: rel, line: i + 1, text });
     }
     // Text-Props mit Literal
     for (const m of line.matchAll(new RegExp(TEXT_PROPS.source + '"([^"]{3,})"', "g"))) {
       const text = m[2].trim();
       if (!isProse(text)) continue;
-      (inTrCall(line, m.index) ? translated : untranslated).push({ file: rel, line: i + 1, text });
+      (inTrCall(src, m.index, lineOffset) ? translated : untranslated).push({ file: rel, line: i + 1, text });
     }
     // Strings in JSX-Ausdrücken: {cond ? "Text" : "Text"} o. ä.
     // (vom reinen Textknoten-Scan nicht erfasst – sonst bleibt die Lücke unsichtbar)
     for (const m of line.matchAll(/\{([^{}]*)\}/g)) {
+      // Bereits vom Mehrzeilen-Scan erfasst? Dann hier nicht doppelt zaehlen.
+      const abs = lineOffset + m.index;
+      if (multiLineSpans.some(([a, b]) => abs >= a && abs < b)) continue;
       const expr = m[1];
       if (expr.includes("tr(") || expr.includes("className")) continue;
       for (const sm of expr.matchAll(/"([^"]{3,})"/g)) {
@@ -122,14 +160,23 @@ for (const file of files) {
         const before = expr.slice(Math.max(0, sm.index - 8), sm.index);
         const after = expr.slice(sm.index + sm[0].length, sm.index + sm[0].length + 8);
         if (/[=!]==\s*$/.test(before) || /^\s*[=!]==/.test(after)) continue;
-        (inTrCall(line, m.index) ? translated : untranslated).push({ file: rel, line: i + 1, text });
+        (inTrCall(src, m.index, lineOffset) ? translated : untranslated).push({ file: rel, line: i + 1, text });
       }
     }
+    lineOffset += line.length + 1;
   });
 }
 
-function inTrCall(line, index) {
-  const before = line.slice(0, index);
+/**
+ * Liegt der Text in einem `tr(…)`-Aufruf?
+ *
+ * Wichtig: Der Kontext darf **ueber Zeilengrenzen** reichen – ein mehrzeiliger
+ * JSX-Ausdruck wie `{cond ?\n  tr("Text")\n}` hat das `tr(` in einer anderen
+ * Zeile als den Text. Sonst wuerde ein bereits uebersetzter Text faelschlich
+ * als "nicht uebersetzt" gemeldet.
+ */
+function inTrCall(source, index, lineStart) {
+  const before = source.slice(lineStart, index);
   return /\btr?\(\s*$/.test(before) || /\btr?\($/.test(before.slice(-3));
 }
 
